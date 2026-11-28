@@ -167,11 +167,16 @@ evidence, each test with the mutation that turned it red, the items step 5
 fixed instead of leaving under `## Not fixed` and those it left, and the open
 calls. The builder settles no call the plan leaves open, a step 5 item the
 plan does not name included: it returns each as an open call, and this
-session decides. Step 8 runs here; the builder, continued by message rather
-than started again, applies each finding this session confirmed and then runs
-step 9. A step whose check is refuted twice comes back to this session's
-model. A fix run in the session's own thread makes every later call in that
-thread re-read its test output and file reads.
+session decides. Where the builder cannot start an agent of its own, the fresh
+agent of step 6 starts from here: the builder returns after its own newcomer
+read with its diff stat, this session hands that agent the diff, judges each
+line the agent returns against the code, and sends the ones that hold to the
+builder, which, continued by message rather than started again, rewrites them
+and runs step 7. Step 8 runs here; the builder, continued the same way, applies
+each finding this session confirmed and then runs step 9. A step whose check
+is refuted twice comes back to this session's model. A fix run in the session's
+own thread makes every later call in that thread re-read its test output and
+file reads.
 
 1. **Check that nothing already covers the problem**, before the branch exists,
    and again before the pull request opens and before acting on `/ws:ready`.

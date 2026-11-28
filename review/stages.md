@@ -105,11 +105,11 @@ then at the merge base where the entry point exists there:
 | a panic, a crash or a failed assertion on some input | the language's fuzzer on the entry point, bounded, `go test -fuzz=<Fuzz> -fuzztime=60s` | the input it saves, rerun alone with `go test -run=<Fuzz>/<hash>` |
 | a data race | the race detector on a test reaching both accesses, `go test -race -run <Test>` | its report, both conflicting stacks |
 | output that differs between runs of one input | the same input run twice, or on two nodes | the two outputs |
-| a signed integer overflow in C | a bounded model checker on the file, `cbmc <file>.c --signed-overflow-check --trace` | its counterexample trace, the input values the failed check needs |
+| a signed integer overflow in C | a bounded model checker on the function, `cbmc <file>.c --function <f> --unwind <n> --unwinding-assertions --signed-overflow-check --trace` | the input values its counterexample trace gives, fed to the function by a test that then overflows |
 | cost superlinear in input size | the growth curve of *Repro rules* in `skills/review/output.md` | three sizes and the curve |
 
-- A witness at the head that reaches the candidate's line confirms it, the witness its repro and the concrete triggering input CONFIRMED asks for. One at the merge base too makes it pre-existing, per *Calibration* in `skills/review/output.md`; none there leaves whether the diff caused it to the read, since a fuzzer or a race detector that prints nothing proves nothing.
-- No witness at the head within the bound sends the candidate to the read and the run below, as for any other: the class is absent from that run, never from the code.
+- A witness at the head that reaches the candidate's line confirms it, the witness its repro and the concrete triggering input CONFIRMED asks for. One at the merge base too makes it pre-existing, per *Calibration* in `skills/review/output.md`; none there leaves whether the diff caused it to the read, since a fuzzer or a race detector that prints nothing proves nothing, and neither does a model checker whose unwinding assertion failed.
+- No witness at the head within the bound sends the candidate to the read and the run below, as for any other: the class is absent from that run, never from the code. A model checker reporting success with its unwinding assertions holding is the one exception the read weighs, since it covered every input of the function it checked.
 - An authorization rule, a business rule and a misleading name have no witness, and stay with the read.
 
 A verdict, filled:

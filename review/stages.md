@@ -105,6 +105,7 @@ then at the merge base where the entry point exists there:
 | a panic, a crash or a failed assertion on some input | the language's fuzzer on the entry point, bounded, `go test -fuzz=<Fuzz> -fuzztime=60s` | the input it saves, rerun alone with `go test -run=<Fuzz>/<hash>` |
 | a data race | the race detector on a test reaching both accesses, `go test -race -run <Test>` | its report, both conflicting stacks |
 | output that differs between runs of one input | the same input run twice, or on two nodes | the two outputs |
+| a signed integer overflow in C | a bounded model checker on the file, `cbmc <file>.c --signed-overflow-check --trace` | its counterexample trace, the input values the failed check needs |
 | cost superlinear in input size | the growth curve of *Repro rules* in `skills/review/output.md` | three sizes and the curve |
 
 - A witness at the head that reaches the candidate's line confirms it, the witness its repro and the concrete triggering input CONFIRMED asks for. One at the merge base too makes it pre-existing, per *Calibration* in `skills/review/output.md`; none there leaves whether the diff caused it to the read, since a fuzzer or a race detector that prints nothing proves nothing.

@@ -34,7 +34,7 @@ the same files minus the review links, and the kind of change goes in its
   holds, the review included.
 - `spec.md` and `plan.md`, below.
 - `pr-body.md`, per `skills/pr-body.md`.
-- `overview.md`, for every change, per *Overview* in `skills/review.md`; the
+- `overview.md`, for every change, per *Overview* in `skills/review/overview.md`; the
   body's `Topics you should know` block draws on it, per `skills/pr-body.md`.
 - `issue.md`, only where no upstream issue covers the problem, stays in the
   review directory per `skills/issue.md` and is linked from `README.md`.
@@ -302,8 +302,9 @@ call in that thread re-read its test output and file reads.
    reporter hit it.
 8. **Loop over the whole diff, green, until a pass returns no Critical or
    Warning, or only ones on lines the pass before it changed.** Read it as a
-   reviewer who did not write it, with the *Verification discipline* and
-   severity model of `skills/review.md`. The first pass opens one topic per
+   reviewer who did not write it, with the *Verification discipline* of
+   `skills/review/target.md` and the severity model of
+   `skills/review/output.md`. The first pass opens one topic per
    bound the body names and per guard or premise the plan leans on, and runs
    each, never argues it, on every axis that reaches it: summed over a batch, a
    loop or a value shared at many places; many identities from one host; two
@@ -314,7 +315,7 @@ call in that thread re-read its test output and file reads.
    the project's `AGENTS.md` names, never its code default alone. An axis it
    cannot run goes to the plan as an open call with its measured cost, except the
    deployed limit, which runs or has its growth curve run per *Repro rules* in
-   `skills/review.md`. A fix that caps, charges, adds work per call or per byte,
+   `skills/review/output.md`. A fix that caps, charges, adds work per call or per byte,
    or changes who waits on a lock times itself against its merge base with the
    canonical branch: time and allocations per operation, and wall time under
    the load it targets, at a small and a typical size, at the deployed limit or
@@ -344,7 +345,7 @@ call in that thread re-read its test output and file reads.
    Never hand a finding back as a suggestion, and never park one as an open
    question to keep the report tidy. A Warning on code the diff neither
    changes, sweeps the class of, freezes nor makes reachable, per *Calibration*
-   in `skills/review.md`, is out of scope: it becomes its own change on its own
+   in `skills/review/output.md`, is out of scope: it becomes its own change on its own
    branch, per *Spec and plan*, rather than the issue draft a review sends it
    to, is named in the handover, and reopens nothing here. Every other Warning
    reopens this step.
@@ -440,7 +441,7 @@ After any push to an open pull request the user authored, move their inline
 notes to the new head in the same command, per *Consent* in the workspace
 `AGENTS.md`. Move the code links of `pr-body.md` and of the overview the same
 way, `./scripts/repin-links.py <file> <worktree> <old head> <new head>` on each,
-per *Overview* in `skills/review.md`: it carries the diff links and the blob
+per *Overview* in `skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the body goes
 up. Then read what the bots posted before the turn ends:
 `gh api repos/<owner>/<repo>/pulls/<n>/comments` for the inline

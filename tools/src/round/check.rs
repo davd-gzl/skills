@@ -10,7 +10,7 @@
 //! event is not the verdict's default, or whose Body names an anchored `path:line`. A round with
 //! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` naming a defect
 //! older than the branch with no issue, no pull request and no disclosure beside it is a hit, since
-//! a row there is where such a finding dies, per *Calibration* in review.md. One row per hit
+//! a row there is where such a finding dies, per *Calibration* in review/output.md. One row per hit
 //! into `<round dir>/check.md`,
 //! exit 1 when any hit.
 
@@ -356,7 +356,7 @@ fn overview_state(text: &str) -> Vec<Hit> {
     hits
 }
 
-/// The overview's `## TLDR` section, which the skeleton in *Overview* of review.md opens on: a reader
+/// The overview's `## TLDR` section, which the skeleton in review/overview.md opens on: a reader
 /// who stops there has the whole answer, and a writer sizing the file to a short change drops it.
 fn overview_tldr(text: &str) -> Vec<Hit> {
     if prose_lines(text).iter().any(|(_, l)| l.trim_end() == "## TLDR") {

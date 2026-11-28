@@ -50,4 +50,4 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - Anthropic docs: "tends to get to work quickly" and can miss context the task did not point to, unless told to explore first. Source: [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5).
 - Hallucination: AA-Omniscience net score 0.58, ahead of every other Claude model. Source: [Claude Opus 5.5 System Card](https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.

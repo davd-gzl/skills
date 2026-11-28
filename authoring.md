@@ -190,7 +190,7 @@ A fact with a command behind it goes to `AGENTS.md` beside it instead.
 - The people: one line per login, how they work and what they want from a
   review, a test in every finding, no nits, the decision in the first line.
 - The review pace: what the phase sets, in the terms *Fetch & understand*
-  in `skills/review.md` reads: how many rounds, how fast, on which path.
+  in `skills/review/target.md` reads: how many rounds, how fast, on which path.
 
 The file is private, per Invariant 5 in the workspace `AGENTS.md`. Every change
 to it gets a dated entry at the top of `context-log.md` beside it, one or two

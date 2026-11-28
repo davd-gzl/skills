@@ -21,7 +21,7 @@ git config core.hooksPath skills/scripts/git-hooks
 git -C skills config core.hooksPath scripts/git-hooks
 # 2. Build the tools, then lint the rule files
 cargo build --release --manifest-path skills/tools/Cargo.toml
-skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/pr-body/*.md skills/knowledge/*.md
+skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/pr-body/*.md skills/review/*.md skills/knowledge/*.md
 # 3. Measure a chat reply
 skills/scripts/reply-check.py <file>
 # 4. Run every test
@@ -78,7 +78,7 @@ grows only when I say so.
 - A mistake a rule already forbids gets a check, a hook or a lint, never more
   words.
 
-The rule files are the Markdown files at the root and under `pr-body/`, this
+The rule files are the Markdown files at the root and under `pr-body/` and `review/`, this
 README and `TODO.md` aside; a workspace's own hook passes its own list.
 [`authoring.md`](authoring.md) holds where a rule lives, the shape it takes and
 what it displaces.
@@ -88,6 +88,7 @@ what it displaces.
 | File | Read when | Produces |
 | --- | --- | --- |
 | [`review.md`](review.md) | a pull request, a branch, a working diff or a red CI is reviewed | the review round |
+| [`review/`](review/) | `review.md` reaches the moment a section is read | one file per moment: [the target](review/target.md), [the stages](review/stages.md), [the critical pass](review/critical-pass.md), [the overview](review/overview.md), [the output](review/output.md) |
 | [`review-modes.md`](review-modes.md) | a run covers several targets, or I wrote the target | what that case changes in the round |
 | [`review-comment.md`](review-comment.md) | the review's comment draft is written or posted | the body, the inline-comment shape, the final check, posting |
 | [`issue.md`](issue.md) | a fix needs an upstream issue nobody has filed | `issue.md`, the problem and never the remedy |

@@ -54,4 +54,4 @@ Price per 1M tokens
 - OpenCode Go `deepseek-v4.1-flash`: input $0.15–$0.30, output $0.60–$1.20, cached read $0.003–$0.006 (off-peak/peak), monthly limit $60 under a 4x promo. Source: [OpenCode Go](https://opencode.ai/docs/go/).
 - OpenCode usage data: #1 by OpenCode usage last week, 13% token share, 97% of input tokens cached, Jul 30–Sep 23 2026. Source: [OpenCode Data: DeepSeek V4.1 Flash](https://opencode.ai/data/deepseek/deepseek-v4.1-flash).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.

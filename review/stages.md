@@ -50,6 +50,7 @@ A finder returns candidates as data, never prose. One, filled:
 - Return at most `cap_high` candidates banded Critical, Warning or Missing test and at most `cap` banded Nit or Suggestion, each list ordered by how likely a verifier confirms it; a Nit never takes a Warning's slot, and `cap` is the round's `finder.small_per_round` shared across its finders.
 - Band on what a user loses when the line runs, never on the size of the fix: a read surface that aborts on ordinary input, a write that cannot be undone, a value another party can move, and **a reading that answers wrong and reports success** are Warnings whatever their patch size; Nit is polish a maintainer would not block on. The last one hides in Suggestion: a fallback that returns the host's figure for the container's, a parser that misses a shape and hands back a default with `ok` true. Where the caller cannot tell the wrong answer from the right one, it is a Warning.
 - A cosmetic rule no enabled linter enforces takes `fix_kind` `none`. The code a comment misdescribes is the candidate where the code is wrong.
+- For a candidate of a class the witness table of *Verifiers* names, `verify_by` is that class's tool, and a run of it returns the witness as its evidence.
 
 | Angle | Walks | Runs when |
 | --- | --- | --- |
@@ -75,8 +76,9 @@ A drop, filled:
 
 - Drop a candidate only when a line of code in the diff or at the head, quoted, contradicts it outright: the guard it calls missing sits three lines up, the value it calls unbounded is clamped at the call site, the function it names was deleted. A comment, a doc line or a description never settles a drop.
 - Unsure keeps it.
+- **Group the candidates sharing a root cause, so one judge settles each group**: one mechanism reached from several lines, candidates on one line already arriving as one. Return each group's member indices and its `root_cause`, the value, the guard or the call every member turns on. A shared file or function is no root cause, and unsure keeps them apart.
 - **Answer the completeness question first**, the round's one: an angle that came back thin, a class of the catalog no candidate touches, a changed test not re-added; return each as a candidate with the check that settles it, never a line already listed. No later stage can add a candidate, a judge filing none of its own, so what this misses the round never sees; a drop it misses the judge routed to that candidate still makes.
-- Drop what is left with the calls that remain. Every drop is a row of `claims.md`, the line quoted: write `<round dir>/candidates/reflector.json` before returning, `dropped` holding each drop with its candidate's file, line, angle and summary and your `settled_by`, and `candidates` holding the missing list.
+- Drop what is left with the calls that remain. Every drop is a row of `claims.md`, the line quoted: write `<round dir>/candidates/reflector.json` before returning, `dropped` holding each drop with its candidate's file, line, angle and summary and your `settled_by`, `groups` holding each group, and `candidates` holding the missing list.
 
 ## Verifiers
 
@@ -88,6 +90,26 @@ its own. Routing by band:
 | --- | --- | --- |
 | a Critical, a Warning, a rewrite | one judge per `verifier.batch` run-shaped candidates of one bundle, six by default, three under `deep`, or the triage's `batch` within its bound; the artifact rerun from the file, the code read, the same check at the merge base where the claim is causal | one scratch worktree per judge, `git -C <head worktree> worktree add --detach <scratch>/judge-<n> <sha>`, the tree restored between candidates, removed at the end |
 | a Missing test, a Suggestion, a Nit | one judge per `verifier.read_batch`, or the triage's `read_batch`, under `verifier.read_tools` calls; a read settles it and never a mutation, a Missing test being an absence a grep settles | the head worktree, untouched |
+
+A candidate carrying `also_at` is one root cause the reflector found at several
+lines: run its check once, read each listed line far enough to say whether the
+mechanism reaches it, and return one verdict per member under its own index, a
+member the mechanism does not reach taking its own state.
+
+A witness settles a class with no reading. For a Critical, a Warning or a
+rewrite of a class below, run its tool at the head before reading the code,
+then at the merge base where the entry point exists there:
+
+| Class | Tool | Witness |
+| --- | --- | --- |
+| a panic, a crash or a failed assertion on some input | the language's fuzzer on the entry point, bounded, `go test -fuzz=<Fuzz> -fuzztime=60s` | the input it saves, rerun alone with `go test -run=<Fuzz>/<hash>` |
+| a data race | the race detector on a test reaching both accesses, `go test -race -run <Test>` | its report, both conflicting stacks |
+| output that differs between runs of one input | the same input run twice, or on two nodes | the two outputs |
+| cost superlinear in input size | the growth curve of *Repro rules* in `skills/review/output.md` | three sizes and the curve |
+
+- A witness at the head that reaches the candidate's line confirms it, the witness its repro and the concrete triggering input CONFIRMED asks for. One at the merge base too makes it pre-existing, per *Calibration* in `skills/review/output.md`; none there leaves whether the diff caused it to the read, since a fuzzer or a race detector that prints nothing proves nothing.
+- No witness at the head within the bound sends the candidate to the read and the run below, as for any other: the class is absent from that run, never from the code.
+- An authorization rule, a business rule and a misleading name have no witness, and stay with the read.
 
 A verdict, filled:
 

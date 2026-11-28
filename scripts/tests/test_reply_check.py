@@ -208,14 +208,14 @@ class Letters(unittest.TestCase):
 
     def test_a_command_is_no_letter(self):
         self.assertTrue(self.coined('Fix ready.\n\nTL;DR: the fix is ready; waits on `p`.'))
-        self.assertFalse(self.coined('Fix ready.\n\nTL;DR: the fix is ready; waits on `/davd:push`.'))
+        self.assertFalse(self.coined('Fix ready.\n\nTL;DR: the fix is ready; waits on `/ws:push`.'))
 
     def test_a_phrase_offered_to_type_is_a_reason_unless_the_table_gives_it(self):
         phrase = lambda t: [r for r in rc.measure(t)['reasons'] if 'phrase' in r]
         self.assertTrue(phrase('Ready.\n\nSay `mark 42 ready` and it goes.'))
         self.assertTrue(phrase('`/push merge`: push, then merge once CI passes.'))
-        self.assertFalse(phrase('`/davd:post as ai`: send the draft with the marker.'))
-        self.assertFalse(phrase('`/davd:push delete`: push, then delete the branch.'))
+        self.assertFalse(phrase('`/ws:post ai`: send the draft with the marker.'))
+        self.assertFalse(phrase('`/ws:push delete`: push, then delete the branch.'))
         self.assertFalse(phrase('`links 42`: the three links.'))
         self.assertFalse(phrase('`git status`: clean.'))
         self.assertFalse(phrase('`push --tags`: sends the tags.'), 'a command name without its slash is prose')

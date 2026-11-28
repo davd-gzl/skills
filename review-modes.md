@@ -17,7 +17,7 @@ description: Use when a review covers more than one target, or when the reviewer
 5. After all return, the parent makes a single commit covering all reviews, its subject naming every target, pushed as *Consent* in the workspace `AGENTS.md` says for its repository.
 6. Reconcile before handing over. When agents on coupled targets disagree, re-derive the answer from the source, name the constraint both sides must satisfy, and write the same conclusion into every affected draft. Never ship contradicting drafts, and never settle it by taking one agent's summary.
 
-A batch target set, "review all": every open non-draft target absent from the review directory, minus bot-authored, WIP-titled, reviewer-authored, and already-reviewed ones. Check the forge itself per target, not only the review directory, and drop on any hit. Confirm the final list with the user before reviewing more than one target, naming what was dropped and why.
+A batch target set, `/ws:review all`: every open non-draft target absent from the review directory, minus bot-authored, WIP-titled, reviewer-authored, and already-reviewed ones. Check the forge itself per target, not only the review directory, and drop on any hit. Confirm the final list with the user before reviewing more than one target, naming what was dropped and why.
 
 - A listing that returns exactly its `--limit` was clipped, not exhausted. Re-run higher before treating the set as complete.
 - A security fix in the set leaves the batch and runs alone, first: a batch spends one budget per target, and a fix earns its own.

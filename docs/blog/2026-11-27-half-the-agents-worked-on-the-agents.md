@@ -115,8 +115,8 @@ parallel agents pay off until the human is the queue; measure the waiting.
 The operator typed short words, `p` to push, `post`, `fix`, `review`. The
 median prompt over a month was six words, so the words were the operator's
 speed. Their cost was that all of their definitions, about 1,500 words, loaded
-into every session. Changed: every action is a slash command, one file each,
-named in full under one prefix, `/davd:push`, `/davd:post`, `/davd:merge`, so
+into every session. Changed: every action is a slash command, one file per
+verb under one prefix, `/ws:push`, `/ws:post`, `/ws:merge`, so
 the harness completes it on tab and records it apart from prose:
 `PR 10 needs a rebase` can never read as a push. A session carries only each
 command's one-line description until it is typed, and the always-loaded file

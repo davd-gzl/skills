@@ -157,12 +157,21 @@ A docs or test-only change runs every step below like a fix: a page's claims
 and examples meet step 10's claims angle, and each guard a test pins is
 mutated in the code under test per step 7.
 
-Before step 2, dispatch steps 2 to 9 to one agent, given the finding, this
-file's path and the project's `AGENTS.md`, and keep only its report: the diff
-stat, the class evidence, each test with the mutation that turned it red, the
-items step 5 fixed instead of leaving under `## Not fixed` and those it left,
-and the open calls. A fix run in the session's own thread makes every later
-call in that thread re-read its test output and file reads.
+Steps 1 to 3 run in this session, on its model: the plan settles the fix's
+shape, where its guard sits and every limit it claims, written as the bounds
+step 8 attacks. Then dispatch steps 4 to 7 to one builder agent, on a cheaper
+Claude model, `sonnet`, where the session runs a larger one and the consumer's
+rules let a subagent take another model, given `plan.md`, this file's path and
+the project's `AGENTS.md`, and keep only its report: the diff stat, the class
+evidence, each test with the mutation that turned it red, the items step 5
+fixed instead of leaving under `## Not fixed` and those it left, and the open
+calls. The builder settles no call the plan leaves open, a step 5 item the
+plan does not name included: it returns each as an open call, and this
+session decides. Step 8 runs here; the builder, continued by message rather
+than started again, applies each finding this session confirmed and then runs
+step 9. A step whose check is refuted twice comes back to this session's
+model. A fix run in the session's own thread makes every later call in that
+thread re-read its test output and file reads.
 
 1. **Check that nothing already covers the problem**, before the branch exists,
    and again before the pull request opens and before acting on `/ws:ready`.
@@ -327,7 +336,14 @@ call in that thread re-read its test output and file reads.
    each, re-run the checks, read again. The
    first pass reads in this session; every later pass, one step 10's round reopens
    included, runs in a fresh agent given only the diff and this file's
-   path, told to return findings and edit nothing; the parent applies them.
+   path, told to return findings and edit nothing. Where the consumer's config
+   names another model family, a later pass carrying the plan's bounds runs as
+   a critical pass, its bounds grouped per *The critical pass* in
+   `skills/review/critical-pass.md`, which also runs them through that
+   family's finders. This session judges every finding a pass
+   returns before anything is applied, refuting what the code contradicts, and
+   the builder applies only what it confirmed, each fix landing with a test
+   that turns from red to green.
    Each pass starts by snapshotting the worktree, `./scripts/snapshot
    <worktree>`, whose sha is that pass's head. `round stop <list> --repo
    <worktree> --prev <the pass before's head> --head <this pass's head>`

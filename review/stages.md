@@ -89,6 +89,11 @@ its own. Routing by band:
 | a Critical, a Warning, a rewrite | one judge per `verifier.batch` run-shaped candidates of one bundle, six by default, three under `deep`, or the triage's `batch` within its bound; the artifact rerun from the file, the code read, the same check at the merge base where the claim is causal | one scratch worktree per judge, `git -C <head worktree> worktree add --detach <scratch>/judge-<n> <sha>`, the tree restored between candidates, removed at the end |
 | a Missing test, a Suggestion, a Nit | one judge per `verifier.read_batch`, or the triage's `read_batch`, under `verifier.read_tools` calls; a read settles it and never a mutation, a Missing test being an absence a grep settles | the head worktree, untouched |
 
+Where the user set `verifier.read_model`, a cheaper tier, the read-shaped
+judges run on it, and every PLAUSIBLE they return goes to one more judge on the
+judges' own model, whose verdict stands. A Critical, a Warning and a rewrite
+never take the cheaper tier.
+
 A verdict, filled:
 
 ```json

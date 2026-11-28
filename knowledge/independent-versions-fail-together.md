@@ -10,4 +10,4 @@ Versions written apart from each other catch much of what one version misses, ye
 
 Source: [Knight and Leveson](https://libraopen.lib.virginia.edu/public_view/jd472w463), [N-Version Programming with Coding Agents](https://arxiv.org/abs/2606.20158), [Correlated Errors](https://arxiv.org/abs/2506.07962), [When Does a Second Model Help?](https://arxiv.org/abs/2610.01471).
 
-Changes: no rule yet. It is the evidence for an optional second plan in the plan step of *Fix* in `skills/change.md`, should one be added.
+Changes: *The critical pass* in `skills/review/critical-pass.md` runs its bound groups through another model family's finders after every critical pass, whatever the word, and step 8 of *Fix* in `skills/change.md` runs a later pass carrying the plan's bounds that way where the consumer's config names a family. It is also the evidence for an optional second plan in the plan step of *Fix*, should one be added.

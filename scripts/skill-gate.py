@@ -264,15 +264,30 @@ def _typed(e):
     return None
 
 
-# The slash commands that give the gate's words, per skills/shortcuts.md; typed prose gives none. An argument that
-# is itself one of them gives its word too, so `/p d` pushes and deletes. `/p` sends everything the closing block
-# named.
+# The slash commands that give the gate's words, per skills/shortcuts.md, each under the NAMESPACE that
+# commands/<namespace>/ gives it; typed prose gives none. Each leading argument that is one of the command's FLAGS,
+# the arguments its file lists, gives its words too, and the first other word, a target, ends them:
+# `/ws:push delete` pushes and deletes, `/ws:review ai o/r#5` posts, `/ws:fix merge conflict` merges nothing.
+# `/ws:push` sends everything the closing block named.
+NAMESPACE = 'ws:'
 COMMANDS = {
-    'p': {'push'}, 'pr': {'push'}, 'rlp': {'push'}, 'pf': {'push', 'force'}, 'post': {'post'}, 'rai': {'post'},
-    'fai': {'push', 'post'},
-    'upload': {'upload'}, 'm': {'merge'}, 'x': {'close'}, 'd': {'delete'}, 'o': {'ready'},
+    'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge'}, 'close': {'close'},
+    'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(),
+}
+FLAGS = {
+    'push': {'review': set(), 'loop': set(), 'force': {'force'},
+             **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
+    'post': {'ai': set()},
+    'review': {'ai': {'post'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'fix': {'ai': {'push', 'post'}},
 }
 PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
+
+
+def _command(word):
+    """A command's name without its slash and namespace; a name outside the namespace is no command."""
+    word = word[1:] if word.startswith('/') else word
+    return word[len(NAMESPACE):] if word.startswith(NAMESPACE) else ''
 
 
 def command_words(text):
@@ -280,20 +295,26 @@ def command_words(text):
     given = set()
     for line in text.splitlines():
         if line.startswith(COMMAND):
-            name, *args = [w[1:] if w.startswith('/') else w for w in line[len(COMMAND):].lower().split()] or ['']
-            words = [name] + args if name in COMMANDS and all(a in COMMANDS for a in args) else [name]
-            for word in words:
-                given |= COMMANDS.get(word, set())
+            name, *args = line[len(COMMAND):].lower().split() or ['']
+            name = _command(name)
+            if name not in COMMANDS:
+                continue
+            given |= COMMANDS[name]
+            for a in args:
+                flag = FLAGS.get(name, {}).get(a)
+                if flag is None:
+                    break
+                given |= flag
     return given
 
 
 def gives_force(text):
-    """The turn approves a forced push: `/pf`."""
+    """The turn approves a forced push: `/ws:push force`."""
     return 'force' in command_words(text)
 
 
 def gives(text, word):
-    """The turn gives the word: a slash command gives it, or `/p`, which carries every word it covers."""
+    """The turn gives the word: a slash command gives it, or `/ws:push`, which carries every word it covers."""
     words = command_words(text)
     if 'push' in words:
         words |= PUSH_COVERS

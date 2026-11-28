@@ -28,7 +28,7 @@ All good
 - Say what the code does now, not what it took to get there.
 - Run the action and leave the user only the word: they never open a terminal, so a command in a reply is a dead end.
 - Before acting on a message about another target than the one the session works on, name both in one line and wait for the user to confirm.
-- A message opening a new task on the same target, while one of this session's is unfinished, gets one line first, saying the session is switching context and naming what stays open; the work then goes ahead without waiting.
+- A message opening a new task while another of this session's is still in progress gets one line before starting it, saying the session is switching context and naming what stays open; the work then goes ahead without waiting. On another target, the bullet above replaces this line and the work waits.
 
 ## A draft
 

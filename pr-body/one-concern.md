@@ -31,7 +31,7 @@ TL;DR: <What breaks and when, the one term a newcomer needs, how the fix works a
 
 ## Problem
 
-<For each kind of defect: what breaks, in the reader's terms, under the condition that triggers it, then its block.>
+TL;DR: <For each kind of defect: what breaks, in the reader's terms, under the condition that triggers it, then its block.>
 
 ```<language>
 <The fewest lines a caller writes to trigger it, from the branch's own test where one exists, a comment on the call that goes wrong saying what it does on the base branch and, where a reference the project means to match answers the same call, what that reference gives; an import line for every package it uses beyond its own.>
@@ -43,7 +43,7 @@ TL;DR: <What breaks and when, the one term a newcomer needs, how the fix works a
 
 ## Fix
 
-<The new code's property, in one clause.>
+TL;DR: <The new code's property, in one clause.>
 
 <One short paragraph per part: what it does, why it is built that way, and, where a reviewer would ask whether other inputs' results move, the invariant that keeps them unchanged.>
 

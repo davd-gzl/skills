@@ -42,6 +42,8 @@ The design choices a reviewer could reasonably flip go in a collapsed `<details>
 
 Every body, in every shape, carries a `TL;DR:` part as its first paragraph, so a reader who stops there can decide the merge. Only the lines the shape and a project's delta put first sit above it, the severity line and the `Fixes` line among them, and it stands in for the `TLDR` heading `skills/writing-style.md` asks of an explanation. Where the body's first paragraph, above every heading, already gives the problem and the fix in one read, that paragraph takes the label, never a restatement above it. In a docs body it is the opening `skills/pr-body/docs.md` names. In a body that changes code it is for a reader who has never opened the subsystem: what breaks and when, the one term they need, and how the fix works as a before and after, in whatever form lands it in one read: a few plain sentences, a sketch per *Diagrams*, a few lines of code on each side, the before side dropped where a defect block below shows it. What follows gives only the detail it leaves out. As a delta from `skills/writing-style.md`, a before and after of the fix is not cut for restating the diff; a false or unproved line in this part is fixed like any other.
 
+Each `##` or `###` section that opens on a sentence of prose labels that sentence `TL;DR:` and writes it to say what the section comes to, in the section's own detail rather than the body's sentence again; what follows gives only what it leaves out. The label adds no line, and no cut of *Loop* takes the labelled sentence. A section opening on a list, a link or a bold lead-in takes none.
+
 ## Shape
 
 Write prose, broken small.

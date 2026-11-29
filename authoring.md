@@ -121,10 +121,16 @@ The reader is a model that samples what it reads, so the file is shaped for
 one pass.
 
 - Frontmatter first, `name` and `description`, the description naming what
-  the file produces and every situation that reaches it. The harness picks a
+  the file produces and every situation that reaches it, with no `I` or `you`,
+  since the harness injects it into the system prompt. The harness picks a
   file from that line alone and leans toward not picking, so a situation the
   description leaves out never reaches the file; the body never restates when
   to use it.
+- A file the harness loads as a skill keeps at most its head after a
+  compaction, and an older one can be dropped, so the steps its task needs on
+  every turn sit in that head, ahead of the sections read once.
+- One term per thing, across the file and the files it links: a second word for
+  the same thing is read as a second thing.
 - One worked example before the rules it governs, at the head of the file and
   of every section showing a part the head one does not. Never two for the same
   rule: a second is read as the rule's whole range.

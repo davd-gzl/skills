@@ -11,7 +11,7 @@ Each stage reads its own section: *Triage*, *Finders*, *Reflector*,
 
 ## Triage
 
-The change's class sizes a pipeline, which only `/ws:review deep` runs, per *The round* in `skills/review.md`. The parent names the class in
+The change's class sizes a pipeline, which only `review deep` runs, per *The round* in `skills/review.md`. The parent names the class in
 `args.shape` when it has read the diff whole, callers included; otherwise one
 short agent reads the diff, the risk table and the material and names it
 before any stage is sized. Size is one factor, never the trigger. Name what a

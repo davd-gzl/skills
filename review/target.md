@@ -41,7 +41,7 @@ The danger pass, before a branch from outside the project is fetched into a loca
 
 The catalog:
 
-- **A project with no invariant catalog gets one proposed before its first round starts**, built from the repository's own bug history, its past reviews and the classes its domain is known for, one class per entry with the check that settles it; the round waits for the user's word on the draft. Under `/ws:review ai` the draft runs the round and the handover names it.
+- **A project with no invariant catalog gets one proposed before its first round starts**, built from the repository's own bug history, its past reviews and the classes its domain is known for, one class per entry with the check that settles it; the round waits for the user's word on the draft. Under `review ai` the draft runs the round and the handover names it.
 - A CONFIRMED finding whose class the catalog lacks adds that class to the catalog in the same round, with the check that found it.
 - **A defect a human reviewer raises on a head a round already reviewed, which no candidate of that round named, adds its class to the catalog in the turn it is read**, with the check that finds it, and goes under what failed in that round's `## Retro`, naming the angle that should have walked it.
 

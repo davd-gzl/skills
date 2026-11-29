@@ -184,13 +184,21 @@ A submodule sits on a detached HEAD, and every failure here follows from that.
 ## Merging
 
 **Merge with `git merge --no-commit --no-ff`.** The merge stays open, so the
-editor's source control lists the conflicted files alone and the user resolves
-from there.
+editor's source control lists the conflicted files, and a conflict that needs
+the user waits there for them.
 
-- When every side of a conflict is a branch the session built for the change
-  in hand, resolve it without a word: keep what each side meant, commit the
-  merge, run the checks the branches ran, and name each resolution in the next
-  reply.
+A conflict in a merge needs a design decision where one side's behaviour
+cannot survive the other: the base removed what a branch is built on, or two
+edits set one value differently. Every other one is mechanical: edits to
+different parts of one line, a call to a function the other side renamed,
+entries both sides added to one list.
+
+- Run the check of *A stale branch* before resolving anything.
+- Resolve a mechanical conflict, keeping what each side meant, run the checks
+  the branches ran, and leave it out of every reply and handover. Commit the
+  merge once they pass, unless the workspace `AGENTS.md` holds that commit for
+  a word. A defect the merged result shows reaches the user as that defect,
+  and so does code rewritten beyond the conflict hunks to fit the base.
 - The user's `merge`, or `push merge`, on their own pull request whose head
   repository is theirs, also resolves on its own the conflicts between it and
   the base: merge the base into a worktree at the pull request's head, keep
@@ -198,21 +206,19 @@ from there.
   its behaviour stays the same, a call to a renamed function for one, run the
   checks the branch runs and fix what the merge broke the same way, push that
   merge commit once they pass, then merge the pull request once its own checks
-  pass on that commit, naming each resolution in the reply. A conflict or a
-  failure that needs a design decision, where the pull request's behaviour
-  cannot stay the same, as when the base removed what it is built on, is left
-  open and explained under the rules below, the rest resolved, and nothing is
-  pushed or merged until the user picks and gives `merge` again. Where a check
+  pass on that commit. A conflict or a failure that needs a design decision is
+  left open and explained under the rules below, the rest resolved, and nothing
+  is pushed or merged until the user picks and gives `merge` again. Where a check
   still fails, nothing is pushed: the merge commit stays in the worktree and the
   reply names the failing check.
-- Every other merge, and a conflict the bullet above leaves open, takes the
-  rules below. Stop at the first conflict and report the files. No `git
-  checkout --ours` or `--theirs`, and no edit to a conflicted file on the
-  session's own judgement.
-- Explain each conflict before any resolution is written: what each side wants,
-  why they differ, and what the resolution costs to maintain. The user picks;
-  apply the choice once they have made it.
-- Commit the merge after the user confirms the resolution, never before.
+- A conflict that needs a design decision takes the rules below. Stop at it and
+  report the files. No `git checkout --ours` or `--theirs`, and no edit to its
+  hunks on the session's own judgement.
+- Explain each such conflict before any resolution is written: what each side
+  wants, why they differ, and what the resolution costs to maintain. The user
+  picks; apply the choice once they have made it.
+- Commit a merge holding one after the user confirms the resolution, never
+  before.
 
 ## A stale branch
 

@@ -161,9 +161,9 @@ Steps 1 to 3 run in this session, on its model: the plan settles the fix's
 shape, where its guard sits and every limit it claims, written as the bounds
 step 8 attacks. Before dispatch, write the model that builds the code and why
 on a `Builder:` line, in `plan.md` or, where none is written, at the head of
-the brief. The build model is the one `models.build` of the consumer's config
-names, where it is set and the consumer's rules let a subagent take it, and the
-session's own model otherwise. The session's own model builds a fix whose
+the brief. The build model is the first profile of the `build` role in the
+consumer's config, where one is set and the consumer's rules let a subagent
+take it, and the session's own model otherwise. The session's own model builds a fix whose
 planned code the build model could not settle in one reading: a mechanism new
 to the code, two mechanisms that interact, or a change whose effect a reader of
 the planned diff could not state, the complex row of *Triage* in
@@ -182,9 +182,9 @@ read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
 and runs step 7. Step 8 runs here; the builder, continued the same way, applies
-each finding this session confirmed and then runs step 9. Where the builder
-runs on a model other than the session's, a step whose check is refuted twice comes back to
-this session's model. A fix run in the session's
+each finding this session confirmed and then runs step 9. A step whose
+check is refuted twice moves one profile up the `build` role's list, and past
+its end comes back to this session's model. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
 file reads.
 

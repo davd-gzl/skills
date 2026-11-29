@@ -21,7 +21,9 @@ Short paragraphs: under `## Problem` one per kind of defect, the sentence on the
 
 Fixes #<issue>
 
-TL;DR: <What breaks and when, the one term a newcomer needs, how the fix works as a before and after, per *TL;DR* in skills/pr-body.md.>
+TL;DR: <What breaks and how it behaves once merged, in one short sentence, per *TL;DR* in skills/pr-body.md.>
+
+<What breaks and when, the one term a newcomer needs, how the fix works as a before and after.>
 
 <details><summary>Topics you should know</summary>
 
@@ -31,7 +33,9 @@ TL;DR: <What breaks and when, the one term a newcomer needs, how the fix works a
 
 ## Problem
 
-TL;DR: <For each kind of defect: what breaks, in the reader's terms, under the condition that triggers it, then its block.>
+TL;DR: <What breaks, in one short sentence.>
+
+<For each kind of defect: what breaks, in the reader's terms, under the condition that triggers it, then its block.>
 
 ```<language>
 <The fewest lines a caller writes to trigger it, from the branch's own test where one exists, a comment on the call that goes wrong saying what it does on the base branch and, where a reference the project means to match answers the same call, what that reference gives; an import line for every package it uses beyond its own.>

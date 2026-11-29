@@ -33,8 +33,6 @@ TL;DR: <What breaks and how it behaves once merged, in one short sentence, per *
 
 ## Problem
 
-TL;DR: <What breaks, in one short sentence.>
-
 <For each kind of defect: what breaks, in the reader's terms, under the condition that triggers it, then its block.>
 
 ```<language>
@@ -47,7 +45,7 @@ TL;DR: <What breaks, in one short sentence.>
 
 ## Fix
 
-TL;DR: <The new code's property, in one clause.>
+<The new code's property, in one clause.>
 
 <One short paragraph per part: what it does, why it is built that way, and, where a reviewer would ask whether other inputs' results move, the invariant that keeps them unchanged.>
 

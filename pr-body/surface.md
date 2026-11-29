@@ -32,7 +32,7 @@ TL;DR: <What the reader sees go wrong and what they see now, in one short senten
 
 ## Problem
 
-TL;DR: <What the reader sees today.>
+<What the reader sees today.>
 
 <Why that is a defect.>
 

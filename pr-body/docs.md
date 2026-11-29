@@ -7,8 +7,8 @@ description: The pull request body for a change to documentation pages, however 
 
 The pages are what the reader reads, so the body never restates what they now say. No headers, no section per correction, no count to hit; one change spanning a dozen files still takes this shape.
 
-- Open on the `TL;DR:` label of `skills/pr-body.md` and the fact the pages had wrong, stated as the fact and never as the correction, in the reader's terms: what the flag is, what the chain does.
-- Then, in the same paragraph, what the error cost the reader, in numbers: what the pages asked for against what holds.
+- Open on the `TL;DR:` line of `skills/pr-body.md`: the fact the pages had wrong, in one short sentence, stated as the fact and never as the correction, in the reader's terms: what the flag is, what the chain does.
+- Then what the error cost the reader, in numbers: what the pages asked for against what holds.
 - One paragraph per class of correction, each naming what was wrong and what it cost, and never what the page now says.
 - Close on the riders in one paragraph, each with its own why.
 
@@ -17,7 +17,9 @@ These four parts are the whole body between the `Fixes` line above and the readi
 ## Skeleton
 
 ```markdown
-TL;DR: <The fact the pages had wrong, stated as the fact.> <What that cost the reader, in numbers: what the pages asked for against what holds.>
+TL;DR: <The fact the pages had wrong, stated as the fact, in one short sentence.>
+
+<What that cost the reader, in numbers: what the pages asked for against what holds.>
 
 <One paragraph per class of correction: what was wrong and what it cost.>
 

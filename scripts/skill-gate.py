@@ -278,10 +278,13 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
     'post': {'ai': set()},
-    'review': {'ai': {'post'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}},
 }
 PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
+# review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
+# no branch delete, and only beside these leading arguments.
+REVIEW_MERGE_BESIDE = {'quick', 'deep', 'ai', 'merge'}
 
 
 def _command(word):
@@ -299,12 +302,17 @@ def command_words(text):
             name = _command(name)
             if name not in COMMANDS:
                 continue
-            given |= COMMANDS[name]
+            words, led = set(COMMANDS[name]), []
             for a in args:
                 flag = FLAGS.get(name, {}).get(a)
                 if flag is None:
                     break
-                given |= flag
+                led.append(a)
+                words |= flag
+            # `/ws:review merge` merges one round's pull request: beside a scope, a dry run or a `set` it merges nothing.
+            if set(led) - REVIEW_MERGE_BESIDE or args[len(led):len(led) + 1] == ['set']:
+                words.discard('review-merge')
+            given |= words
     return given
 
 
@@ -752,7 +760,10 @@ def publish_words(cmd, cwd=None):
         elif verb == ('pr', 'ready'):
             needs.append({'post', 'ready'})
         elif verb == ('pr', 'merge'):
-            needs.append({'merge'})
+            flags = [a.split('=')[0] for a in t]
+            unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
+                            for a in flags) or '--match-head-commit' not in flags
+            needs.append({'merge'} if unwatched else {'merge', 'review-merge'})
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
@@ -805,6 +816,9 @@ def publish_words(cmd, cwd=None):
                 bodies = ' '.join(m.group(3) for m in re.finditer(r'<<-?\s*([\'"]?)(\w+)\1.*?\n(.*?)\n\s*\2\b', cmd, re.S))
                 if unreadable or re.search(r'\bmutation\b', query) or re.search(r'\bmutation\b', bodies):
                     needs.append({'post'})
+                # A merge by mutation keeps the merge's own word, as the REST merge below does.
+                if re.search(r'\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b', query + bodies):
+                    needs.append({'merge'})
                 continue
             method = method or ('POST' if fields or has_input else 'GET')
             if method == 'GET':

@@ -24,9 +24,9 @@ rule removes beside its estimate, per *A change to the run's shape*.
 
 | The rule is about | It lives in |
 | --- | --- |
-| An action that cannot be taken back: a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
-| What waits for a word, and which repo a push may reach | The workspace `AGENTS.md` |
-| One task, whatever the repository: reviewing, drafting a body, filing an issue | The matching `skills/<task>.md` |
+| A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
+| What waits for a word, whatever the task, and which repo a push may reach | The workspace `AGENTS.md` |
+| One task, whatever the repository: reviewing, drafting a body, filing an issue, a guard on a step only that task takes included, a wait for a word aside | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |
 | What the user types and what it starts | `skills/shortcuts.md`, and each command's file under `skills/commands/` |
 | How the thinking before a reply is written, which a model whose thinking effort sets skips | `skills/thinking.md`, its `effort-set` patterns naming the models it is left out for |
@@ -141,8 +141,6 @@ one pass.
   what the block above already displays is the one to cut.
 - A table of contents at the head of a file a reader opens for one section,
   `skills/review.md` for one: one line per section naming the moment it is read.
-- A file whose sections fire at different moments splits into a second file
-  only where the sections are separate documents to whoever edits them.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
   agent is imported, `skills/claims.md`; a file only the user's
@@ -206,10 +204,12 @@ project looked like before.
 ## What a new rule displaces
 
 The corpus grows on its own and shrinks only on purpose. Before a commit adds
-words to the rule files, ask the user, naming what it adds; only their answer
-this turn, the rule they stated or their reply when asked, puts `Grows: <why>`
-on the commit, unasked fixes included. `skills/scripts/rule-growth.py` refuses
-a growing commit without one, merges aside.
+words to the rule files, as the hook running `skills/scripts/rule-growth.py`
+counts them, get the user's agreement in this turn: a rule they stated is that
+agreement, and otherwise ask, naming what the commit adds. The agreement puts
+`Grows: <why>` on the commit, unasked fixes included, and the script refuses a
+growing commit without one, merges aside. No hook counts a
+`projects/<repo>/AGENTS.md`, so a line written there needs none.
 
 When the user proposes a rule, weigh its design before writing it: write the
 shape the agent would recommend, and in the same reply give each other shape
@@ -232,10 +232,11 @@ exists, the fix is a script, a hook or a lint that fires on the miss, or
 nothing: a rule that was missed is sampled out, and a longer one is sampled out
 sooner.
 
-A file splits on its trigger, never on its size. A section that fires at a
-different moment from the rest of its file, a reply beside repository rules,
-booting beside reviewing, is its own file, read when that moment comes and
-named in the index.
+Size never splits a file. A section that fires at a different moment from the
+rest of its file, a reply beside repository rules, booting beside reviewing, is
+its own file where an edit to it never needs the rest, read when that moment
+comes and named in the index; otherwise it stays, named in the file's table of
+contents.
 
 A number in a rule is read by what it counts. A count of words rations them, and
 the only way to meet it is to delete words that carry meaning: never write a

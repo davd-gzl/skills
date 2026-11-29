@@ -36,7 +36,7 @@ rule removes beside its estimate, per *A change to the run's shape*.
 | How this workspace runs: which skill a task takes, where a finding is logged, what the session start does | `workspace.md` |
 | What this machine can do | No file. It is a command, see *Capabilities* in `workspace.md` |
 | A rule a harness offers to keep in its own memory store | No file it owns. The corpus holds every rule, so it takes whichever row here names its subject |
-| A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, the `TODO.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
+| A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
 | A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them |
 
 One home each. A rule worth stating in two files is one rule stated in the
@@ -305,7 +305,8 @@ from it is measured here before it is trusted.
   the work showed a skill should obviously have taken, is fixed in the skill in
   that turn only where it blocks the task or the user asks for that fix, per
   *Where it goes* and *The shape*, in a commit of its own once the review below
-  ends. Any other goes on one line of the consumer's `TODO.md`, and the task
+  ends. Any other is filed where the consumer's own rules send a finding put
+  off, once a search of what is filed there finds none naming it, and the task
   carries on.
 - A rule resting on a published result from outside this workspace gets that
   finding into `skills/knowledge/` in the same commit, per *Where it goes*.
@@ -351,7 +352,7 @@ workspace `AGENTS.md`.
 
 A write gets a verb; a read stays free. Changing a tracked artifact goes
 through a named script under `scripts/`, never a shell line composed in the
-turn: committing, pushing, posting, editing the `TODO.md`, tagging a draft,
+turn: committing, pushing, posting, filing a finding, tagging a draft,
 sweeping a round. A file's text changes through the Edit tool, so the user
 reads it as a diff, never through `sed`, a redirect or a Python write. A shell line is written once, from memory, under no test, and
 its next reader cannot tell a deliberate choice from a typo. Reading stays

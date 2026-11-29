@@ -38,7 +38,7 @@ import re
 import subprocess
 import sys
 
-DEFAULT = [':(glob)*.md', ':(glob)pr-body/*.md', ':(exclude,glob)**/README.md', ':(exclude,glob)**/TODO.md']
+DEFAULT = [':(glob)*.md', ':(glob)pr-body/*.md', ':(glob)review/*.md', ':(exclude,glob)**/README.md', ':(exclude,glob)**/TODO.md']
 LINE = re.compile(r'^\s*grows:(.*)$', re.I)
 TEMPLATE = 'whyitmaygrow'   # the reason the refusal prints, letters only; authoring.md prints its start
 BARE = {'no', 'none', 'nothing', 'yes', 'ok', 'todo', 'tbd'}

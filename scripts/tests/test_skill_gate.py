@@ -223,6 +223,9 @@ class PublishWords(GateCase):
         other = self.repo('https://github.com/me/public.git')
         self.assertEqual(self.hook(f'git -C {other} push origin HEAD:main')[0], 2)
         self.assertEqual(self.hook(f'git -C {other} push origin HEAD:main', prompt='/ws:push')[0], 0)
+        self.assertEqual(self.hook(f'git -C {other} push origin HEAD:main', prompt='/ws:merge')[0], 2,
+                         'merge pushes no branch but a pull request\'s')
+        self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='/ws:merge')[0], 2, 'merge posts nothing')
 
     def test_a_forced_push_waits_for_force_even_on_a_standing_repo(self):
         (self.root / 'workspace.json').write_text(json.dumps({'standing_push': ['me/private']}))
@@ -827,6 +830,16 @@ class DraftPullRequestPush(GateCase):
         for state in (True, None, 'offline'):
             with self.github(state, parent='up/fixes'):
                 self.assertEqual(self.push('https://github.com/me/fixes.git')[0], 0, state)
+
+    def test_merge_pushes_an_open_pull_requests_branch_on_an_own_repository_alone(self):
+        with self.github(False):
+            self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:merge 5')[0], 0, 'its merge commit')
+            self.assertEqual(self.push('https://github.com/up/gno.git', prompt='/ws:merge 5')[0], 2, 'not the user\'s')
+            self.assertEqual(self.push('https://github.com/me/gno.git', refspec='--force HEAD:docs/x', prompt='/ws:merge 5')[0], 2,
+                             'a forced push still waits for force')
+        for state in (None, 'offline'):
+            with self.github(state):
+                self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:merge 5')[0], 2, state)
 
     def test_a_full_standing_word_and_a_repository_the_user_does_not_own_ask_github_nothing(self):
         with self.github(False):

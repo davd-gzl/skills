@@ -1085,7 +1085,10 @@ def refusal(cmd, payload):
         if not (f or d) and r and branches and (r in draft_only or (r not in standing and r.split('/')[0] == login)):
             state = head_pr_state(r, branches)
         if f or d or state == 'ready' or (r not in standing and state != 'draft'):
-            pushes.append((r, f, d, state == 'ready' and r in standing))
+            # `merge` gives push for the merge commit it resolves onto an open pull request's branch, on the user's own
+            # repository, per Invariant 2; nothing else it pushes.
+            own_head = bool(state) and r.split('/')[0] == login
+            pushes.append((r, f, d, state == 'ready' and r in standing, own_head))
     if not needs and not pushes:
         return None
     text = turn_text(payload.get('transcript_path') or '')
@@ -1095,15 +1098,16 @@ def refusal(cmd, payload):
         if not any(gives(text, w) for w in need):
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
                     'per Invariants 1 and 2 of the workspace AGENTS.md. Show the draft and name the word.')
-    for repo, forced, deleted, ready in pushes:
+    for repo, forced, deleted, ready, own_head in pushes:
         if deleted and not gives(text, 'delete'):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of the workspace AGENTS.md.'
         if forced and not gives_force(text):
             return 'a forced push, which waits for approval in the turn, per Invariant 8 of the workspace AGENTS.md.'
-        if ready and not gives(text, 'push'):
+        pushed = gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
+        if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
                     'covers a draft pull request\'s branch alone, per Consent in the workspace AGENTS.md.')
-        if repo not in standing and not gives(text, 'push'):
+        if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
                     'turn does not name with push, per Consent in the workspace AGENTS.md.')
     return None

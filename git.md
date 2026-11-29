@@ -190,7 +190,16 @@ from there.
 - When every side of a conflict is a branch the session built for the change
   in hand, resolve it without a word: keep what each side meant, commit the
   merge, run the checks the branches ran, and name each resolution in the next
-  reply. The rules below hold for any side someone else wrote.
+  reply.
+- The user's `merge`, or `push merge`, also resolves that way the conflicts
+  between its pull request and the base, where its head repository is the
+  user's: merge the base into a worktree at the pull request's head, push that
+  merge commit once the checks pass there, then merge the pull request once its
+  own checks pass on that commit. Where both sides cannot be kept, or the head
+  repository is not the user's, the rules below apply, as they do to any other
+  merge bringing in a side someone else wrote. Where a check fails, nothing is
+  pushed: the merge commit stays in the worktree and the reply names the failing
+  check.
 - Stop at the first conflict and report the files. No `git checkout --ours`
   or `--theirs`, and no edit to a conflicted file on the session's own judgement.
 - Explain each conflict before any resolution is written: what each side wants,
@@ -204,8 +213,8 @@ Check whether the canonical branch already shipped the feature before resolving
 conflicts. A branch that sat for weeks conflicts because the area moved, and the
 commit that moved it is often the same work by someone else. Read the
 merge-base-to-canonical log for the files it touches, and grep that branch for
-the API it adds under every plausible spelling. A superseded branch closes, and
-saying so is the answer.
+the API it adds under every plausible spelling. Saying a branch is superseded is
+the answer, and its close waits for `close`.
 
 ## After a final action
 

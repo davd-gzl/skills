@@ -143,6 +143,9 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:push')[0], 2, 'a push does not merge')
         self.assertEqual(self.hook('gh pr close 5', prompt='/ws:close')[0], 0)
         self.assertEqual(self.hook('gh pr ready 79 -R o/r', prompt='/ws:ready')[0], 0)
+        ready_then_merge = 'gh pr ready 79 -R o/r && gh pr merge 79 -R o/r --squash'
+        self.assertEqual(self.hook(ready_then_merge, prompt='/ws:merge')[0], 0, 'a merge gives ready for its draft')
+        self.assertEqual(self.hook(ready_then_merge, prompt='/ws:ready')[0], 2, 'a ready does not merge')
 
     def test_the_leading_arguments_a_command_lists_give_their_words(self):
         delete = 'git push origin --delete old-branch'

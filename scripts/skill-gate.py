@@ -271,7 +271,7 @@ def _typed(e):
 # `/ws:push` sends everything the closing block named.
 NAMESPACE = 'ws:'
 COMMANDS = {
-    'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge'}, 'close': {'close'},
+    'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
     'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(),
 }
 FLAGS = {

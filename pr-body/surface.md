@@ -20,7 +20,7 @@ Fixes #<issue>
 
 <The handover credit, where there is one.>
 
-In short: <What the reader sees go wrong, the one term a newcomer needs, how the change works as a before and after, per *In short* in skills/pr-body.md.>
+TL;DR: <What the reader sees go wrong, the one term a newcomer needs, how the change works as a before and after, per *TL;DR* in skills/pr-body.md.>
 
 <details><summary>Topics you should know</summary>
 

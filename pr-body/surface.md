@@ -30,7 +30,7 @@ TL;DR: <What the reader sees go wrong, the one term a newcomer needs, how the ch
 
 ## Problem
 
-<What the reader sees today.>
+TL;DR: <What the reader sees today.>
 
 <Why that is a defect.>
 

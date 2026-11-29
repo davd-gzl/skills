@@ -191,15 +191,18 @@ from there.
   in hand, resolve it without a word: keep what each side meant, commit the
   merge, run the checks the branches ran, and name each resolution in the next
   reply.
-- The user's `merge`, or `push merge`, also resolves that way the conflicts
-  between its pull request and the base, where its head repository is the
-  user's: merge the base into a worktree at the pull request's head, push that
+- The user's `merge`, or `push merge`, also resolves the conflicts between its
+  pull request and the base, where its head repository is the user's and every
+  conflict is a small one: the two sides add different lines at the same
+  place, and both are kept, the base's first, with only a separator a list
+  needs. Merge the base into a worktree at the pull request's head, push that
   merge commit once the checks pass there, then merge the pull request once its
-  own checks pass on that commit. Where both sides cannot be kept, or the head
-  repository is not the user's, the rules below apply, as they do to any other
-  merge bringing in a side someone else wrote. Where a check fails, nothing is
-  pushed: the merge commit stays in the worktree and the reply names the failing
-  check.
+  own checks pass on that commit. Any other conflict, both sides changing or
+  deleting the same lines, one name or key added on both sides, a side that
+  must be rewritten to fit the other, sends the whole merge back to the user
+  with every conflict left open, under the rules below, and so does a head
+  repository not the user's. Where a check fails, nothing is pushed: the merge
+  commit stays in the worktree and the reply names the failing check.
 - Stop at the first conflict and report the files. No `git checkout --ours`
   or `--theirs`, and no edit to a conflicted file on the session's own judgement.
 - Explain each conflict before any resolution is written: what each side wants,

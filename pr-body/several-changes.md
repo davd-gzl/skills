@@ -31,7 +31,7 @@ TL;DR: <What breaks and when, the one term a newcomer needs, how each fix works 
 
 ### <symbol>: <one-line diagnosis>
 
-<Symptom, mechanism, then the fix as a property of the new code.>
+TL;DR: <Symptom, mechanism, then the fix as a property of the new code, the first sentence saying what the change comes to.>
 
 <A diagram, where the reader would otherwise assemble the shape.>
 
@@ -39,13 +39,13 @@ TL;DR: <What breaks and when, the one term a newcomer needs, how each fix works 
 
 ### <symbol>: <one-line diagnosis>
 
-<The same parts.>
+TL;DR: <The same parts.>
 
 ---
 
 ### How each was proved
 
-<The method the sections share, once, then one row per section.>
+TL;DR: <The method the sections share, once, then one row per section.>
 
 <details><summary>Read the code in this order</summary>
 

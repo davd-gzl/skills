@@ -126,7 +126,7 @@ def unpushed_gitlinks(top, cwd):
 
 # What the user typed this turn: the prompt that opened it and every message queued into it
 # while it ran. A publish, a push outside the standing list and a forced push each wait for
-# their word there, per Invariants 1, 2, 3 and 8 of the workspace AGENTS.md.
+# their word there, per Invariants 1, 2, 3 and 8 of skills/core.md.
 #
 # This is a net for an honest agent's slip, read from the command's text, and never a sandbox: a
 # shell can send a push in more forms than a reading can follow, a script generated at run time
@@ -170,7 +170,7 @@ def turn_text(transcript):
         return ''
     # A turn the API killed never finished: a retry typed after it resumes that turn, so the
     # words given there still hold, however many retries it took. A question asked while the
-    # request's work still runs ends no word either, per Consent in the workspace AGENTS.md.
+    # request's work still runs ends no word either, per Consent in skills/core.md.
     k = len(starts) - 1
     while k > 0 and (RETRY.match(starts[k][1]) and _died(rows[starts[k - 1][0]:starts[k][0]])
                      or _status_question(starts[k][1]) and _still_running(rows, raws, starts[k][0])):
@@ -714,7 +714,7 @@ def publish_words(cmd, cwd=None):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
             continue
         name = os.path.basename(t[0])
-        # A draft on a repository listed in standing_publish_draft waits for no word, per Consent in AGENTS.md.
+        # A draft on a repository listed in standing_publish_draft waits for no word, per the workspace's *Standing words*.
         pos = [x for x in t[1:] if not x.startswith('-')]
         if name == 'post-fix.sh' and _post_fix_opens_draft(t, cwd):
             continue
@@ -823,7 +823,7 @@ def publish_words(cmd, cwd=None):
             method = method or ('POST' if fields or has_input else 'GET')
             if method == 'GET':
                 continue
-            # An open pull request's own body or title edit goes up unasked, per Consent in AGENTS.md.
+            # An open pull request's own body or title edit goes up unasked, per Consent in skills/core.md.
             keys = {v.split('=', 1)[0] for v in fields}
             repo = norm_repo('/'.join(path.lstrip('/').split('/')[1:3])) if path.lstrip('/').startswith('repos/') else ''
             if '{owner}' in path or '{repo}' in path:
@@ -1085,10 +1085,10 @@ def refusal(cmd, payload):
     for msg in commit_messages(cmd):
         if MARKER.search(msg):
             return ('an AI-authorship marker in a commit or post message: no Co-Authored-By naming a model, no "Generated with", '
-                    'no "Assisted by AI", per Invariant 7 of the workspace AGENTS.md.')
+                    'no "Assisted by AI", per Invariant 7 of skills/core.md.')
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
-        return 'a forced sync resets a remote branch, which Invariant 8 of the workspace AGENTS.md never allows.'
+        return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'
     standing = {norm_repo(x) for x in standing_push()}
     draft_only, login = standing_push_draft(), own_login()
     pushes = []
@@ -1111,19 +1111,19 @@ def refusal(cmd, payload):
     for need in needs:
         if not any(gives(text, w) for w in need):
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
-                    'per Invariants 1 and 2 of the workspace AGENTS.md. Show the draft and name the word.')
+                    'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.')
     for repo, forced, deleted, ready, own_head in pushes:
         if deleted and not gives(text, 'delete'):
-            return 'a branch delete, which waits for its word, delete, per Invariant 1 of the workspace AGENTS.md.'
+            return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'
         if forced and not gives_force(text):
-            return 'a forced push, which waits for approval in the turn, per Invariant 8 of the workspace AGENTS.md.'
+            return 'a forced push, which waits for approval in the turn, per Invariant 8 of skills/core.md.'
         pushed = gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
         if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
-                    'covers a draft pull request\'s branch alone, per Consent in the workspace AGENTS.md.')
+                    'covers a draft pull request\'s branch alone, per Consent in skills/core.md.')
         if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
-                    'turn does not name with push, per Consent in the workspace AGENTS.md.')
+                    'turn does not name with push, per Consent in skills/core.md.')
     return None
 
 

@@ -47,8 +47,8 @@ the skill's path and a warning, never a refusal. A repository's own rules
 file, `projects/<repo>/AGENTS.md` in the workspace, wins over a skill where the
 two disagree.
 
-Four principles outrank every rule. They sit in the workspace's `AGENTS.md`,
-since they bind whoever acts:
+Four principles outrank every rule. They sit in [`core.md`](https://github.com/davd-gzl/skills/blob/main/core.md), which the
+workspace imports for every agent, since they bind whoever acts:
 
 - Build what the task asks for and nothing speculative.
 - Read the rule before writing the artifact.
@@ -59,7 +59,8 @@ since they bind whoever acts:
 Nothing reaches anyone without my word, `/ws:post`, `/ws:push` or
 `/ws:merge`, typed in the turn or given ahead for one repository and one kind
 of action. `go`, `ok` and `yes` authorise nothing, and every draft is shown
-before it goes. Those rules sit in the workspace's `AGENTS.md` too, and each
+before it goes. Those rules sit in `core.md` too; the words given ahead sit in
+the workspace's `AGENTS.md`. Each
 command is one file under [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.
 

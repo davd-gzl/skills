@@ -21,7 +21,9 @@ Short paragraphs: under `## Problem` one per kind of defect, the sentence on the
 
 Fixes #<issue>
 
-In short: <What breaks and when, the one term a newcomer needs, how the fix works as a before and after, per *In short* in skills/pr-body.md.>
+TL;DR: <What breaks and how it behaves once merged, in one short sentence, per *TL;DR* in skills/pr-body.md.>
+
+<What breaks and when, the one term a newcomer needs, how the fix works as a before and after.>
 
 <details><summary>Topics you should know</summary>
 

@@ -24,10 +24,10 @@ rule removes beside its estimate, per *A change to the run's shape*.
 
 | The rule is about | It lives in |
 | --- | --- |
-| An action that cannot be taken back: a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
+| A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
 | The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of the workspace `AGENTS.md` |
-| What waits for a word, and which repo a push may reach | The workspace `AGENTS.md` |
-| One task, whatever the repository: reviewing, drafting a body, filing an issue | The matching `skills/<task>.md` |
+| What waits for a word, whatever the task, and which repo a push may reach | The workspace `AGENTS.md` |
+| One task, whatever the repository: reviewing, drafting a body, filing an issue, a guard on a step only that task takes included, a wait for a word aside | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |
 | What the user types and what it starts | `skills/shortcuts.md`, and each command's file under `skills/commands/` |
 | How the thinking before a reply is written, which a model whose thinking effort sets skips | `skills/thinking.md`, its `effort-set` patterns naming the models it is left out for |
@@ -37,7 +37,7 @@ rule removes beside its estimate, per *A change to the run's shape*.
 | How this workspace runs: which skill a task takes, where a finding is logged, what the session start does | `workspace.md` |
 | What this machine can do | No file. It is a command, see *Capabilities* in `workspace.md` |
 | A rule a harness offers to keep in its own memory store | No file it owns. The corpus holds every rule, so it takes whichever row here names its subject |
-| A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, the `TODO.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
+| A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
 | A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them |
 
 One home each. A rule worth stating in two files is one rule stated in the
@@ -122,10 +122,16 @@ The reader is a model that samples what it reads, so the file is shaped for
 one pass.
 
 - Frontmatter first, `name` and `description`, the description naming what
-  the file produces and every situation that reaches it. The harness picks a
+  the file produces and every situation that reaches it, with no `I` or `you`,
+  since the harness injects it into the system prompt. The harness picks a
   file from that line alone and leans toward not picking, so a situation the
   description leaves out never reaches the file; the body never restates when
   to use it.
+- A file the harness loads as a skill keeps at most its head after a
+  compaction, and an older one can be dropped, so the steps its task needs on
+  every turn sit in that head, ahead of the sections read once.
+- One term per thing, across the file and the files it links: a second word for
+  the same thing is read as a second thing.
 - One worked example before the rules it governs, at the head of the file and
   of every section showing a part the head one does not. Never two for the same
   rule: a second is read as the rule's whole range.
@@ -136,8 +142,6 @@ one pass.
   what the block above already displays is the one to cut.
 - A table of contents at the head of a file a reader opens for one section,
   `skills/review.md` for one: one line per section naming the moment it is read.
-- A file whose sections fire at different moments splits into a second file
-  only where the sections are separate documents to whoever edits them.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
   agent is imported, `skills/claims.md`; a file only the user's
@@ -201,10 +205,12 @@ project looked like before.
 ## What a new rule displaces
 
 The corpus grows on its own and shrinks only on purpose. Before a commit adds
-words to the rule files, ask the user, naming what it adds; only their answer
-this turn, the rule they stated or their reply when asked, puts `Grows: <why>`
-on the commit, unasked fixes included. `skills/scripts/rule-growth.py` refuses
-a growing commit without one, merges aside.
+words to the rule files, as the hook running `skills/scripts/rule-growth.py`
+counts them, get the user's agreement in this turn: a rule they stated is that
+agreement, and otherwise ask, naming what the commit adds. The agreement puts
+`Grows: <why>` on the commit, unasked fixes included, and the script refuses a
+growing commit without one, merges aside. No hook counts a
+`projects/<repo>/AGENTS.md`, so a line written there needs none.
 
 When the user proposes a rule, weigh its design before writing it: write the
 shape the agent would recommend, and in the same reply give each other shape
@@ -227,10 +233,11 @@ exists, the fix is a script, a hook or a lint that fires on the miss, or
 nothing: a rule that was missed is sampled out, and a longer one is sampled out
 sooner.
 
-A file splits on its trigger, never on its size. A section that fires at a
-different moment from the rest of its file, a reply beside repository rules,
-booting beside reviewing, is its own file, read when that moment comes and
-named in the index.
+Size never splits a file. A section that fires at a different moment from the
+rest of its file, a reply beside repository rules, booting beside reviewing, is
+its own file where an edit to it never needs the rest, read when that moment
+comes and named in the index; otherwise it stays, named in the file's table of
+contents.
 
 A number in a rule is read by what it counts. A count of words rations them, and
 the only way to meet it is to delete words that carry meaning: never write a
@@ -300,13 +307,20 @@ from it is measured here before it is trusted.
   the work showed a skill should obviously have taken, is fixed in the skill in
   that turn only where it blocks the task or the user asks for that fix, per
   *Where it goes* and *The shape*, in a commit of its own once the review below
-  ends. Any other goes on one line of the consumer's `TODO.md`, and the task
+  ends. Any other is filed where the consumer's own rules send a finding put
+  off, once a search of what is filed there finds none naming it, and the task
   carries on.
 - A rule resting on a published result from outside this workspace gets that
   finding into `skills/knowledge/` in the same commit, per *Where it goes*.
 - A knob, a stage or a word that a change renames is grepped across `skills/`,
   `scripts/workflows/` and the README before the commit, since the old shape
   stays stated wherever the grep is not run.
+- Before a change to `skills/` goes to its review, run `/simplify` once over the
+  diff that change adds, with the skills worktree's absolute path in its
+  argument and each new file `git add -N`'d so the diff shows it; a harness
+  without `/simplify` hands the same cleanup to a fresh agent. Save the state
+  before it and revert an edit no finding names, as step 9 of *Fix* in
+  `skills/change.md` does. A change that ran step 9 takes no second pass.
 - Run `./scripts/rules lint` over every file the edit touched, plus the workspace
   root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns and never blocks: a rough rule lands, and a later pass fixes it.
@@ -346,7 +360,7 @@ workspace `AGENTS.md`.
 
 A write gets a verb; a read stays free. Changing a tracked artifact goes
 through a named script under `scripts/`, never a shell line composed in the
-turn: committing, pushing, posting, editing the `TODO.md`, tagging a draft,
+turn: committing, pushing, posting, filing a finding, tagging a draft,
 sweeping a round. A file's text changes through the Edit tool, so the user
 reads it as a diff, never through `sed`, a redirect or a Python write. A shell line is written once, from memory, under no test, and
 its next reader cannot tell a deliberate choice from a typo. Reading stays

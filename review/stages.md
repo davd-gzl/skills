@@ -50,7 +50,7 @@ A finder returns candidates as data, never prose. One, filled:
 - Return at most `cap_high` candidates banded Critical, Warning or Missing test and at most `cap` banded Nit or Suggestion, each list ordered by how likely a verifier confirms it; a Nit never takes a Warning's slot, and `cap` is the round's `finder.small_per_round` shared across its finders.
 - Band on what a user loses when the line runs, never on the size of the fix: a read surface that aborts on ordinary input, a write that cannot be undone, a value another party can move, and **a reading that answers wrong and reports success** are Warnings whatever their patch size; Nit is polish a maintainer would not block on. The last one hides in Suggestion: a fallback that returns the host's figure for the container's, a parser that misses a shape and hands back a default with `ok` true. Where the caller cannot tell the wrong answer from the right one, it is a Warning.
 - A cosmetic rule no enabled linter enforces takes `fix_kind` `none`. The code a comment misdescribes is the candidate where the code is wrong.
-- For a candidate of a class the witness table of *Verifiers* names, `verify_by` is that class's tool, and a run of it returns the witness as its evidence.
+- For a candidate of a class *Verifiers* settles with a witness, `verify_by` is the tool `projects/<repo>/AGENTS.md` names for it, where it names one.
 
 | Angle | Walks | Runs when |
 | --- | --- | --- |
@@ -96,21 +96,16 @@ lines: run its check once, read each listed line far enough to say whether the
 mechanism reaches it, and return one verdict per member under its own index, a
 member the mechanism does not reach taking its own state.
 
-A witness settles a class with no reading. For a Critical, a Warning or a
-rewrite of a class below, run its tool at the head before reading the code,
-then at the merge base where the entry point exists there:
-
-| Class | Tool | Witness |
-| --- | --- | --- |
-| a panic, a crash or a failed assertion on some input | the language's fuzzer on the entry point, bounded, `go test -fuzz=<Fuzz> -fuzztime=60s` | the input it saves, rerun alone with `go test -run=<Fuzz>/<hash>` |
-| a data race | the race detector on a test reaching both accesses, `go test -race -run <Test>` | its report, both conflicting stacks |
-| output that differs between runs of one input | the same input run twice, or on two nodes | the two outputs |
-| a signed integer overflow in C | a bounded model checker on the function, `cbmc <file>.c --function <f> --unwind <n> --unwinding-assertions --signed-overflow-check --trace` | the input values its counterexample trace gives, fed to the function by a test that then overflows |
-| cost superlinear in input size | the growth curve of *Repro rules* in `skills/review/output.md` | three sizes and the curve |
-
-- A witness at the head that reaches the candidate's line confirms it, the witness its repro and the concrete triggering input CONFIRMED asks for. One at the merge base too makes it pre-existing, per *Calibration* in `skills/review/output.md`; none there leaves whether the diff caused it to the read, since a fuzzer or a race detector that prints nothing proves nothing, and neither does a model checker whose unwinding assertion failed.
-- No witness at the head within the bound sends the candidate to the read and the run below, as for any other: the class is absent from that run, never from the code. A model checker reporting success with its unwinding assertions holding is the one exception the read weighs, since it covered every input of the function it checked.
-- An authorization rule, a business rule and a misleading name have no witness, and stay with the read.
+A witness settles a class with no reading. For a Critical or a Warning that is
+a crash, a data race, output differing between runs of one input or a cost
+growing faster than its input, run the tool `projects/<repo>/AGENTS.md` names
+for that class in its `## Review tools` section, at the head before reading the
+code, then at the merge base where the entry point exists there. A witness at
+the head reaching the candidate's line confirms it and is its repro; one at the
+merge base too makes it pre-existing, per *Calibration* in
+`skills/review/output.md`, and none there leaves whether the diff caused it to
+the read. No witness at the head, or no tool named, sends the candidate to the
+read: a tool that finds nothing proves nothing.
 
 A verdict, filled:
 
@@ -135,7 +130,7 @@ A verdict, filled:
 - Report what the user loses, never the artifact that causes it.
 - Write the verdicts you return to `<round dir>/verdicts/<agent>.json`, each carrying its candidate's index, angle and check, so `round assemble` joins it to its row.
 - Give a Critical or a Warning `mechanism`, a short kebab-case slug naming the defect class and never its line or file, `code-fence-parse`: `round stop --prior` reads a later round's Warning naming the same slug as the loop patching one mechanism.
-- The project's tool sits prebuilt on the PATH: build none, run no `go build`, `make` or `go run`, and run named tests, never a module sweep.
+- The project's tool sits prebuilt on the PATH: build nothing, and run named tests, never a whole-module sweep.
 
 ## Writer
 

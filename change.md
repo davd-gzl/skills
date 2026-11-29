@@ -159,10 +159,19 @@ mutated in the code under test per step 7.
 
 Steps 1 to 3 run in this session, on its model: the plan settles the fix's
 shape, where its guard sits and every limit it claims, written as the bounds
-step 8 attacks. Then dispatch steps 4 to 7 to one builder agent, on a cheaper
-Claude model, `sonnet`, where the session runs a larger one and the consumer's
-rules let a subagent take another model, given `plan.md`, this file's path and
-the project's `AGENTS.md`, and keep only its report: the diff stat, the class
+step 8 attacks. Before dispatch, write the model that builds the code and why
+on a `Builder:` line, in `plan.md` or, where none is written, at the head of
+the brief. The session's own model builds a fix whose planned code a cheaper
+model could not settle in one reading: a mechanism new to the code, two
+mechanisms that interact, or a change whose effect a reader of the planned
+diff could not state, the complex row of *Triage* in
+`skills/review/stages.md` with the cheaper model as the reader, named here by
+this session and never taken from a review round's class. Any other fix goes
+to a cheaper Claude model, `sonnet`, where the session runs a larger one and
+the consumer's rules let a subagent take another model, and to the session's
+own model otherwise. Then dispatch steps 4 to 7 to one builder agent on that
+model, given `plan.md` or the brief, this file's path and the project's
+`AGENTS.md`, and keep only its report: the diff stat, the class
 evidence, each test with the mutation that turned it red, the items step 5
 fixed instead of leaving under `## Not fixed` and those it left, and the open
 calls. The builder settles no call the plan leaves open, a step 5 item the
@@ -173,8 +182,9 @@ read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
 and runs step 7. Step 8 runs here; the builder, continued the same way, applies
-each finding this session confirmed and then runs step 9. A step whose check
-is refuted twice comes back to this session's model. A fix run in the session's
+each finding this session confirmed and then runs step 9. Where the builder
+runs on a cheaper model, a step whose check is refuted twice comes back to
+this session's model. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
 file reads.
 

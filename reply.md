@@ -10,7 +10,11 @@ A reply that finished a piece of work, whole:
 ```text
 Done: the review draft, seven findings, one Warning.
 
-Left: the Nit at line 88, which needs your call on the band.
+---
+
+<the draft, whole>
+
+---
 
 `post`: send the draft to acme/app#42 as REQUEST_CHANGES
 
@@ -48,11 +52,11 @@ All good
 - Handing over a reviewer's comments gives each `problem n/10, fix n/10`: that the problem is real, and that the fix applied for it is right.
 - A table the user asks for gives each row what it takes to understand it without opening anything else. A table of their pull requests lists every draft, one row each, with every link needed to open it, ordered by severity, then by the shorter review.
 - When the user ends the session, with `pause`, a goodbye or `retro`, a `Retro:` block names what slowed the session, what worked, and the one change for next time.
-- The last line is `All good`, or `Not all good` and what failed, went unchecked or was left open.
+- The last line is `All good`, or `Not all good` and what failed, went unchecked or was left undone; a choice waiting on the user alone, asked above, still ends `All good`.
 
 ## Links
 
-- A turn that wrote something, an edit, a commit, a push or a post, ends on links to what it wrote, each a `[label](<url>)`, never a bare path. A pull request is always a link, with its head branch in backticks beside it.
+- A turn that wrote something, an edit, a commit, a push or a post, links what it wrote above `TL;DR:`, each a `[label](<url>)`, never a bare path. A pull request is always a link, with its head branch in backticks beside it.
 
 ## Agents
 

@@ -78,8 +78,8 @@ grows only when I say so.
 - [`scripts/rule-growth.py`](https://github.com/davd-gzl/skills/blob/main/scripts/rule-growth.py) refuses a commit that adds
   words to the rule files, at commit time and again at push, whatever model or
   command made it.
-- The agent asks me first; my answer in the turn puts a `Grows: <why>` line on
-  the commit, and the hook lets it through.
+- The agent asks me first, unless I stated the rule myself; my agreement in the
+  turn puts a `Grows: <why>` line on the commit, and the hook lets it through.
 - A mistake a rule already forbids gets a check, a hook or a lint, never more
   words.
 

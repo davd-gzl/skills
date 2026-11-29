@@ -6,7 +6,7 @@
     rule-growth.py pre-push [<pathspec>...]                     from the pre-push hook, ref lines on stdin
 
 *What a new rule displaces* in authoring.md: a commit adding words to the rule
-files, across files, carries a line the user's answer in the turn puts there:
+files, across files, carries a line the user's agreement in the turn puts there:
 
     Grows: <why it may grow>
 
@@ -43,9 +43,9 @@ LINE = re.compile(r'^\s*grows:(.*)$', re.I)
 TEMPLATE = 'whyitmaygrow'   # the reason the refusal prints, letters only; authoring.md prints its start
 BARE = {'no', 'none', 'nothing', 'yes', 'ok', 'todo', 'tbd'}
 SCISSORS = '------------------------ >8 ------------------------'   # `commit -v` puts the diff below it
-ASK = ('Ask the user whether the rules may grow, per *What a new rule displaces* in authoring.md, '
-       'one line per changed rule above the question: its file, then what it now says; '
-       'only their answer in the turn adds a `Grows: <why it may grow>` line to the message. '
+ASK = ("Get the user's agreement in the turn, per *What a new rule displaces* in authoring.md: a rule they stated is it; "
+       'otherwise ask, one line per changed rule above the question: its file, then what it now says. '
+       'Only that agreement adds a `Grows: <why it may grow>` line to the message. '
        'Never cut words from the rules that stay to avoid asking.')
 
 

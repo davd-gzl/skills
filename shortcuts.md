@@ -9,10 +9,11 @@ Every action the user starts is a slash command, one file per verb under
 `skills/commands/ws/`, typed with its `ws:` prefix: `/ws:review`, `/ws:fix`,
 `/ws:push`, `/ws:post`, `/ws:merge`. A harness without slash commands reads
 `skills/commands/ws/<name>.md` when a line of the message opens with
-`/ws:<name>`. A publish, a push, a post, a merge, a close, a delete or a
-ready-marking, is given by its command alone: typed prose publishes nothing,
-a bare word included. Each leading argument the command's file
-lists adds its word, and the first other word ends them: `/ws:push delete`
+`/ws:<name>`. A publish, a push, a post, a pull request's merge, a close, a
+delete or a ready-marking, is given by its command alone: typed prose publishes
+nothing, a bare word included, and the local work that prose asks for goes
+ahead. Each leading argument the command's file lists adds its word, and the
+first other word ends them: `/ws:push delete`
 pushes and deletes, `/ws:review ai <target>` posts the round's draft. Every
 other rule and every reply names a command without its prefix, arguments
 kept, `push` for `/ws:push`, `review ai` for `/ws:review ai`; the user still

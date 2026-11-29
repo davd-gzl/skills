@@ -25,6 +25,7 @@ rule removes beside its estimate, per *A change to the run's shape*.
 | The rule is about | It lives in |
 | --- | --- |
 | An action that cannot be taken back: a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
+| The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of the workspace `AGENTS.md` |
 | What waits for a word, and which repo a push may reach | The workspace `AGENTS.md` |
 | One task, whatever the repository: reviewing, drafting a body, filing an issue | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |

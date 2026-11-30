@@ -279,12 +279,13 @@ FLAGS = {
              **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
     'post': {'ai': set()},
     'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
-    'fix': {'ai': {'push', 'post'}},
+    'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
 PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
 # review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
-# no branch delete, and only beside these leading arguments.
-REVIEW_MERGE_BESIDE = {'quick', 'deep', 'ai', 'merge'}
+# no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
+# command's leading arguments listed here.
+PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}}
 
 
 def _command(word):
@@ -310,8 +311,8 @@ def command_words(text):
                 led.append(a)
                 words |= flag
             # `/ws:review merge` merges one round's pull request: beside a scope, a dry run or a `set` it merges nothing.
-            if set(led) - REVIEW_MERGE_BESIDE or args[len(led):len(led) + 1] == ['set']:
-                words.discard('review-merge')
+            if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[len(led):len(led) + 1] == ['set']:
+                words -= {'review-merge', 'own-merge'}
             given |= words
     return given
 
@@ -763,7 +764,9 @@ def publish_words(cmd, cwd=None):
             flags = [a.split('=')[0] for a in t]
             unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
                             for a in flags) or '--match-head-commit' not in flags
-            needs.append({'merge'} if unwatched else {'merge', 'review-merge'})
+            repos, login = _gh_repos(t, cwd, cmd), own_login()
+            owned = bool(login and repos) and all(r.split('/')[0] == login for r in repos)
+            needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.

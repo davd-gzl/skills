@@ -129,6 +129,50 @@ class Hooks(unittest.TestCase):
         self.git('merge', '-q', '--no-edit', 'main')
         self.assertEqual(self.push(self.head(), base).returncode, 0)
 
+    def test_a_branch_that_cut_more_than_it_adds_back_passes(self):
+        base = self.head()
+        self.git('update-ref', 'refs/remotes/origin/main', base)
+        self.git('checkout', '-q', '-b', 'cut')
+        self.write('rule.md', 'one')
+        self.assertEqual(self.commit('cut three').returncode, 0)
+        self.write('rule.md', 'one two three')
+        self.assertEqual(self.commit('add two back').returncode, 0, 'the branch is still one word down')
+        self.assertEqual(self.push(self.head(), base).returncode, 0)
+        self.write('rule.md', 'one two three four five')
+        r = self.commit('now the branch grows')
+        self.assertEqual(r.returncode, 1, 'the branch is one word up over origin/main')
+        self.assertIn('rule.md +2', r.stderr)
+        self.commit('now the branch grows', '--no-verify')
+        self.assertIn('now the branch grows', self.push(self.head(), base).stderr)
+
+    def test_a_cut_the_default_branch_already_holds_pays_for_nothing(self):
+        base = self.head()
+        self.git('update-ref', 'refs/remotes/origin/main', base)
+        self.git('checkout', '-q', '-b', 'cut')
+        self.write('rule.md', 'one')
+        self.commit('cut three')
+        # The cut lands on origin/main by a squash, so the branch's fork point stays where it was.
+        squash = self.git('commit-tree', '-p', base, '-m', 'cut three (#1)', 'HEAD^{tree}').stdout.strip()
+        self.git('update-ref', 'refs/remotes/origin/main', squash)
+        self.write('rule.md', 'one two')
+        r = self.commit('add one after the squash')
+        self.assertEqual(r.returncode, 1, 'one word up over the squashed tip')
+        self.assertIn('rule.md +1', r.stderr)
+
+    def test_words_the_default_branch_gained_meanwhile_never_pay_for_the_branch(self):
+        self.git('checkout', '-q', '-b', 'cut')
+        self.write('rule.md', 'one')
+        self.commit('cut three')
+        self.git('checkout', '-q', 'main')
+        self.write('rule.md', 'one two three four five six seven')
+        self.commit(f'main grows\n\n{YES}')
+        self.git('update-ref', 'refs/remotes/origin/main', self.head())
+        self.git('checkout', '-q', 'cut')
+        self.write('rule.md', 'one two three')
+        self.assertEqual(self.commit('add two back').returncode, 0, 'below both the fork point and the tip')
+        self.write('rule.md', 'one two three four five')
+        self.assertEqual(self.commit('add two more').returncode, 1, 'one word over the fork point, though below the tip')
+
 
 if __name__ == '__main__':
     unittest.main()

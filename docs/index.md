@@ -21,9 +21,10 @@ run there and nowhere bare. *What the workspace provides* lists each piece.
 ## TL;DR
 
 ```bash
-# 1. Point git at the hooks, from a workspace that mounts this repository as skills/
-git config core.hooksPath skills/scripts/git-hooks
-git -C skills config core.hooksPath scripts/git-hooks
+# 1. Mount this repository in a new workspace, then let init write the configs, wire the hooks and list what is missing
+git init my-workspace && cd my-workspace
+git submodule add https://github.com/davd-gzl/skills skills
+skills/scripts/init.py
 # 2. Build the tools, then lint the rule files
 cargo build --release --manifest-path skills/tools/Cargo.toml
 skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/pr-body/*.md skills/review/*.md skills/knowledge/*.md
@@ -40,6 +41,10 @@ skills/scripts/site.py
 ## What the workspace provides
 
 Without these, a skill still loads, but the step that needs one stops or falls back.
+[`scripts/init.py`](https://github.com/davd-gzl/skills/blob/main/scripts/init.py), run from the workspace root, writes both
+configs from their examples, wires the hooks, and prints each piece below that
+the workspace still lacks; run it again as pieces land, until it prints nothing
+missing.
 
 | Piece | What it is | Without it |
 | --- | --- | --- |
@@ -359,6 +364,7 @@ move the number.
 
 | Path | Does |
 | --- | --- |
+| [`scripts/init.py`](https://github.com/davd-gzl/skills/blob/main/scripts/init.py) | sets up a new workspace and lists the pieces it still lacks |
 | [`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) | the publish gate and its hooks |
 | [`scripts/sections.py`](https://github.com/davd-gzl/skills/blob/main/scripts/sections.py) | cuts one `path#Heading` section out of a rule file; `check` lists every section name a pipeline config gives that matches no heading or matches two |
 | [`scripts/rule-growth.py`](https://github.com/davd-gzl/skills/blob/main/scripts/rule-growth.py) | the growth check behind `commit-msg` and `pre-push` |
@@ -366,7 +372,7 @@ move the number.
 | [`scripts/snapshot`](https://github.com/davd-gzl/skills/blob/main/scripts/snapshot) | commits a worktree's uncommitted build over its HEAD without moving a branch and prints the sha, so a round reviews a build before anything is committed |
 | [`scripts/reply-check.py`](https://github.com/davd-gzl/skills/blob/main/scripts/reply-check.py) | measures a chat reply or a transcript |
 | [`scripts/site.py`](https://github.com/davd-gzl/skills/blob/main/scripts/site.py) | builds the site under `docs/` |
-| [`scripts/tests/`](https://github.com/davd-gzl/skills/blob/main/scripts/tests) | the tests of the gate, the reply check, the growth check, the scrub and the snapshot |
+| [`scripts/tests/`](https://github.com/davd-gzl/skills/blob/main/scripts/tests) | the tests of the gate, the reply check, the growth check, the scrub, the snapshot, init and the workspace contract |
 | [`tools/`](https://github.com/davd-gzl/skills/blob/main/tools) | one Rust crate, two binaries: `round`, a review round's fixed steps, from resolving every link at its sha to writing `claims.md` from the verdicts, and `rules lint`; [`tools/README.md`](https://github.com/davd-gzl/skills/blob/main/tools/README.md) holds the contract |
 
 ## The site

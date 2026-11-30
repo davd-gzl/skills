@@ -1,53 +1,171 @@
 ---
 name: pr-body
-description: Write the title and body of a pull request, a first draft or a rewrite. Use whenever a change is proposed, before its pull request opens, and whenever a push changes what an open pull request's body describes. Produces pr-body.md in the change directory from the one template below.
+description: Write the title and body of a pull request, a first draft or a rewrite. Use whenever a change is proposed, before its pull request opens, and whenever a push changes what an open pull request's body describes. Produces pr-body.md in the change directory from the template below that fits the change.
 ---
 
 # PR body
 
-One template for every pull request, a bug fix, a feature, a docs change or a
-batch of unrelated fixes. Prose follows `skills/writing-style.md`; this file
-holds only what a body adds to it.
+Pick the template that fits what the pull request carries, and fill it. Prose
+follows `skills/writing-style.md`; this file holds only what a body adds to it.
+A bad body changes a template here, never adds a rule elsewhere, a project's
+delta under *The parts* aside. The first row that fits wins.
+
+| The pull request carries | Template |
+| --- | --- |
+| One fix, every bug fix included, or a change with no new ability for a user: tests, tooling, a refactor | *Bug fix* |
+| Something a user can now do or see | *Feature* |
+| Documentation pages only | *Docs* |
+| Several independent changes | *Several changes* |
+
+## Bug fix
 
 ````markdown
-TL;DR: <what breaks and how it behaves once merged, or what the change adds, in one short sentence>
+TL;DR: <what was wrong and what it does now, in one sentence>
 
 ## Problem
 
-<What breaks and when, in the reader's words, then the code that triggers it and the mechanism.>
+<What breaks, when, and for whom. The shortest code that triggers it, with a comment on the failing line.>
 
 ## Fix
 
-<What the new code guarantees, then each part and why it is built that way.>
+<What the code does now, and why it is done this way.>
 
-## What to review
+## Review
 
-- <A place where a wrong line costs most, linked to its file in the diff, and the question to answer there.>
+- `<file>`: <the one question a reviewer answers there>
 
 ## Not fixed
 
-- <Each thing the change leaves standing, one line each.>
+- <What the change leaves standing, one line each>
+
+<details><summary>Terms</summary>
+
+- `<term>`: <one line>
+
+</details>
+````
+
+Filled in:
+
+````markdown
+TL;DR: a null RPC answer crashed the client; it now returns an error.
+
+## Problem
+
+When a node answers `null`, `Client.Call` in `rpc/client.go` dereferences the empty result and panics. Any client talking to a node that is still starting up can hit it.
+
+```go
+c.Call("status") // node answers null: panics on base; returns ErrEmptyResult now
+```
+
+## Fix
+
+`Client.Call` checks for an empty result before decoding and returns `ErrEmptyResult`. An error, rather than a zero value, so the caller can't mistake it for a real answer.
+
+## Review
+
+- `rpc/client.go`: is every caller of `Call` ready for the new error?
+
+## Not fixed
+
+- `Client.Stream` has the same nil read.
+````
+
+## Feature
+
+````markdown
+TL;DR: <what a user can now do, in one sentence>
+
+## What it does
+
+<What the user sees or does, before and after, with the screenshot or clip.>
+
+## How it works
+
+<The parts the change adds, each naming its file, and why it is built this way.>
+
+## Review
+
+- `<file>`: <the one question a reviewer answers there>
+
+## Not fixed
+
+- <What the change leaves out, one line each>
+
+<details><summary>Terms</summary>
+
+- `<term>`: <one line>
+
+</details>
+````
+
+## Docs
+
+````markdown
+TL;DR: <what the pages had wrong, or lacked, and what they say now, in one sentence>
+
+## What changed
+
+- `<page>`: <what it said, what it says now>
+
+## Review
+
+- `<page>`: <the claim to check against the code, naming the file that settles it>
+
+## Not fixed
+
+- <What the pages still get wrong or leave out, one line each>
+````
+
+## Several changes
+
+````markdown
+TL;DR: <what the changes have in common, in one sentence>
+
+### <first change, named in a few words>
+
+<What was wrong or missing, and what the code does now.>
+
+### <next change>
+
+<The same.>
+
+## Review
+
+- `<file>`: <the one question a reviewer answers there>
+
+## Not fixed
+
+- <What the changes leave standing, one line each>
+
+<details><summary>Terms</summary>
+
+- `<term>`: <one line>
+
+</details>
 ````
 
 ## The parts
 
-A part with nothing to say is dropped, the `TL;DR:` line aside, and no heading
-outside the template is added. A project's delta in `projects/<repo>/AGENTS.md`
-adds its own lines, a severity line for one, and wins where it disagrees.
+Each part is two to four sentences, or one line per bullet. A part with nothing
+to say is dropped, the `TL;DR:` line aside, and no heading outside the template
+is added. A project's delta in `projects/<repo>/AGENTS.md` adds its own lines, a
+severity line for one, and wins where it disagrees.
 
 - Above `TL;DR:` sit only the lines a project's delta asks for, and
   `Fixes #<n>` where an issue closes on merge.
-- `## Problem`, for a code fix: each kind of defect as code right after the
-  sentence stating it, the fewest lines a caller writes, from the branch's own
-  test where one exists, with a comment on the call that goes wrong saying what
-  it does on the base branch. A crash and a wrong value are two kinds.
-- `## Fix`: a choice a reviewer could reasonably flip is a clause of the
-  paragraph it shapes, naming the other way and when it wins. Several
-  independent changes take one `###` each, each opening on its own one-line
-  summary.
-- `## What to review`: one to three places, never every file the diff touches.
+- Every sentence saying what the code does names the file or the function it is
+  about, so a reviewer can check it.
+- A bug's trigger code is the fewest lines a caller writes, from the branch's
+  own test where one exists, with a comment on the call that goes wrong saying
+  what it does on the base branch. A crash and a wrong value are two kinds, a
+  block each.
+- `## Review` names one to three places, never every file the diff touches.
 - `## Not fixed`: first fix on the branch what step 5 of *Fix* in
   `skills/change.md` allows.
+- `Terms` gives one line per term, only for a word the `TL;DR:` line or the
+  first part uses that a reader outside the code would not know. How a
+  mechanism works goes in the change's `overview.md`, never here.
 
 A body never carries the diff restated, how the branch was made, or the pull
 request's state. What it waits on, a move back to draft, an unreviewed commit,
@@ -115,7 +233,7 @@ sentences the diagram makes redundant.
 ## Pictures
 
 A change someone sees carries a screenshot, or a short clip for an interaction,
-before and after at the same viewport, under `## Problem`. Retake it when the
+before and after at the same viewport, under its first part. Retake it when the
 surface moves, under a new filename, since GitHub's image cache keeps serving
 the bytes it fetched first. Capture per *Video* in `skills/try.md`, and host it
 per the picture rule in `skills/writing-style.md`.

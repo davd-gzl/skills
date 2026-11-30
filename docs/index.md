@@ -98,7 +98,7 @@ what it displaces.
 | [`review-comment.md`](https://github.com/davd-gzl/skills/blob/main/review-comment.md) | the review's comment draft is written or posted | the body, the inline-comment shape, the final check, posting |
 | [`issue.md`](https://github.com/davd-gzl/skills/blob/main/issue.md) | a fix needs an upstream issue nobody has filed | `issue.md`, the problem and never the remedy |
 | [`change.md`](https://github.com/davd-gzl/skills/blob/main/change.md) | an issue, a finding, or a docs or test-only change goes to a pull request | `spec.md` and `plan.md` with their open calls, the worktree, the fix, the local CI run, the pull request |
-| [`pr-body.md`](https://github.com/davd-gzl/skills/blob/main/pr-body.md) | a change is proposed, before its pull request opens | the title and body, from one template, read once by a cold reader |
+| [`pr-body.md`](https://github.com/davd-gzl/skills/blob/main/pr-body.md) | a change is proposed, before its pull request opens | the title and body, from the template that fits the change, read once by a cold reader |
 | [`try.md`](https://github.com/davd-gzl/skills/blob/main/try.md) | a project boots at a pull request, a branch or its default branch | a URL, a login and the click path to the change |
 | [`report.md`](https://github.com/davd-gzl/skills/blob/main/report.md) | a periodic status report over several repositories | the report, written once I have edited its context |
 | [`docs-site.md`](https://github.com/davd-gzl/skills/blob/main/docs-site.md) | a project's user-facing documentation site is written or reviewed | its home page, guides, FAQ and install pages, with their screenshots |

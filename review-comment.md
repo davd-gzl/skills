@@ -75,7 +75,7 @@ Round: <n>. <the round note, re-review rounds only>
 ### General rules
 
 - `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, NEEDS DISCUSSION and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
-- Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself and never as a section of the body. What the diff read back turns up goes in the change's `plan.md`.
+- Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself; the body's `## What to review`, per `skills/pr-body.md`, names only the one to three that cost most. What the diff read back turns up goes in the change's `plan.md`.
 - Two defects where fixing one leaves the other are two sections, never one clause. The test is the author's next edit: if applying the first still ships the second, the second has its own anchor.
 - Order findings by what the reader needs first: the one that makes the others legible leads, whatever its band, then Critical, Warning, Missing test, Nit, Suggestion; file order within a band.
 - A finding that needs a third explanation leaves the comment. Mark the section `SKIP` with a line saying why; the explanation goes to `claims.md`.

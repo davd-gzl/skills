@@ -32,12 +32,11 @@ PR: [<owner>/<repo>#<n>](<url>)
 ```
 
 - **After the TLDR, give every concept the change uses its own `##` section.** A concept is a value, a check or a mechanism the reader must hold to follow the change; its section says what it is, how it behaves and what the change does to it, in the order the reader needs them, each building on the one above. A concept section explains the mechanism, never the body's argument for merging it. The tell is an overview that is a TLDR and a glossary table: each row of that table was a section. The why and how sections are for a change whose mechanism is new to that reader or whose parts interact, and a section restating the body's Problem or Fix is cut whole, never shortened.
-- On a change of our own, `What a user notices` and `Not fixed` live in the pull request body, per `skills/pr-body.md`, and so does the reading order wherever that body carries one: the overview then ends on `## Words used here`.
 
 - Below the TLDR, name things as the code does, the function, the class, the setting, the endpoint. For those sections that overrides the reader's-words bullet of *The rules* in `skills/writing-style.md`. Every name a reader new to the change would look up gets one row in `## Words used here`, the last section: the name, then what it is in one sentence, with the condition a reader can check, an endpoint's method and path, a setting's default, how often a client calls it.
 - The TLDR is two or three simple sentences a reader understands without opening the code or knowing any concept below it: what was wrong or missing, what the change does about it, and what that means for whoever uses it, in the reader's words, per *Write the reader's words* in `skills/writing-style.md`. A code name goes in it only where no plain word names the thing. The tell is a TLDR the user asks to have explained.
 - A feature opens for a reader who has never seen it: what it is in the user's terms, then how it works in numbered steps carrying one concrete example of the data passed between them, then a table naming each part, its file and its job. It takes no `## Before and after` and never describes itself by its absence: the reader already knows the product without it.
-- Unless the body carries it, `Read the code in this order` closes the file in a collapsed `<details>` of that title, numbered stops, each opening the next, each its own heading:
+- `Read the code in this order` closes the file in a collapsed `<details>` of that title, numbered stops, each opening the next, each its own heading:
 
   ````markdown
   ### 1. `hot` · The room check, [`app/rooms/views.py`](<diff link>)

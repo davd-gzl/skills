@@ -34,8 +34,7 @@ the same files minus the review links, and the kind of change goes in its
   holds, the review included.
 - `spec.md` and `plan.md`, below.
 - `pr-body.md`, per `skills/pr-body.md`.
-- `overview.md`, for every change, per *Overview* in `skills/review/overview.md`; the
-  body's `Topics you should know` block draws on it, per `skills/pr-body.md`.
+- `overview.md`, for every change, per *Overview* in `skills/review/overview.md`.
 - `issue.md`, only where no upstream issue covers the problem, stays in the
   review directory per `skills/issue.md` and is linked from `README.md`.
 - `checkout/`: a submodule pinned to the branch,
@@ -204,8 +203,7 @@ file reads.
 
    In the turn the new pull request opens, each of those gets a bullet naming
    the new one and the path it fixes, under its `## Not fixed` or the heading
-   it uses for what the fix leaves standing, overriding check 5 of *Loop* in
-   `skills/pr-body.md` for that bullet: `./scripts/pr-body-apply --pull
+   it uses for what the fix leaves standing: `./scripts/pr-body-apply --pull
    <file>`, the edit, then `./scripts/pr-body-apply <file>`, the file being
    the `pr-body.md` whose `Target:` line is that pull request's URL, else a
    scratch file holding that line and a `## Body` line, then a newline.
@@ -470,11 +468,12 @@ the pushed sha and says so.
 
 After any push to an open pull request the user authored, move their inline
 notes to the new head in the same command, per *Consent* in the workspace
-`AGENTS.md`. Move the code links of `pr-body.md` and of the overview the same
-way, `./scripts/repin-links.py <file> <worktree> <old head> <new head>` on each,
-per *Overview* in `skills/review/overview.md`: it carries the diff links and the blob
-links, and each range it names is read and set by hand before the body goes
-up. Then read what the bots posted before the turn ends:
+`AGENTS.md`. Move the code links of the overview the same way,
+`./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
+*Overview* in `skills/review/overview.md`: it carries the diff links and the blob
+links, and each range it names is read and set by hand before the overview goes
+up; the body's links name no commit, per *Links* in `skills/pr-body.md`. Then
+read what the bots posted before the turn ends:
 `gh api repos/<owner>/<repo>/pulls/<n>/comments` for the inline
 ones, `gh api repos/<owner>/<repo>/issues/<n>/comments --jq '.[] | select(.user.type == "Bot")'`
 for the ones a quality gate posts on the conversation, each finding it links

@@ -1,0 +1,14 @@
+{
+  "_doc": "Copy to models.json at the workspace root and set it to the models you can run. A profile is one model: model, harness (claude for a claude-* model, else the CLI that runs it), variants (the effort levels that harness takes), ask (runs only on your word) and available (false keeps a profile you cannot run yet, never picked). A task lists the profiles it tries in order, the ones it runs beside the chosen one, its effort, and why; these are the tasks the skills and the scripts they call name, and your own rules may add more. Without this file every step runs on the session's model. A rule names the task, never the model.",
+  "profiles": {
+    "light": {"model": "claude-sonnet-5-5"},
+    "main": {"model": "claude-opus-5-5"},
+    "heavy": {"model": "claude-fable-5-2", "ask": true},
+    "second": {"model": "<provider/model>", "harness": "<cli>", "variants": ["low", "medium", "high"], "available": false}
+  },
+  "tasks": {
+    "build": {"try": ["light", "main", "heavy"], "effort": "high", "why": "a cheaper model builds a well-scoped plan; step 4 of Fix in change.md"},
+    "cold_read": {"try": ["light"], "why": "the workspace's cold-read script: a reader with nothing but the text"},
+    "review_cross_family": {"try": ["second"], "after": ["quick", "standard", "deep", "critical", "fix"], "why": "the critical pass's finders on another family; after lists the review words it runs after"}
+  }
+}

@@ -16,7 +16,7 @@ model.
 The corpus is written for Claude Code and mounted as a `skills/` submodule in a
 workspace. The workspace holds the consent rules, one rules file per
 repository, the scripts the skills call and the review workflow, so the skills
-run there and nowhere bare.
+run there and nowhere bare. *What the workspace provides* lists each piece.
 
 ## TL;DR
 
@@ -36,6 +36,51 @@ cargo test --manifest-path skills/tools/Cargo.toml
 # 6. Rebuild the site after editing this README
 skills/scripts/site.py
 ```
+
+## What the workspace provides
+
+Without these, a skill still loads, but the step that needs one stops or falls back.
+
+| Piece | What it is | Without it |
+| --- | --- | --- |
+| `AGENTS.md`, imported by `CLAUDE.md` | the principles, the invariants and what waits for a word | nothing says what may be published |
+| `workspace.md` | which skill each task takes, where a finding is logged, what the session start does | an agent picks its skill unguided |
+| `projects/<repo>/AGENTS.md` | what was measured about one repository: merge style, CI, glossary, how it boots | every repository's conventions are re-measured |
+| `projects/<repo>/` beside it | `CONTEXT.md`, what the user knows about the project; `changes/<slug>/`, a change's `plan.md` and drafts; `reviews/<slug>/`, a review round's files | the skills writing there create it |
+| `.claude/settings.json` hooks | `PreToolUse` runs [`skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) `hook-claude` beside the workspace's own gates; `SessionStart` runs the sync and loads `short-form.md`, `shortcuts.md` and `thinking.md` into the chat; `Stop` and `SubagentStop` run the workspace's end-of-turn checks and agent metrics | no publish gate, and the chat-only skills never load |
+| `workspace.json`, from [`workspace.example.json`](https://github.com/davd-gzl/skills/blob/main/workspace.example.json) | commit handles, private names, model prices, and which repositories take a push or a post without the word | the gate asks for the word on every publish, the scrub knows no private name, and no round prints its cost |
+| `models.json`, from [`models.example.json`](https://github.com/davd-gzl/skills/blob/main/models.example.json) | one profile per model and one entry per task, `build`, `cold_read` or `review_cross_family`, listing the profiles it tries | every step runs on the session's model, and no cross-family pass runs |
+| `scripts/` | the scripts the skills call by `./scripts/<name>`, listed below | the step naming one stops |
+
+The scripts the skills call that live in the workspace rather than here:
+
+| Script | Does |
+| --- | --- |
+| `commit`, `identity` | commits under the handle the destination's visibility earns, and pins it per checkout |
+| `sync.sh`, `sync-push.sh` | the session-start sync, and committing and pushing the workspace through a moved remote |
+| `branch-holders` | every worktree already holding a branch |
+| `env-check.sh` | what this machine can do, measured now |
+| `measure-repo.sh` | how a repository does its commits and changelog |
+| `pr-state` | which tree a claim about an open pull request is read at |
+| `pr-body-apply` | keeps a `pr-body.md` draft and its pull request's body the same |
+| `repin-links.py` | moves a file's code links from one commit to another |
+| `post-fix.sh`, `post-review.sh`, `post-replies` | open a drafted issue and pull request, post a drafted review, post drafted thread replies |
+| `absolutes-check.py` | checks that every absolute a title states has its paths walked in `plan.md` |
+| `prose-check.py`, `cold-read` | the mechanical checks of a comment draft, and one reader with nothing but the text |
+| `review-setup.sh`, `review-plan.py` | a review round's fixed launch, and what it will run and cost |
+| `round`, `rules` | shims to this repository's `tools/` binaries |
+| `round-stop` | names each stage of a stopped round that spent turns |
+| `review-retro.py`, `review-outcomes.py`, `dropped-findings.py` | a round's numbers, what became of its posted findings, and what it dropped |
+| `workflows/review-pipeline.js`, `workflows/review-pipeline.json` | the review runner and its per-stage config |
+| `workflows/run-local.mjs` | runs that runner without the Workflow tool, on any harness |
+| `workflows/args-script.py`, `workflows/cross-family-pass.py` | a round's args as a workflow script, and the critical pass on another model family |
+| `capture-web.mjs`, `clip.sh` | screenshots and a walkthrough of a local web app, and a recording turned into a GIF |
+| `agent-metrics.py`, `session-tokens.py` | each agent's metrics, and what a session spent |
+
+[`scripts/tests/test_workspace_contract.py`](https://github.com/davd-gzl/skills/blob/main/scripts/tests/test_workspace_contract.py)
+fails when a skill names a workspace script this table lacks, a skill or the
+gate names a `workspace.json` key the example lacks, or a skill names a task
+`models.example.json` lacks.
 
 ## The idea
 

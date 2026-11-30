@@ -161,8 +161,8 @@ Steps 1 to 3 run in this session, on its model: the plan settles the fix's
 shape, where its guard sits and every limit it claims, written as the bounds
 step 8 attacks. Before dispatch, write the model that builds the code and why
 on a `Builder:` line, in `plan.md` or, where none is written, at the head of
-the brief. The build model is the first profile of the `build` role in the
-consumer's config, where one is set and the consumer's rules let a subagent
+the brief. The build model is the first available profile of the `build` task in the
+consumer's `models.json`, where one is set and the consumer's rules let a subagent
 take it, and the session's own model otherwise. The session's own model builds a fix whose
 planned code the build model could not settle in one reading: a mechanism new
 to the code, two mechanisms that interact, or a change whose effect a reader of
@@ -183,7 +183,7 @@ line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
 and runs step 7. Step 8 runs here; the builder, continued the same way, applies
 each finding this session confirmed and then runs step 9. A step whose
-check is refuted twice moves one profile up the `build` role's list, and past
+check is refuted twice moves one profile up the `build` task's `try` list, and past
 its end comes back to this session's model. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
 file reads.
@@ -351,8 +351,8 @@ file reads.
    each, re-run the checks, read again. The
    first pass reads in this session; every later pass, one step 10's round reopens
    included, runs in a fresh agent given only the diff and this file's
-   path, told to return findings and edit nothing. Where the consumer's config
-   names another model family, a later pass carrying the plan's bounds runs as
+   path, told to return findings and edit nothing. Where the `review_cross_family` task of
+   the consumer's `models.json` names another model family, a later pass carrying the plan's bounds runs as
    a critical pass, its bounds grouped per *The critical pass* in
    `skills/review/critical-pass.md`, which also runs them through that
    family's finders. This session judges every finding a pass

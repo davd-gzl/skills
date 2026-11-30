@@ -22,9 +22,14 @@ layout, and a consumer's root files where its hooksPath points here. A hook
 passes its own pathspecs for another layout. A git hook runs whatever harness or model made
 the commit.
 
-A commit is measured against HEAD, an amend included: it is refused for adding
-words to the commit it replaces even where that commit shrank, and passes when
-it only drops the Grows: line; pre-push measures it against its real parent. A
+A commit is measured against HEAD, an amend included, and passes when it only
+drops the Grows: line; pre-push measures it against its real parent. A commit
+that grows passes where the tree it makes holds no more rule-file words than
+both where its branch left origin's default branch and that branch's current
+tip: a fix landing after the cut it belongs to. The tip is the last fetch, so a
+cut merged since stays counted until the next one. With no such ref, every
+commit is measured alone, and an amend adding words to the commit it replaces
+is refused even where that commit shrank. A
 merge is not measured: what each side added is measured in that side's own
 commits, and a resolution that adds words of its own passes. pre-push measures
 every commit a push carries, a branch's or a tag's, that neither the remote's
@@ -43,6 +48,7 @@ LINE = re.compile(r'^\s*grows:(.*)$', re.I)
 TEMPLATE = 'whyitmaygrow'   # the reason the refusal prints, letters only; authoring.md prints its start
 BARE = {'no', 'none', 'nothing', 'yes', 'ok', 'todo', 'tbd'}
 SCISSORS = '------------------------ >8 ------------------------'   # `commit -v` puts the diff below it
+DEFAULT_BRANCH = ('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')
 ASK = ("Get the user's agreement in the turn, per *What a new rule displaces* in authoring.md: a rule they stated is it; "
        'otherwise ask, one line per changed rule above the question: its file, then what it now says. '
        'Only that agreement adds a `Grows: <why it may grow>` line to the message. '
@@ -89,6 +95,15 @@ def growth(new, parent, specs):
     return sum(d for _, d in deltas), deltas
 
 
+def branch_shrank(new, rev, specs):
+    """True where <new>, a commit or '' for the index over <rev>, holds no more rule-file words than where
+    <rev> left origin's default branch nor than that branch's tip; False with no such ref or no shared commit."""
+    tip = next((t for t in map(commit, DEFAULT_BRANCH) if t), None)
+    base = git('merge-base', rev, tip, ok=(0, 1)).stdout.decode().strip() if tip and rev else ''
+    # The tip catches a cut that already landed, by a squash for one; the fork point, words the tip gained meanwhile.
+    return bool(base) and all(growth(new, b, specs)[0] <= 0 for b in (base, tip))
+
+
 def message_text(raw):
     """A message file up to its first line ending in the scissors mark, whatever comment string leads it.
     A message quoting that line before its Grows: line is refused here, though git would store it whole."""
@@ -126,8 +141,9 @@ def show(deltas):
 def commit_msg(msgfile, specs):
     if commit('MERGE_HEAD'):
         return 0
-    net, deltas = growth('', commit('HEAD'), specs)
-    if net <= 0:
+    head = commit('HEAD')
+    net, deltas = growth('', head, specs)
+    if net <= 0 or branch_shrank('', head, specs):
         return 0
     try:
         raw = open(msgfile, encoding='utf-8', errors='replace', newline='').read()   # a lone \r stays, as git keeps it
@@ -158,7 +174,8 @@ def pre_push(specs, lines):
             seen.add(sha)
             parents = parents_of(sha)
             net, deltas = growth(sha, parents[0] if parents else None, specs)
-            if net > 0 and not answered(git('log', '-1', '--format=%B', sha).stdout.decode(errors='replace')):
+            if net > 0 and not branch_shrank(sha, sha, specs) and \
+                    not answered(git('log', '-1', '--format=%B', sha).stdout.decode(errors='replace')):
                 subject = git('log', '-1', '--format=%s', sha).stdout.decode(errors='replace').strip()
                 refused.append(f'  {sha[:10]} {subject}: +{net} words ({show(deltas)})')
     if not refused:

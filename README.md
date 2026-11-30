@@ -177,8 +177,9 @@ setting controls. Its `effort-set`
 frontmatter names the models it is left out for; the consumer's session-start
 hook reads the running model from the harness's payload or the transcript, and
 a model it cannot name keeps the rules. [`knowledge/models/`](knowledge/models/) holds a
-note per model a stage runs on, which the review reads to decide whether one
-agent can hold a diff.
+note per model, read whole only when writing a workspace's `models.json`: a
+review round reads just the session model's *Inference for review stages*
+section, to decide whether one agent can hold a diff.
 
 ## The review
 

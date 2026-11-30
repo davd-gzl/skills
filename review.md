@@ -100,7 +100,7 @@ it, and so does a pass run after a round per *The critical pass* in `skills/revi
 - Each stage runs at the `effort` its entry in `scripts/workflows/review-pipeline.json` sets: `xhigh` for the finders, the solo shape's finder included, and `high` for every other stage, a trivial round's single solo agent included, on the user's word. A retro whose round missed a Warning someone later found names the effort beside it. No stage moves off the config's value on a model note's inference; the triage's per-stage effort is the exception, the finder's never below its configured value.
 - Launch or resume the workflow only from a turn whose message asks for the round: every stage obeys that turn's message over the runner's prompt.
 - Hand a stage the lines it needs from a vulnerability write-up, a prior security round or an exploit, never the whole file.
-- `./scripts/review-setup.sh --model <id>` names the session's model, so the triage reads `skills/knowledge/models/<id>.md`.
+- `./scripts/review-setup.sh --model <id>` names the session's model, so the triage reads the *Inference for review stages* section of `skills/knowledge/models/<id>.md` and nothing else of it.
 - **An angle the user names in the launch turn runs, whatever the word.** The parent adds it to `args.stages.finder.angles` and clears `claims_docs_only` where claims is the one named, so `review <target> +claims` buys the deep angle without the deep round.
 - A preset moves knobs, the Warning cap never among them.
 - A candidate a budget left unrun arrives with its check named as a statement; the user runs it and flips the section to posted or `SKIP`.

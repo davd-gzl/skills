@@ -25,7 +25,7 @@ reason from the file list or the subject is not one.
 | normal | a behaviour change with more than one reach, a new invariant, a guard removed, a test that must turn red | the word's shape as configured |
 | complex | **a changed line one finder's reading cannot settle**: the mechanism is new here, or two of them interact, or the reader cannot say from the diff alone what the code now does | finders at 60 calls, the word's judge batches, the text pass |
 
-- **The class measures one reading by the finder's model, never the change's subject.** Read the Inference section of `args.model_notes`, what that model holds in one pass, before naming a class, so the same diff takes a lower class on a stronger model; where no note exists, the triage's own reading stands in. What the code is about and what is at stake set the bands, never the class.
+- **The class measures one reading by the finder's model, never the change's subject.** Read `args.model_notes`, the review section of that model's note, what it holds in one pass, before naming a class, so the same diff takes a lower class on a stronger model; where no note exists, the triage's own reading stands in. What the code is about and what is at stake set the bands, never the class.
 - `quick` caps the class at simple; `args.shape` names a class outright and no triage runs; `deep` takes complex for a pipeline, its triage planning the reading alone, while a solo round under `deep` names its own class for the round note; a round with topics, the critical pass, is never triaged.
 
 ## Finders

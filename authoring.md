@@ -284,16 +284,20 @@ from it is measured here before it is trusted.
 
 ## Editing this corpus
 
-- `skills/` is the canonical repository, `davd-gzl/skills`, mounted as a
-  submodule in every workspace. Edit it on a branch and land it by pull
-  request, per *Where a push goes* in `skills/git.md`, never in a copy.
-- **`skills/` is public and generic: no secret, no private name and no local
-  path in any file or commit message here.** A token, a hostname, a private
-  repository, a person, a round number or an absolute path is disclosed the
-  moment it is pushed. A fact naming one consumer lives in that consumer's tree,
+- `skills/` is the canonical repository the `skills_repo` key of the
+  consumer's config names, mounted as a submodule in every workspace. Edit it
+  on a branch and land it by pull request, per *Where a push goes* in
+  `skills/git.md`, never in a copy.
+- **`skills/` is public and generic, usable by anyone: no repository name but
+  a source a skill cites and a placeholder such as `owner/repo`, no secret, no
+  private name and no local path in any file, commit message or issue here.**
+  A repository name ties a skill to one consumer, and a token, a hostname, a
+  person, a round number or an absolute path is disclosed the moment it is
+  pushed. A fact naming one consumer lives in that consumer's tree,
   `workspace.md`, `workspace.json` or `projects/<repo>/AGENTS.md`, and a skill
   names that file, never the value. `skills/scripts/scrub.sh` runs from the
-  pre-push hook over every line a push adds and refuses the push on a hit;
+  pre-push hook over every line a push adds and refuses the push on a secret or
+  a private name it matches;
   `--tree` reads the whole tree the same way.
 - `README.md` is for a person and no agent reads it: it explains the architecture
   to whoever opens the repository, and every rule an agent follows lives in a

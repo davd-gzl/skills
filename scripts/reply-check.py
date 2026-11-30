@@ -5,10 +5,12 @@ NOT AUDITED — AI-generated tooling. Review before executing in any privileged 
 
 A reply to the user takes the Short form of skills/short-form.md, and a long
 session drifts back to prose without noticing. This measures a reply a person hands it.
-No hook calls it: a count put in front of the next draft is written toward.
+No hook calls its register numbers: a count put in front of the next draft is written toward.
 
   ./skills/scripts/reply-check.py                   hook JSON on stdin: the turn's final reply, its numbers on
                                                     stderr and exit 2 when it has drifted. Wired to nothing.
+  ./skills/scripts/reply-check.py --links           hook JSON on stdin: exit 2 once when the final reply names
+                                                    a path, a pull request or an issue with no link
   ./skills/scripts/reply-check.py <file>            the numbers for a text file; exit 1 when it drifts
   ./skills/scripts/reply-check.py --last <jsonl>    the last reply's numbers when it drifted, one line, for a
                                                     person reading back over a session; else nothing
@@ -18,7 +20,8 @@ No hook calls it: a count put in front of the next draft is written toward.
 
 Measured over the prose alone. Fenced blocks, inline code, blockquotes, table
 rows, link targets and lines between two `---` rules are dropped, since a draft
-quoted in a reply stays as written. Under MIN_WORDS nothing is measured, and a
+quoted in a reply stays as written; --links drops the same quotes, keeps tables,
+and drops inline code for numbers alone, since every path sits in backticks. Under MIN_WORDS nothing is measured, and a
 prompt opening or closing on `+` exempts its reply, as does one asking for an
 explanation, EXPLAIN naming the triggers; --last says which one lifted it. Every
 line carries the thinking tokens the turn spent, from the transcript's usage
@@ -70,7 +73,7 @@ def prose(text):
 
 
 # A repository path named in the reply: a known prefix, or a slashed path ending in an extension.
-PATHS = re.compile(r'(?<![\w/])(?:(?:projects|skills|scripts|tests)/[\w./-]*\w|[\w-]+/[\w./-]*\.\w+)')
+PATHS = re.compile(r'(?<![\w/])(?:(?:projects|skills|scripts|tests)/[\w./-]*\w|[\w-]+/[\w./-]*\.[a-z][a-z0-9]{0,4}\b)')
 
 
 def unlinked(text):
@@ -79,6 +82,62 @@ def unlinked(text):
     bare = re.sub(r'\]\([^)]*\)|https?://\S+', ' ', bare)
     named = sorted(set(PATHS.findall(bare)))
     return [q for q in named if not re.search(r'\]\([^)]*' + re.escape(q.rsplit('/', 1)[-1]) + r'[^)]*\)', text)]
+
+
+# A pull request or an issue named by number, `#42` or `owner/repo#42`, outside a link.
+REFS = re.compile(r'(?<![\w/&])(?:[\w.-]+/[\w.-]+)?#\d+\b')
+
+
+LINKS = re.compile(r'\[((?:[^\[\]]|\[[^\]]*\])*)\](?:\([^)]*\)|\[[^\]]*\])')
+
+
+def own_voice(text):
+    """The reply less what it quotes: fenced blocks, blockquotes and a draft between two `---` rules."""
+    out, fence, rule = [], None, False
+    for line in text.splitlines():
+        s = line.strip()
+        if fence:
+            fence = None if s.startswith(fence) else fence
+            continue
+        if s.startswith(('```', '~~~')):
+            fence = s[:3]
+            continue
+        if s == '---':
+            rule = not rule
+            continue
+        if not rule and not s.startswith('>'):
+            out.append(line)
+    return '\n'.join(out)
+
+
+def unlinked_refs(text):
+    """Pull requests and issues the reply names by number, none of whose mentions is a link."""
+    linked = {r.rsplit('#', 1)[1] for label in LINKS.findall(text) for r in REFS.findall(label)}
+    bare = LINKS.sub(' ', own_voice(text))
+    bare = re.sub(r'`[^`]*`|https?://\S+', ' ', bare)
+    return [r for r in dict.fromkeys(REFS.findall(bare)) if r.rsplit('#', 1)[1] not in linked]
+
+
+def cmd_links(stdin, stderr):
+    """The links rule alone, as a Stop hook: a reply naming a path, a pull request or an issue
+    with no link is sent back once. A missing link is no count to write toward, so it blocks
+    where the register numbers do not."""
+    try:
+        payload = json.load(stdin)
+    except ValueError:
+        return 0
+    if payload.get('stop_hook_active') or not payload.get('transcript_path'):
+        return 0
+    try:
+        text, _, _ = final_reply(payload['transcript_path'])
+    except OSError:
+        return 0
+    missing = unlinked(own_voice(text or '')) + unlinked_refs(text or '')
+    if not missing:
+        return 0
+    print('named with no link: ' + ', '.join(missing[:8]) + '. Link each, per *Link every named thing* '
+          'in skills/writing-style.md, then send the reply again.', file=stderr)
+    return 2
 
 
 SKILLS = pathlib.Path(__file__).resolve().parent.parent
@@ -362,6 +421,8 @@ def main(argv, stdin=None, stdout=None, stderr=None):
     try:
         if not argv:
             return cmd_hook(stdin, stderr)
+        if argv == ['--links']:
+            return cmd_links(stdin, stderr)
         if argv[0] == '--scan':
             since = ''
             paths = argv[1:]

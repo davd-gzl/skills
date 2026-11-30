@@ -187,7 +187,7 @@ class Unlinked(unittest.TestCase):
         self.assertTrue(any(r.startswith('named with no link') for r in m['reasons']))
 
     def test_linked_path_passes(self):
-        m = rc.measure("Rule sits in `skills/review.md`.\n\n[review.md](https://github.com/davd-gzl/skills/blob/main/review.md)")
+        m = rc.measure("Rule sits in `skills/review.md`.\n\n[review.md](https://github.com/owner/skills/blob/main/review.md)")
         self.assertEqual(m['unlinked'], [])
 
     def test_urls_and_fences_are_not_paths(self):
@@ -219,3 +219,32 @@ class Letters(unittest.TestCase):
         self.assertFalse(phrase('`links 42`: the three links.'))
         self.assertFalse(phrase('`git status`: clean.'))
         self.assertFalse(phrase('`push --tags`: sends the tags.'), 'a command name without its slash is prose')
+
+
+class LinksHook(Transcript):
+    def run_links(self, reply, active=False):
+        self.write(entry('user', 'ag?'), entry('assistant', [{'type': 'text', 'text': reply}]))
+        err = io.StringIO()
+        code = rc.main(['--links'], stdin=io.StringIO(json.dumps(
+            {'transcript_path': self.path, 'stop_hook_active': active})), stderr=err)
+        return code, err.getvalue()
+
+    def test_a_short_status_naming_a_bare_number_blocks_once(self):
+        code, err = self.run_links('Nothing runs. Merge waits on #35, then owner/repo#66.')
+        self.assertEqual(code, 2)
+        self.assertIn('#35, owner/repo#66', err)
+        self.assertEqual(self.run_links('Merge waits on #35.', active=True)[0], 0)
+
+    def test_linked_numbers_and_code_pass(self):
+        code, _ = self.run_links('Merge waits on [#35](https://github.com/o/r/pull/35).\n```\ngh pr view 35 # 1\n```')
+        self.assertEqual(code, 0)
+
+    def test_a_number_linked_once_passes_on_a_later_mention(self):
+        self.assertEqual(self.run_links('[#35](https://x) merged; #35 closed, `gh pr view #36` ran.')[0], 0)
+
+    def test_a_quoted_draft_is_not_the_reply(self):
+        code, _ = self.run_links('The draft:\n\n---\n\nFixes #12\n\n---\n\n> Closes #7\n\n~~~\nsee #9\n~~~\nDone.')
+        self.assertEqual(code, 0)
+
+    def test_a_go_symbol_is_not_a_path(self):
+        self.assertEqual(rc.unlinked('Uses `sync/atomic.Int64` and `gno.land/p/demo/avl.Tree`.'), [])

@@ -302,8 +302,9 @@ ranked the answers.
 transcript after the fact. It prints the words, the articles per hundred and
 the words per sentence, none of them a fault, and flags the faults: a hedge, a
 pleasantry, a path named with no link, a one-letter shortcut the reply made up
-without defining it. No hook calls it, since a writer shown a number writes to
-move the number.
+without defining it. No hook calls it for those numbers, since a writer shown a
+number writes to move the number; its `--links` mode alone runs as a hook, since a
+missing link is no number.
 
 ## The scripts and tools
 

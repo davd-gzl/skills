@@ -1,6 +1,14 @@
 # claude-opus-5-5
 Claude Opus 5.5, Anthropic's current Opus-tier model (the docs' default recommendation "for most workloads"), released 2026-09-22; API ID `claude-opus-5-5`, Bedrock `anthropic.claude-opus-5-5`. Source: [Claude Opus 5.5 overview](https://platform.claude.com/docs/en/models/opus-5-5/overview).
 
+## For picking
+
+- Good at: long agentic coding and code review; first on Vals' Terminal-Bench 4.0 and Vals Index when fetched on 2026-09-24, SWE-bench Pro 89.9% against Fable 5.1's 81.2%, and code review recall 72% against Opus 5's 56%, per *Sources* below.
+- Weaker at: concurrency, where Sonar measured its bugs up 44% on Opus 5, and stating unverified inferences as fact, the system card's top flagged behaviour; give a step it takes in those areas a check that runs.
+- Hardest task it fits: Inference: a design touching several modules, or a fix whose effect a reader cannot predict from the plan, the work the cheaper tier is not trusted with.
+- Cost: $20 per million output tokens, the reference the other notes' ratios are taken against.
+- Context: 1M tokens at standard rates; 128K output synchronous.
+
 ## Inference for review stages, not measured here
 
 Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks every line of it.

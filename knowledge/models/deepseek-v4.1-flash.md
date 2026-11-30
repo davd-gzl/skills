@@ -1,6 +1,14 @@
 # deepseek-v4.1-flash
 DeepSeek's DeepSeek-V4.1-Flash, released 2026-09-10, open-weight (MIT) multimodal MoE, 552B backbone, 8B active on prefill and 16B on decode, the small tier of a new Causal Encoder-Decoder family; `deepseek-v4.1-flash` is the OpenCode (Zen and Go) id, DeepSeek's own API id is `deepseek-flash`. Source: [DeepSeek-V4.1-Flash release note](https://api-docs.deepseek.com/news/news260910/).
 
+## For picking
+
+- Good at: bulk agentic coding at a low price; DeepSWE v1.1 74.2% against Opus 5's 74.0% and Terminal-Bench 2.1 90.6%, both vendor-reported at max effort, per *Sources* below.
+- Weaker at: the hardest tasks, where DeepSeek itself names a gap to the leading closed models; Terminal-Bench 4.0 31.2% against Opus 5's 51.8%, and 27% measured by Artificial Analysis.
+- Hardest task it fits: Inference: a bounded change a test settles, not a design call or a long-context hunt, since sparse retrieval over long contexts is the area DeepSeek still stress-tests.
+- Cost: $1.20 per million output tokens at peak, about one-seventeenth of Opus 5.5's $20.
+- Context: 1M tokens, 384K output; verbose, about 89k output tokens per agentic task at max.
+
 ## Inference for review stages, not measured here
 
 Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks every line of it.

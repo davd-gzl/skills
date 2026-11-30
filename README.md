@@ -42,9 +42,10 @@ the skill's path and a warning, never a refusal. A repository's own rules
 file, `projects/<repo>/AGENTS.md` in the workspace, wins over a skill where the
 two disagree.
 
-Four principles outrank every rule. They sit in [`core.md`](core.md), which the
+Five principles outrank every rule. They sit in [`core.md`](core.md), which the
 workspace imports for every agent, since they bind whoever acts:
 
+- Fix a bug found while working on the user's own change in the same turn.
 - Build what the task asks for and nothing speculative.
 - Read the rule before writing the artifact.
 - Measure, never assume: every claim about an artifact comes from a command run

@@ -242,6 +242,16 @@ class LinksHook(Transcript):
     def test_a_number_linked_once_passes_on_a_later_mention(self):
         self.assertEqual(self.run_links('[#35](https://x) merged; #35 closed, `gh pr view #36` ran.')[0], 0)
 
+    def test_a_link_to_the_page_counts_whatever_its_text(self):
+        self.assertEqual(self.run_links('[The fix](https://github.com/o/r/pull/35) landed; #35 closes '
+                                        '[it](https://github.com/o/r/issues/7), and #7 with it.')[0], 0)
+        self.assertEqual(self.run_links('[The fix][1] landed; #35 closes it.\n\n[1]: https://github.com/o/r/pull/35')[0], 0)
+
+    def test_a_link_clears_its_own_repository_alone(self):
+        code, err = self.run_links('[The fix](https://github.com/a/b/pull/35) landed; c/d#35 and a/b#35 too.')
+        self.assertEqual(code, 2)
+        self.assertIn('c/d#35.', err)
+
     def test_a_quoted_draft_is_not_the_reply(self):
         code, _ = self.run_links('The draft:\n\n---\n\nFixes #12\n\n---\n\n> Closes #7\n\n~~~\nsee #9\n~~~\nDone.')
         self.assertEqual(code, 0)

@@ -89,6 +89,8 @@ REFS = re.compile(r'(?<![\w/&])(?:[\w.-]+/[\w.-]+)?#\d+\b')
 
 
 LINKS = re.compile(r'\[((?:[^\[\]]|\[[^\]]*\])*)\](?:\([^)]*\)|\[[^\]]*\])')
+# A link target, inline or a reference definition, pointing at a pull request or an issue.
+TARGETS = re.compile(r'(?:\]\(|^\[[^\]]*\]:[ \t]*)[^)\s]*?([\w.-]+/[\w.-]+)/(?:pull|issues)/(\d+)', re.M)
 
 
 def own_voice(text):
@@ -111,11 +113,12 @@ def own_voice(text):
 
 
 def unlinked_refs(text):
-    """Pull requests and issues the reply names by number, none of whose mentions is a link."""
-    linked = {r.rsplit('#', 1)[1] for label in LINKS.findall(text) for r in REFS.findall(label)}
+    """Pull requests and issues named by number with no link to them; `owner/repo#N` needs a link into that repository."""
+    linked = {k for label in LINKS.findall(text) for r in REFS.findall(label) for k in (r, '#' + r.rsplit('#', 1)[1])}
+    linked |= {k for repo, n in TARGETS.findall(text) for k in (f'{repo}#{n}', f'#{n}')}
     bare = LINKS.sub(' ', own_voice(text))
     bare = re.sub(r'`[^`]*`|https?://\S+', ' ', bare)
-    return [r for r in dict.fromkeys(REFS.findall(bare)) if r.rsplit('#', 1)[1] not in linked]
+    return [r for r in dict.fromkeys(REFS.findall(bare)) if r not in linked]
 
 
 def cmd_links(stdin, stderr):

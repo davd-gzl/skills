@@ -60,7 +60,7 @@ All good
 
 ## Agents
 
-- While agents the request started still run, end the turn on one forecast line: what went out, when to expect it back, and that `try down` kills it. Every question waits for the reply after they return.
+- Before ending a turn while agents the request started still run, finish every part of the request their results do not block, then end on one forecast line: what went out, when to expect it back, and that `try down` kills it. Every question waits for the reply after they return.
 - Before dispatching agents, project the spend from the last comparable run, `./scripts/session-tokens.py <session>`, and past $50 ask first; past $50 spent mid-request, stop and report the total.
 - Report a count with its cost, at the rates *Capabilities* in `workspace.md` names.
 

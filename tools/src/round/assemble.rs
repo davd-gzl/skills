@@ -939,11 +939,52 @@ fn read_tiers(path: &str) -> Result<HashMap<String, String>, String> {
     Ok(out)
 }
 
+/// The pull request's head now, `--pr <owner/repo>#<n>`, read from the forge.
+fn pr_head(pr: &str) -> Result<String, String> {
+    let (repo, number) = pr.rsplit_once('#').ok_or(format!("--pr {pr}: not <owner/repo>#<n>"))?;
+    let out = super::command("gh", &["pr", "view", number, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"])?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// `Err((1, why))` when the pull request `--pr` names sits on a head other than `--sha`, the one
+/// the round reviewed: another push landed mid-round, and the findings describe code the head no
+/// longer holds. `Err((2, why))` for a bad call: `--pr` without `--sha`, or not `<owner/repo>#<n>`.
+/// A round with no `--pr`, on a branch or a red CI, is not checked; a forge that does not answer
+/// is a warning, so an offline run still assembles.
+fn same_head(opts: &HashMap<String, String>, read_head: impl Fn(&str) -> Result<String, String>) -> Result<(), (i32, String)> {
+    let Some(pr) = opts.get("pr") else { return Ok(()) };
+    let sha = opts.get("sha").ok_or((2, "--pr needs --sha, the head the round reviewed".to_string()))?;
+    match pr.rsplit_once('#') {
+        Some((repo, n)) if repo.contains('/') && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {}
+        _ => return Err((2, format!("--pr {pr}: not <owner/repo>#<n>"))),
+    }
+    match read_head(pr) {
+        Ok(head) if !sha.is_empty() && head.starts_with(sha.as_str()) => Ok(()),
+        Ok(head) => Err((1, format!("{pr} moved: the round reviewed {sha}, the pull request's head is {head}; nothing assembled"))),
+        Err(why) => {
+            eprintln!("warning: {pr}: head not read, so not compared with {sha}: {why}");
+            Ok(())
+        }
+    }
+}
+
 /// The command: reads the round directory, writes `claims.md` and `findings.md` beside its
 /// inputs, prints the counts, and exits 1 when an anchor misses at the head, or, under
-/// `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED.
+/// `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED. It exits 1 before writing
+/// anything when `--pr`'s head is not `--sha`, and 2 on a bad call.
 pub fn assemble_cmd(args: &[String]) -> i32 {
-    match run(args) {
+    let opts = match options(args) {
+        Ok(opts) => opts,
+        Err(why) => {
+            eprintln!("{why}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    if let Err((code, why)) = same_head(&opts, pr_head) {
+        eprintln!("{why}");
+        return code;
+    }
+    match run(&args[0], &opts) {
         Ok((summary, misses, ungated, unsettled)) => {
             println!("{summary}");
             for m in &misses {
@@ -1036,9 +1077,8 @@ fn unsettled(rows: &[Row]) -> Vec<String> {
 /// The work of `assemble_cmd`: the summary line, the anchor misses, the ungating reason, and
 /// the rows an own pull request still has to settle.
 #[allow(clippy::type_complexity)]
-fn run(args: &[String]) -> Result<(String, Vec<String>, Option<String>, Vec<String>), String> {
-    let round = Path::new(&args[0]);
-    let opts = options(args)?;
+fn run(round: &str, opts: &HashMap<String, String>) -> Result<(String, Vec<String>, Option<String>, Vec<String>), String> {
+    let round = Path::new(round);
     let empty = String::new();
     let cand_files = read_json_dir(&round.join("candidates"))?;
     let mut verdict_files = read_json_dir(&round.join("verdicts"))?;
@@ -1191,6 +1231,23 @@ mod tests {
         let claims = fs::read_to_string(round.join("claims.md")).unwrap_or_default();
         let findings = fs::read_to_string(round.join("findings.md")).unwrap_or_default();
         (code, claims, findings)
+    }
+
+    #[test]
+    fn a_pull_request_pushed_past_the_reviewed_head_stops_the_round() {
+        let opts = |list: &[(&str, &str)]| list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+        let at = |head: &'static str| move |_: &str| Ok::<_, String>(head.to_string());
+        let reviewed = opts(&[("pr", "o/r#7"), ("sha", "abc123")]);
+        assert_eq!(same_head(&reviewed, at("abc123def")), Ok(()));
+        let (code, why) = same_head(&reviewed, at("fed987cba")).unwrap_err();
+        assert_eq!(code, 1);
+        assert!(why.contains("abc123") && why.contains("fed987cba"), "{why}");
+        assert_eq!(same_head(&reviewed, |_: &str| Err("offline".to_string())), Ok(()));
+        assert_eq!(same_head(&opts(&[("sha", "abc123")]), at("fed987cba")), Ok(()), "no pull request, no check");
+        assert_eq!(same_head(&opts(&[("pr", "o/r#7")]), at("abc123")).unwrap_err().0, 2, "no --sha is a bad call");
+        for bad in ["7", "o/r#", "o/r#x", "r#7"] {
+            assert_eq!(same_head(&opts(&[("pr", bad), ("sha", "abc123")]), at("abc123")).unwrap_err().0, 2, "{bad}");
+        }
     }
 
     #[test]

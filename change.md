@@ -8,8 +8,8 @@ argument-hint: <issue-number|url|description>
 
 **Input:** `$ARGUMENTS`: an issue number, a URL, or a free-text description. A
 finding exploitable against merged or deployed code is read from its disclosure
-repository, and is not a change until the gate in the workspace `AGENTS.md`
-Invariants has run.
+repository, and is not a change until the gate in the Invariants of
+`skills/core.md` has run.
 
 Read the project's own `AGENTS.md` and `projects/<repo>/AGENTS.md` before the
 first command, for its build and test commands and what it demands of a
@@ -268,7 +268,7 @@ file reads.
    newcomer who knows the codebase's vocabulary and nothing of the change, and
    rewrite each line where they cannot tell what it does from the code and its
    comments alone. The lines a rewrite adds are lines the fix needs under the
-   Principle *Build what the task asks for* of the workspace `AGENTS.md`. Once per fix,
+   Principle *Build what the task asks for* of `skills/core.md`. Once per fix,
    before step 7, hand a fresh agent the diff, the worktree path and this
    file's path, and nothing of the body, the plan or the chat, for the same
    read, told to return lines and edit nothing, since the author no longer
@@ -471,8 +471,8 @@ where they differ. A claim then reads the body, the diff and the threads at
 the pushed sha and says so.
 
 After any push to an open pull request the user authored, move their inline
-notes to the new head in the same command, per *Consent* in the workspace
-`AGENTS.md`. Move the code links of the overview the same way,
+notes to the new head in the same command, per *Consent* in
+`skills/core.md`. Move the code links of the overview the same way,
 `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
 *Overview* in `skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the overview goes

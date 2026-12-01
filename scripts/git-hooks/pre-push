@@ -4,7 +4,16 @@
 # Before a push of this public repository, whatever made the commit: merge, rebase, cherry-pick, --no-verify.
 # 1. scrub.sh refuses a pushed line or message carrying a secret or a private name, which cannot be taken back.
 # 2. rule-growth.py refuses a pushed commit adding words to the rule files with no `Grows:` line giving a reason.
+# 3. A push to main changing core.md is refused: the rules binding every agent land by pull request.
 dir=$(dirname "$(readlink -f "$0")")
 input=$(cat)
+zero=0000000000000000000000000000000000000000
+while read -r _ local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/main ] && [ "$local_sha" != "$zero" ] || continue
+  if [ "$remote_sha" = "$zero" ] || git diff --name-only "$remote_sha" "$local_sha" -- core.md | grep -q .; then
+    echo "pre-push: core.md changes reach main only through a pull request; push a branch instead" >&2
+    exit 1
+  fi
+done <<<"$input"
 printf '%s\n' "$input" | "$dir/../scrub.sh" --push || exit 1
 printf '%s\n' "$input" | "$dir/../rule-growth.py" pre-push

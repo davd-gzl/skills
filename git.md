@@ -5,7 +5,8 @@ description: Use when a turn will commit, push, sync a checkout, check out a bra
 
 # Git in this workspace
 
-When a push may happen at all is the workspace `AGENTS.md`; this file assumes
+When a push may happen at all is `skills/core.md` and the standing words of
+the workspace `AGENTS.md`; this file assumes
 the word is given.
 
 ## Commit identity
@@ -196,7 +197,7 @@ entries both sides added to one list.
 - Run the check of *A stale branch* before resolving anything.
 - Resolve a mechanical conflict, keeping what each side meant, run the checks
   the branches ran, and leave it out of every reply and handover. Commit the
-  merge once they pass, unless the workspace `AGENTS.md` holds that commit for
+  merge once they pass, unless `skills/core.md` or the workspace `AGENTS.md` holds that commit for
   a word. A defect the merged result shows reaches the user as that defect,
   and so does code rewritten beyond the conflict hunks to fit the base.
 - The user's `merge`, or `push merge`, on their own pull request whose head

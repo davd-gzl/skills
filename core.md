@@ -32,7 +32,10 @@ Five rules that outrank every skill and come before every task.
   its fix is written, every other action an Invariant keeps still waits for its
   word, and a finding in a review of someone else's pull request stays a review
   comment. A fix holding a call whose wrong pick costs more than redoing it asks
-  the user that call, per *Consent*. A request for ideas stays read-only.
+  the user that call, per *Consent*. A request for ideas stays read-only. A
+  defect predating the branch that step 8 of *Fix* in `skills/change.md` puts
+  out of scope becomes its own change, per that step, and reopens nothing on the
+  branch.
 
   For every other bug fixed in the turn, this rule outranks the line of *Own
   PR* in `skills/review-modes.md` holding back a

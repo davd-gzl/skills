@@ -203,15 +203,13 @@ every skill file and the workspace's own files.
     workspace `AGENTS.md`. A path
     the user named for deletion, or a command that names
     one, `try down` or `prune`, is that word.
-11. **A rule or a script that sends a step to a model names a config key,
-    never the model.** The user alone sets those keys: `models` in
-    `workspace.json` for a subagent or a script, the consumer's `models.json`
-    where it has one, the model keys of
-    `scripts/workflows/review-pipeline.json` for the review runner. Where the
-    key is unset, or a rule keeps the step on the session's model, the step
-    runs there. A model named as evidence, a price row, an example of how a
-    name is written or a record under `skills/archive/` picks nothing and
-    stays.
+11. **A rule, a script or a workflow that sends a step to a model names a
+    task of the consumer's `models.json`, never the model, and only the user
+    changes that file.** A step with no task, or a consumer with no such
+    file, runs on the session's model; how tasks, modes and variants pick one
+    is `skills/models.md`. A model named as evidence, a price row, an example
+    of how a name is written or a record under `skills/archive/` picks nothing
+    and stays.
 12. **Before a turn ends on a question to the user, the agent takes every step
     that clears the blocker and that no rule keeps for the user.** A failed
     check gets its cause read from its output: a cause in the change is fixed,
@@ -303,18 +301,14 @@ overrides every standing word for a fork's code, except where the project-code
 list in *Invariant exceptions* in the workspace `AGENTS.md` names a repository
 whose row covers its code.
 
-**A subagent runs on a Claude model, which the user's subscription covers
-while `claude auth status` reads `"authMethod": "claude.ai"`.** The agent then
-picks the effort the task needs, and the model from `models` in
-`workspace.json`, or the consumer's `models.json` where it has one, per
-Invariant 11: its `read` model for wording and for a
-check that only reads and compares; the session's model for every other
-check, a review judging what a rule, a design or code means included, and for
-a check whose `read` output was refuted twice; under an API key every subagent the agent dispatches
-stays on the session's model. The review runner's stages run on the session's
-model unless a model key the user set in its config names another, whatever
-the auth. A model from any other provider runs only on the user's word in the
-turn or a model key the user set in a config. A reply the harness stopped, a
+**A subagent runs on its task's profile in the consumer's `models.json`, per
+`skills/models.md`, while `claude auth status` reads `"authMethod":
+"claude.ai"`, and on the session's model under an API key.** The review
+runner's stages take their `review_<stage>` tasks whatever the auth. No model
+runs but the profiles and the session's own, and one from another provider
+only on the user's word in the turn or a profile the user set. A profile
+marked `ask`, a step past the end of a task's list and a usage limit wait for
+the user's word on an `Upgrade:` line. A reply the harness stopped, a
 cyber safeguard's included, is not a failing check: work the harness itself
 moved onto another model finishes there, with no re-run on the session's model
 and no question to the user. The agent never moves refused work to another

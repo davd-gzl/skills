@@ -78,6 +78,7 @@ Everything about one project lives under `projects/<repo>/`. Only `skills/`,
 | Full background on a repository, a how-it-works doc for a newcomer to its code | `skills/project-background.md` |
 | A periodic status report | `skills/report.md` |
 | Adding, editing or removing a rule | `skills/authoring.md` |
+| Which model runs a step, and the consumer's `models.json` | `skills/models.md` |
 | Querying the review corpus on disk | `./scripts/review-history.sh --help` |
 
 Under `projects/<repo>/` the skill is the delta plus the core it names, the

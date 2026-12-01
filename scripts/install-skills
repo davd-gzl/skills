@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+# NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
+"""Expose the skill files to each agent tool in the layout that tool reads.
+
+    install-skills [--check | --dry-run] [--tool dir|multica]    run from the consumer's root, the repository mounting this one
+
+--tool runs the targets of that tool alone: a session start runs `--tool dir`, which reaches no network.
+
+The skill files stay where they are: top-level `*.md` files with a frontmatter `name` and
+`description`, and `*/SKILL.md` folders, in each source directory. The consumer's `workspace.json`
+says where they go, under the key `skills_install`:
+
+    {"skills_install": {
+        "sources": ["skills", "overrides"],
+        "exclude": ["core"],
+        "targets": [{"tool": "dir", "path": ".claude/skills"},
+                    {"tool": "multica", "skills": ["review", "change"]}]}}
+
+sources: directories relative to the consumer root, default ["skills"]. A later source's skill with the
+    same name wins, so a consumer overrides one. README.md and TODO.md are never skills.
+exclude: skill names no target exposes, for the files the consumer already loads every session. An excluded
+    name a run linked earlier is removed like any skill that is gone; listing one under multica exits 2.
+dir: any tool reading `<name>/SKILL.md` folders from a directory. Each skill becomes `<path>/<name>/SKILL.md`,
+    a relative symlink to the source file; a `*/SKILL.md` source folder is linked as the folder. The names
+    this made are listed in `<path>/.installed-by-skills`, written before the first link so a run cut short
+    still owns them. It relinks or removes a listed entry only while its symlink resolves inside a source
+    directory, and leaves every other entry alone, a same-named or re-pointed one included, reported as a conflict.
+multica: creates each listed skill in the Multica workspace, or updates it where its content or
+    description differs. Only the listed names; it deletes nothing. A listed name no source skill has exits 2
+    in every mode, before any action applies.
+
+--check changes nothing, prints each drift and exits 1 on any, else 0. --dry-run prints what a run would do.
+A run, a check and a dry run share one plan, so they agree. Exit 2 on a config or a command that fails.
+Deletes unshown: only a symlink this wrote, or the folder holding only such a symlink, and only where the
+manifest lists its name and the link resolves inside a source directory.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+SKIP = {'README.md', 'TODO.md'}
+MANIFEST = '.installed-by-skills'
+NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+KEY = re.compile(r'^([A-Za-z][\w-]*):\s*(.*)$')
+BLOCK = {'>', '>-', '|', '|-'}
+
+
+class Fail(Exception):
+    pass
+
+
+class Action:
+    """One line of the plan. drift: it is a difference --check reports; apply: what a run does, None for a report."""
+
+    def __init__(self, text, apply=None, drift=True):
+        self.text, self.apply, self.drift = text, apply, drift
+
+
+def slurp(path):
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def frontmatter(text):
+    """The `key: value` pairs between the first two `---` lines, or {} where the file has none."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != '---':
+        return {}
+    out, key = {}, None
+    for line in lines[1:]:
+        if line.strip() == '---':
+            return {k: ' '.join(v.split()) for k, v in out.items()}
+        m = KEY.match(line)
+        if m and not line[0].isspace():
+            key, val = m.group(1), m.group(2).strip()
+            if val in BLOCK:
+                val = ''
+            if len(val) > 1 and val[0] == val[-1] and val[0] in '"\'':
+                val = val[1:-1]
+            out[key] = val
+        elif key and line[:1].isspace() and line.strip():
+            out[key] += ' ' + line.strip()
+    return {}
+
+
+def read_skill(path, base):
+    fm = frontmatter(slurp(path))
+    name, desc = fm.get('name', ''), fm.get('description', '')
+    if not name or not desc:
+        return None
+    if not NAME.match(name):
+        print(f'install-skills: skipped {path}: the name {name!r} is not a plain name', file=sys.stderr)
+        return None
+    return {'name': name, 'description': desc, 'file': path, 'link': base}
+
+
+def discover(root, sources):
+    """name -> skill over the sources in order, a later one replacing an earlier."""
+    skills = {}
+    for source in sources:
+        base = os.path.abspath(os.path.join(root, source))
+        if not os.path.isdir(base):
+            raise Fail(f'source {source!r} is not a directory')
+        for entry in sorted(os.listdir(base)):
+            path = os.path.join(base, entry)
+            if entry.endswith('.md') and entry not in SKIP and os.path.isfile(path):
+                found = read_skill(path, path)
+            elif os.path.isdir(path) and os.path.isfile(os.path.join(path, 'SKILL.md')):
+                found = read_skill(os.path.join(path, 'SKILL.md'), path)
+            else:
+                continue
+            if found:
+                skills[found['name']] = found
+    return skills
+
+
+# ---- dir
+
+def shape(entry):
+    """'folder' for a symlink, 'file' for a real folder holding only a SKILL.md symlink, else None: what this makes."""
+    if os.path.islink(entry):
+        return 'folder'
+    if os.path.isdir(entry) and os.listdir(entry) == ['SKILL.md'] and os.path.islink(os.path.join(entry, 'SKILL.md')):
+        return 'file'
+    return None
+
+
+def mine(entry, dirs):
+    """True where the entry is a link this makes: its symlink resolves inside one of the source directories."""
+    kind = shape(entry)
+    if not kind:
+        return False
+    real = os.path.realpath(entry if kind == 'folder' else os.path.join(entry, 'SKILL.md'))
+    return any(os.path.commonpath([real, d]) == d for d in dirs)
+
+
+def remove(entry):
+    if shape(entry) == 'file':
+        os.unlink(os.path.join(entry, 'SKILL.md'))
+        os.rmdir(entry)
+    elif shape(entry) == 'folder':
+        os.unlink(entry)
+
+
+def make(entry, skill):
+    if skill['link'] == skill['file']:
+        os.makedirs(entry)
+        os.symlink(os.path.relpath(skill['file'], entry), os.path.join(entry, 'SKILL.md'))
+    else:
+        os.makedirs(os.path.dirname(entry), exist_ok=True)
+        os.symlink(os.path.relpath(skill['link'], os.path.dirname(entry)), entry)
+
+
+def current(entry, skill):
+    """True where the entry is already the link this would make."""
+    if skill['link'] == skill['file']:
+        return shape(entry) == 'file' and os.readlink(os.path.join(entry, 'SKILL.md')) == os.path.relpath(skill['file'], entry)
+    return shape(entry) == 'folder' and os.readlink(entry) == os.path.relpath(skill['link'], os.path.dirname(entry))
+
+
+def read_manifest(base):
+    try:
+        lines = slurp(os.path.join(base, MANIFEST)).split()
+    except FileNotFoundError:
+        return None
+    return {n for n in lines if NAME.match(n)}
+
+
+def plan_dir(root, target, skills, dirs):
+    path = target.get('path')
+    if not isinstance(path, str) or not path:
+        raise Fail('a dir target needs a "path"')
+    base = os.path.abspath(os.path.join(root, path))
+    manifest = read_manifest(base)
+    owned, actions, started = set(), [], []
+
+    def write(names):
+        os.makedirs(base, exist_ok=True)
+        with open(os.path.join(base, MANIFEST), 'w', encoding='utf-8') as f:
+            f.write(''.join(f'{n}\n' for n in sorted(names)))
+
+    for name in sorted(skills):
+        entry = os.path.join(base, name)
+        skill = skills[name]
+
+        def put(entry=entry, skill=skill, replace=False):
+            os.makedirs(base, exist_ok=True)
+            if not started:
+                started.append(True)
+                write(owned | (manifest or set()))
+            if replace:
+                remove(entry)
+            make(entry, skill)
+
+        if not os.path.lexists(entry):
+            owned.add(name)
+            actions.append(Action(f'link {name}: missing in {path}', put))
+        elif name not in (manifest or ()) or not mine(entry, dirs):
+            actions.append(Action(f'conflict {name}: {path}/{name} exists and this did not make it, left alone'))
+        elif current(entry, skill):
+            owned.add(name)
+        else:
+            owned.add(name)
+            actions.append(Action(f'relink {name}: stale in {path}', lambda put=put: put(replace=True)))
+    for name in sorted((manifest or set()) - set(skills)):
+        entry = os.path.join(base, name)
+        if not os.path.lexists(entry):
+            continue
+        if mine(entry, dirs):
+            actions.append(Action(f'remove {name}: no source skill, link left in {path}', lambda entry=entry: remove(entry)))
+        elif shape(entry):
+            actions.append(Action(f'conflict {name}: {path}/{name} links outside the sources and this did not make it, left alone'))
+
+    if owned != (manifest or set()) and (owned or manifest is not None):
+        actions.append(Action(f'manifest {path}/{MANIFEST}: lists {len(manifest or ())}, would list {len(owned)}',
+                              lambda: write(owned)))
+    return actions
+
+
+# ---- multica
+
+def multica(*args):
+    try:
+        out = subprocess.run(['multica', *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Fail('the multica command is not on PATH')
+    if out.returncode != 0:
+        raise Fail(f"multica {' '.join(args[:2])}: {(out.stderr or out.stdout).strip()}")
+    return out.stdout
+
+
+def multica_json(*args):
+    try:
+        return json.loads(multica(*args, '--output', 'json'))
+    except json.JSONDecodeError as e:
+        raise Fail(f"multica {' '.join(args[:2])}: not JSON: {e}")
+
+
+def plan_multica(target, skills, everything_listed):
+    names = target.get('skills')
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise Fail('a multica target needs "skills", a list of names')
+    for name in names:
+        if name not in skills:
+            raise Fail(f'multica skill {name!r} is listed and no source skill has that name')
+    listing = multica_json('skill', 'list')
+    if isinstance(listing, dict):
+        listing = listing.get('skills', [])
+    existing = {s['name']: s for s in listing if isinstance(s, dict) and 'name' in s}
+    actions = []
+    for name in names:
+        skill = skills[name]
+        text = slurp(skill['file'])
+        have = existing.get(name)
+        if have is None:
+            actions.append(Action(f'multica {name}: absent', lambda skill=skill: multica(
+                'skill', 'create', '--name', skill['name'], '--description', skill['description'], '--content-file', skill['file'])))
+            continue
+        got = multica_json('skill', 'get', have['id'])
+        if (got.get('content') or '').rstrip() != text.rstrip() or (got.get('description') or '').strip() != skill['description']:
+            actions.append(Action(f'multica {name}: differs from the source', lambda skill=skill, have=have: multica(
+                'skill', 'update', have['id'], '--description', skill['description'], '--content-file', skill['file'])))
+    for name in sorted(set(existing) & (set(skills) - everything_listed)):
+        actions.append(Action(f'multica {name}: a source skill of that name is in Multica and not listed'))
+    return actions
+
+
+# ---- main
+
+def load(root):
+    try:
+        config = json.loads(slurp(os.path.join(root, 'workspace.json')))
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as e:
+        raise Fail(f'workspace.json: {e}')
+    section = config.get('skills_install', {}) if isinstance(config, dict) else {}
+    if not isinstance(section, dict):
+        raise Fail('skills_install is not an object')
+    return section
+
+
+def plan(root, only=None):
+    section = load(root)
+    sources = section.get('sources', ['skills'])
+    targets = section.get('targets', [])
+    if not isinstance(sources, list) or not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
+        raise Fail('skills_install: "sources" is a list of directories, "targets" a list of objects')
+    exclude = section.get('exclude', [])
+    if not isinstance(exclude, list) or not all(isinstance(n, str) for n in exclude):
+        raise Fail('skills_install: "exclude" is a list of skill names')
+    skills = {n: s for n, s in discover(root, sources).items() if n not in exclude}
+    dirs = [os.path.realpath(os.path.join(root, s)) for s in sources]
+    listed = {n for t in targets if t.get('tool') == 'multica' for n in t.get('skills') or [] if isinstance(n, str)}
+    actions = []
+    for t in targets:
+        if only and t.get('tool') != only:
+            continue
+        if t.get('tool') == 'dir':
+            actions += plan_dir(root, t, skills, dirs)
+        elif t.get('tool') == 'multica':
+            actions += plan_multica(t, skills, listed)
+        else:
+            raise Fail(f"unknown tool {t.get('tool')!r}: dir or multica")
+    return actions
+
+
+def main(argv, root=None):
+    root = root or os.getcwd()
+    argv = list(argv)
+    only = None
+    if '--tool' in argv:
+        i = argv.index('--tool')
+        only = argv[i + 1] if i + 1 < len(argv) else ''
+        del argv[i:i + 2]
+    flags = set(argv)
+    if not flags <= {'--check', '--dry-run'} or only not in (None, 'dir', 'multica'):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        actions = plan(root, only)
+        if '--check' in flags:
+            for a in actions:
+                if a.drift:
+                    print(f'drift: {a.text}')
+            return 1 if any(a.drift for a in actions) else 0
+        for a in actions:
+            if '--dry-run' in flags or not a.apply:
+                print(f'would: {a.text}' if a.apply else a.text)
+            else:
+                a.apply()
+                print(a.text)
+    except Fail as e:
+        print(f'install-skills: {e}', file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

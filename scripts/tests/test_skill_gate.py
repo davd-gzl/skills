@@ -238,6 +238,28 @@ class PublishWords(GateCase):
                     './scripts/post-fix.sh c --record-read'):
             self.assertEqual(self.hook(cmd)[0], 0, cmd)
 
+    def test_a_gh_verbs_help_is_a_read(self):
+        for cmd in ('gh pr merge --help', 'gh pr ready -h', 'gh -R o/r pr merge 5 --help', 'gh repo create --help',
+                    'gh pr create -t title --help', 'gh pr merge --help 2>&1 | head -40'):
+            self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        # What the shell or gh turns into a write: a glob, a brace, a variable, a cancelled help flag, xargs.
+        for cmd in ('touch -- -b && gh pr comment 5 [-]b --help', 'gh pr comment 5 ?-body --help',
+                    'gh pr comment 5 {-b,} --help', 'gh pr merge 5 {--auto,} --help',
+                    'X=\\-\\-body; gh pr comment 5 $X --help', 'X=\\-b; gh pr comment 5 "$X" --help',
+                    'read HOME <<< --body; gh pr comment 5 $HOME --help',
+                    'for HOME in --body; do gh pr comment 5 $HOME --help; done',
+                    'printf -v USER -- --body; gh pr comment 5 $USER --help', "eval 'HOME=-b'; gh pr comment 5 ${HOME} --help",
+                    'gh pr merge 5 --help --help=false', 'gh pr merge 5 -h --help=false', 'gh pr merge 5 --help -h=false',
+                    'gh pr comment 5 -b hi -h --help=0', 'printf -- --body | xargs -I{} gh pr comment 5 {} --help',
+                    'printf -- --body | xargs -I {} gh pr comment 5 {} --help',
+                    "printf -- '-b x --help=false' | xargs gh pr comment 5 --help"):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        for cmd in ('gh pr merge 5', 'gh pr merge 5 --squash', 'gh pr comment 5 --body -h', 'gh pr comment 5 -b --help',
+                    'gh issue create -t --help -b x', 'gh pr merge 5 -- --help', 'gh repo create x -h y',
+                    'gh myext delete --help', 'gh pr merge 5 --squash --dry-run',
+                    'gh pr comment 5 "$(printf -- --body)" --help', 'gh pr comment 5 $BODYFLAG --help'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+
     def test_writes_through_the_api_and_the_post_scripts_wait(self):
         for cmd in ('gh api repos/o/r/issues/1/comments -f body=x', "gh api graphql -f query='mutation{x}'",
                     './scripts/post-review.sh d.md', './scripts/post-replies o/r 5 d', 'gh issue create -R o/r -t t -b b',

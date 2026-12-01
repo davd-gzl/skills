@@ -26,7 +26,7 @@ git config core.hooksPath skills/scripts/git-hooks
 git -C skills config core.hooksPath scripts/git-hooks
 # 2. Build the tools, then lint the rule files
 cargo build --release --manifest-path skills/tools/Cargo.toml
-skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/pr-body/*.md skills/review/*.md skills/knowledge/*.md
+skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/review/*.md skills/knowledge/*.md
 # 3. Measure a chat reply
 skills/scripts/reply-check.py <file>
 # 4. Run every test
@@ -85,7 +85,7 @@ grows only when I say so.
 - A mistake a rule already forbids gets a check, a hook or a lint, never more
   words.
 
-The rule files are the Markdown files at the root and under `pr-body/` and `review/`, this
+The rule files are the Markdown files at the root and under `review/`, this
 README and `TODO.md` aside; a workspace's own hook passes its own list.
 [`authoring.md`](https://github.com/davd-gzl/skills/blob/main/authoring.md) holds where a rule lives, the shape it takes and
 what it displaces.
@@ -100,8 +100,7 @@ what it displaces.
 | [`review-comment.md`](https://github.com/davd-gzl/skills/blob/main/review-comment.md) | the review's comment draft is written or posted | the body, the inline-comment shape, the final check, posting |
 | [`issue.md`](https://github.com/davd-gzl/skills/blob/main/issue.md) | a fix needs an upstream issue nobody has filed | `issue.md`, the problem and never the remedy |
 | [`change.md`](https://github.com/davd-gzl/skills/blob/main/change.md) | an issue, a finding, or a docs or test-only change goes to a pull request | `spec.md` and `plan.md` with their open calls, the worktree, the fix, the local CI run, the pull request |
-| [`pr-body.md`](https://github.com/davd-gzl/skills/blob/main/pr-body.md) | a change is proposed, before its pull request opens | the title and body, looped until a full pass changes nothing |
-| [`pr-body/`](https://github.com/davd-gzl/skills/blob/main/pr-body) | `pr-body.md` has picked a shape | one body shape per file, each closing on a skeleton: [docs](https://github.com/davd-gzl/skills/blob/main/pr-body/docs.md), [one concern](https://github.com/davd-gzl/skills/blob/main/pr-body/one-concern.md), [several changes](https://github.com/davd-gzl/skills/blob/main/pr-body/several-changes.md), [a visible surface](https://github.com/davd-gzl/skills/blob/main/pr-body/surface.md) |
+| [`pr-body.md`](https://github.com/davd-gzl/skills/blob/main/pr-body.md) | a change is proposed, before its pull request opens | the title and body, from the template that fits the change, read once by a cold reader |
 | [`try.md`](https://github.com/davd-gzl/skills/blob/main/try.md) | a project boots at a pull request, a branch or its default branch | a URL, a login and the click path to the change |
 | [`report.md`](https://github.com/davd-gzl/skills/blob/main/report.md) | a periodic status report over several repositories | the report, written once I have edited its context |
 | [`docs-site.md`](https://github.com/davd-gzl/skills/blob/main/docs-site.md) | a project's user-facing documentation site is written or reviewed | its home page, guides, FAQ and install pages, with their screenshots |
@@ -261,7 +260,7 @@ on the corpus's own argument until the outcome table measures it.
 | The invariant catalog, walked and extended each round | A confirmed class the catalog lacked is the class the next round misses | *reason* |
 | The re-review gate, by patch-id | Nobody re-reviews code that did not change | *reason* |
 | An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next batch size, cap and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
-| Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and every stage here runs one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
+| Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and judges here run one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
 
 ## What enforces it
 
@@ -309,8 +308,9 @@ ranked the answers.
 transcript after the fact. It prints the words, the articles per hundred and
 the words per sentence, none of them a fault, and flags the faults: a hedge, a
 pleasantry, a path named with no link, a one-letter shortcut the reply made up
-without defining it. No hook calls it, since a writer shown a number writes to
-move the number.
+without defining it. No hook calls it for those numbers, since a writer shown a
+number writes to move the number. Its `--links` mode is built for a Stop hook,
+since a missing link is no number.
 
 ## The scripts and tools
 

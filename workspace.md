@@ -8,7 +8,7 @@ description: How a workspace mounting these skills runs: its layout, which skill
 The Principles, the Invariants and Consent are `skills/core.md`, which every
 agent inherits; nothing here is inherited, so nothing here binds a subagent.
 The workspace's own `workspace.md` adds its night runs, its sync, its commit
-identities, its machine and every rule naming one of its repositories.
+identities, its machine and the facts naming its repositories.
 
 ## Layout
 
@@ -72,7 +72,7 @@ Everything about one project lives under `projects/<repo>/`. Only `skills/`,
 | Reviewing a pull request, a branch, or a red CI | `skills/review.md` |
 | The title and body of a pull request | `skills/pr-body.md` |
 | Filing an issue for a problem a review found | `skills/issue.md` |
-| Taking an issue or a finding to a pull request, its spec and plan | `skills/change.md` |
+| Taking an issue, a finding, or a docs or test-only change to a pull request, its spec and plan | `skills/change.md` |
 | Booting a project locally so the user can try it | `skills/try.md` |
 | A project's documentation site: its pages, guides, screenshots and GIFs | `skills/docs-site.md` |
 | Full background on a repository, a how-it-works doc for a newcomer to its code | `skills/project-background.md` |
@@ -125,7 +125,8 @@ which it searches one at a time, and read every hit: where an open issue
 already names the finding, nothing is filed and the reply names that issue.
 Otherwise `./scripts/todo add <title> <body file>` opens one, labelled
 `finding`, unasked, and the reply shows its text: a title naming the target and
-what was seen, and a body carrying where it was seen, the cause as far as
+what was seen, and a body opening on `> AI issue, <model>` per *Consent* in
+`skills/core.md`, then carrying where it was seen, the cause as far as
 traced, the check that settles it, and `Waits:` with what it waits on. A
 finding Invariant 6 makes a disclosure goes to the user before anything is
 filed, and a night run lists it under the change's `## Waiting on a human`

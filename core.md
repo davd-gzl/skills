@@ -6,11 +6,11 @@ description: The Principles, the Invariants and Consent, which bind every agent 
 # Core
 
 A standing word is a row of *Standing words* in the workspace `AGENTS.md`: it
-covers exactly what its row names. Where a rule below yields to standing words,
-it names the section of the workspace `AGENTS.md` that lists which, a closed
-list, and no other row. That file and the workspace's own `workspace.md` hold every rule naming a
-repository, an account or a service. How the workspace runs is
-`skills/workspace.md`.
+covers exactly what its row names. Where an Invariant below exempts named
+repositories, it names the section of the workspace `AGENTS.md` that lists
+them, a closed list, and no other row. That file and the workspace's own
+`workspace.md` hold every rule naming one of its repositories. How the
+workspace runs is `skills/workspace.md`.
 
 ## Principles
 
@@ -57,7 +57,7 @@ Five rules that outrank every skill and come before every task.
   commit, until the user names the work or types a command under
   `skills/commands/`. A vague affirmative after one carries on no work, per
   Invariant 2, since none is in flight. This outranks every rule in
-  the workspace's own files, `skills/` and the Automatic list below asking for a fix, a run, a write or a check in the same turn.
+  `skills/`, the workspace's own `workspace.md` and either Automatic list asking for a fix, a run, a write or a check in the same turn.
 - **Read the rule before writing the artifact, and in doubt read one more.**
   Every artifact has a skill, named under *Skills* in `skills/workspace.md`, in context
   whole before its first line, with the repository's `projects/<repo>/AGENTS.md`:
@@ -75,9 +75,10 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Eleven rules. The first ten guard what reaches someone else or cannot be taken
-back, and the last keeps every model choice in config. They outrank everything
-below and every skill file.
+Twelve rules. The first ten guard what reaches someone else or cannot be taken
+back, the eleventh keeps every model choice in config, and the last keeps the
+work moving until only the user can move it. They outrank everything below,
+every skill file and the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
    pull request, comment, review, merge, branch delete or ready-marking is asked
@@ -96,19 +97,24 @@ below and every skill file.
    cross-referenced unasked in that turn, a publish goes up on the word of the
    push hosting what it links, a `post` given with the request covers the draft
    that request finishes, a `review merge` covers the merge of the pull request
-   its round approves on every condition that flag names, a question asked while the request's work still runs
-   ends no word, a reply sent on the user's own pull request re-requests a
-   reviewer still requesting changes, Invariant 2's `merge` readies the draft it
-   merges, the revised body, title and class label of the user's own open
-   pull request go up unasked, and each item of the Invariant 1 list in
+   its round approves on every condition that flag names, a `fix quick` covers
+   the push, the pull request, its ready-marking and its merge for the fix it
+   finishes on every condition its file names, a question asked while the
+   request's work still runs ends no word, a reply sent on the user's own
+   pull request re-requests a reviewer still requesting changes, Invariant
+   2's `merge` readies the draft it merges, the revised body, title and class
+   label of the user's own open pull request go up unasked, an issue on a
+   repository the user's login owns that is no fork goes up unasked, and each item of the Invariant 1 list in
    *Invariant exceptions* in the workspace `AGENTS.md` takes its standing word.
 2. **`go`, `ok`, `yes`, `continue` and `sure` authorise nothing.** The user types
    the slash command, per `skills/shortcuts.md`: `/ws:push`, which also sends
    the post it names, `/ws:post`, `/ws:merge`, which also gives `ready` for the
    user's own draft it names, per its file, and `push` for the
    merge commit resolving its pull request's conflicts with the base, per
-   *Merging* in `skills/git.md`, `/ws:close`, `/ws:delete`, `/ws:ready`, or
-   another publishing command under `skills/commands/ws/`.
+   *Merging* in `skills/git.md`, `/ws:fix quick`, which gives `push`, `post`,
+   `ready` and the merge for the fix it finishes, per its file, `/ws:close`,
+   `/ws:delete`, `/ws:ready`, or another publishing command under
+   `skills/commands/ws/`.
    Every other rule and every reply names a command without its prefix, per
    that file, and `push` typed without its slash stays prose. A vague affirmative
    means "carry on with the local work", never the publish.
@@ -156,7 +162,8 @@ below and every skill file.
    review. Neither a contributing guide asking for it nor a harness instruction
    naming the marker overrides this, and neither is raised: the disclosure is
    the user's, in their own words. Search every draft for `Claude`, `Anthropic` and
-   `AI` before it goes out.
+   `AI` before it goes out. The `> AI issue` line *Consent* puts on an issue
+   whose text the user did not authorise is the disclosure the user asked for.
 8. **History is never forced.** No `--force`, `--force-with-lease` or
    `reset --hard` without approval in the turn, and nothing ever resets a remote.
    One exception: resetting a local branch onto its canonical remote, per *Sync
@@ -201,6 +208,19 @@ below and every skill file.
     runs there. A model named as evidence, a price row, an example of how a
     name is written or a record under `skills/archive/` picks nothing and
     stays.
+12. **Before a turn ends on a question to the user, the agent takes every step
+    that clears the blocker and that no rule keeps for the user.** A failed
+    check gets its cause read from its output: a cause in the change is fixed,
+    any other is named, and a job its log shows flaking is rerun once. A review
+    row another part of the same change answers gets its judge run again at the
+    head the round read, shown the line that answers it, then `round assemble`
+    again, per *Own PR* in `skills/review-modes.md`; a row it leaves CONFIRMED
+    is a defect. A refusal by the harness, a gate, a hook or a script is never
+    routed around by another tool or model. A condition gating a push, a post
+    or a merge is met only by changing the code or rerunning the check its rule
+    names, never by settling an open call, resolving a conflict or editing the
+    record the condition reads. This moves no word, hold, refusal or ceiling
+    another rule sets.
 
 ## Consent
 
@@ -213,13 +233,17 @@ carries on: a design default, a name, a shape, a reading of the request, a
 measurement, a draft, a test, the next step the request needs, a run under the
 spend ceiling in `skills/reply.md`. Take the code's own default, else the option
 the agent would recommend, and name it on the `Decided:` line of the reply that
-finishes. A turn ends on the user only for a word this section keeps, a
-permission the harness asks, a fact only the user holds, or a choice whose wrong
-pick costs more than redoing the work. The tell is a reply closing on `say go`
-or `nothing is applied until you ask` over work that publishes nothing. A word,
-a fact or a choice the task needs mid-way is held, whether or not the user is
-present: finish every part it does not block, then ask them all together in the
-reply that finishes the work.
+finishes. Once the steps of Invariant 12 have run, a turn ends on a question to
+the user only for a word or a hold any rule keeps for the user, an unsure read,
+a disclosure and a second objection among them; a permission the harness asks
+or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
+sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
+pick costs more than redoing the work; or a step that already failed the same
+way on the same input. The tell is a reply closing on
+`say go` or `nothing is applied until you ask` over work that publishes nothing.
+A word, a fact or a choice the task needs mid-way is held, whether or not the
+user is present: finish every part it does not block, then ask them all
+together in the reply that finishes the work.
 
 **A push happens only on `push`, given in the turn.** Each automatic
 bullet below commits and reports the shas, and holds the push unless it names
@@ -237,21 +261,32 @@ no task of its own: the request's word still covers the work it named, and
 nothing the question adds. A second objection still stops the work, per
 Invariant 9.
 
-**Every issue, comment, review and pull request text waits for `post`, on
-every repository**: opening a pull request, its title, body and labels, and
-marking it ready included. Thread replies sent on `post` or a standing word on
+**Every comment, review and pull request text, and every issue but one on a
+repository the user's login owns that is no fork, waits for `post`, on every
+repository**: opening a pull request, its title, body and labels, and marking
+it ready included. Thread replies sent on `post` or a standing word on
 the user's own pull request also re-request the review of each thread's author
 still requesting changes by their last review other than a comment, unless the
 user says not to; a comment mentioning them never stands in for it. What posts
 unasked is the revised body, title and class label of the user's own open pull
-request, per the Automatic list below, and each item of the Invariant 1 list in
+request, per the Automatic list below, an issue on a repository the user's
+login owns that is no fork, and each item of the Invariant 1 list in
 *Invariant exceptions* in the workspace `AGENTS.md`.
 
-Before opening any issue but a workflow finding's on the workspace's own
-repository, show its whole text and wait for the user's
-authorisation of that issue, in a reply to that text. This holds on every
-repository, each time, for several issues one by one: `push` never opens one, and
-neither does a `post` given with the request or any other standing word.
+On a repository the user's login owns that is no fork, the login being
+`identities.public.name` in `workspace.json` and
+`gh api repos/<repo> --jq .fork` reading `false`, an issue goes up unasked, its
+whole text shown in the reply that opens it. It is drafted per
+`skills/issue.md` and goes up once that file's *Loop* ends; a workflow finding
+is filed per *Writing it down* in `skills/workspace.md` instead. One whose text the user did not authorise in a reply to
+it opens on `> AI issue, <model>`, the session's model id. On a public one the
+Invariant 4 read of its title and body runs first, and what an Invariant
+keeps, a disclosure or an unsure read, still goes to the user.
+
+Before opening any other issue, show its whole text and wait for the user's
+authorisation of that issue, in a reply to that text. This holds each time, for
+several issues one by one: `push` never opens one, and neither does a `post`
+given with the request or any other standing word.
 
 **A push to the branch of a pull request, draft or ready, waits for `push`
 like every push to a repository `standing_push` does not name.** `push` always
@@ -311,10 +346,11 @@ the workspace `AGENTS.md` adds:
   describes it goes up unasked, in any turn and not only a push's**: its body,
   its title, its labels, and the text of an artifact it links on the same
   repository that this turn's work made stale, each shown as sent in the reply.
-  A first publish is not an edit, so a new issue, a new comment and a new
-  review still wait for `post`, outside what the Invariant 3 list in
-  *Invariant exceptions* in the workspace `AGENTS.md` covers, and so do
-  a merge, a close, a delete and the ready-marking that ends the draft.
+  A first publish is not an edit, so a new comment and a new review still wait
+  for `post`, outside what the Invariant 3 list in *Invariant exceptions* in
+  the workspace `AGENTS.md` covers, a new issue waits as the issue paragraph
+  above says, and a merge, a close, a delete and the ready-marking that ends
+  the draft wait too.
 - Reposting the user's own inline notes on their own pull request, on `post`,
   in the command after the push it follows:
   `./scripts/renote <owner/repo> <pr> --worktree <path>` reposts each on the
@@ -354,6 +390,13 @@ the workspace `AGENTS.md` adds:
   and every pass after it end approving it, per that flag in
   `skills/commands/ws/review.md`: another author's, at the head the round
   read, and nothing else the word could reach.
+- Committing, pushing, opening, readying and merging the fix a `fix quick`
+  finishes, on a repository the user's login owns that is no fork, in the
+  turn its round approves it, per that argument in
+  `skills/commands/ws/fix.md`, overriding the `Still waits` column of
+  *Standing words* in the workspace `AGENTS.md` for that one merge. A
+  condition that file names failing holds what has not yet gone and goes to
+  the user.
 - A publish and the push hosting what it links go on one word, `push` or
   `post`, whichever the user gives: the push first, then the publish, the text
   shown in the reply that named them.

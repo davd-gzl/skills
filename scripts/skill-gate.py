@@ -131,7 +131,7 @@ def unpushed_gitlinks(top, cwd):
 # This is a net for an honest agent's slip, read from the command's text, and never a sandbox: a
 # shell can send a push in more forms than a reading can follow, a script generated at run time
 # for one. Where the reading cannot place a push it asks for the word; the words themselves, in
-# AGENTS.md, stay the control.
+# core.md and the workspace's standing words, stay the control.
 NOT_TYPED = ('<task-notification', '<command-', '<local-command-', '<system-reminder', '[SYSTEM NOTIFICATION',
              'Another Claude session sent a message:', '<cross-session-message', '<side-sessions-event',
              '<ci-monitor-event', 'Background (from the session that started this one)')
@@ -279,12 +279,13 @@ FLAGS = {
              **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
     'post': {'ai': set()},
     'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
-    'fix': {'ai': {'push', 'post'}},
+    'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
 PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
 # review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
-# no branch delete, and only beside these leading arguments.
-REVIEW_MERGE_BESIDE = {'quick', 'deep', 'ai', 'merge'}
+# no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
+# command's leading arguments listed here.
+PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}}
 
 
 def _command(word):
@@ -310,8 +311,8 @@ def command_words(text):
                 led.append(a)
                 words |= flag
             # `/ws:review merge` merges one round's pull request: beside a scope, a dry run or a `set` it merges nothing.
-            if set(led) - REVIEW_MERGE_BESIDE or args[len(led):len(led) + 1] == ['set']:
-                words.discard('review-merge')
+            if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[len(led):len(led) + 1] == ['set']:
+                words -= {'review-merge', 'own-merge'}
             given |= words
     return given
 
@@ -606,6 +607,12 @@ def own_login():
         return None
 
 
+def _own_unforked(repo):
+    """Whether the user's login owns the repository and GitHub says it is no fork; a failed lookup says no."""
+    login = own_login()
+    return bool(login and repo) and repo.split('/')[0] == login and _gh_api(f'repos/{repo}', '.fork') == 'false\n'
+
+
 def _closes_own_quietly(t, cwd, line=''):
     """Whether a gh pr close targets only the user's own repositories and says nothing and deletes nothing."""
     login, repos = own_login(), _gh_repos(t, cwd, line)
@@ -743,6 +750,11 @@ def publish_words(cmd, cwd=None):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= own:
                 continue
+        # A new issue on a repository the user's login owns, no fork, waits for no word, per Consent in core.md.
+        if verb == ('issue', 'create'):
+            repos = _gh_repos(t, cwd, cmd)
+            if repos and all(_own_unforked(r) for r in repos):
+                continue
         if verb == ('pr', 'create') and {'--draft', '-d'} & set(t):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= standing_publish_draft():
@@ -763,7 +775,9 @@ def publish_words(cmd, cwd=None):
             flags = [a.split('=')[0] for a in t]
             unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
                             for a in flags) or '--match-head-commit' not in flags
-            needs.append({'merge'} if unwatched else {'merge', 'review-merge'})
+            repos, login = _gh_repos(t, cwd, cmd), own_login()
+            owned = bool(login and repos) and all(r.split('/')[0] == login for r in repos)
+            needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
@@ -843,7 +857,8 @@ def publish_words(cmd, cwd=None):
             edit = re.search(r'/issues/[^/]+/(labels|assignees)(/|$)|/pulls/[^/]+/requested_reviewers/?$', path)
             if method == 'DELETE' and not edit:
                 needs.append({'delete'})
-            # A merge, a close and a new issue keep their own words on the user's repositories too.
+            # A merge and a close keep their own words on the user's repositories too, and so does a new
+            # issue on any repository the user's login does not own or that is a fork.
             elif re.search(r'/pulls/[^/]+/merge/?$', path):
                 needs.append({'merge'})
             elif 'state=closed' in fields or re.search(r'"state"\s*:\s*"closed"', body := (
@@ -853,7 +868,10 @@ def publish_words(cmd, cwd=None):
                 # an --input file the gate cannot read could carry anything
                 needs.append({'post'})
             elif method == 'POST' and re.search(r'/issues/?$', path):
-                needs.append({'post'})
+                # `{owner}/{repo}` may resolve to any remote, so every one must be the user's own.
+                targets = _remote_repos(cwd) if ('{owner}' in path or '{repo}' in path) and cwd else {repo}
+                if not (targets and all(_own_unforked(r) for r in targets)):
+                    needs.append({'post'})
             elif repo in own and re.search(r'/(pulls|issues)(/|$)', path):
                 continue
             elif repo in standing_publish_draft() and not keys & {'state', 'draft', 'base'} \
@@ -1094,7 +1112,8 @@ def refusal(cmd, payload):
     pushes = []
     for r, f, d, branches in push_targets(cmd, payload.get('cwd')):
         # A draft pull request's branch goes up unasked on a repository the user owns, and a ready one's waits for
-        # push where the standing word covers drafts alone, per Consent; no pull request keeps the standing list's answer.
+        # push where the standing word covers drafts alone, per the workspace's standing words; no pull request keeps the
+        # standing list's answer.
         state = None
         if not (f or d) and r and branches and (r in draft_only or (r not in standing and r.split('/')[0] == login)):
             state = head_pr_state(r, branches)
@@ -1120,7 +1139,7 @@ def refusal(cmd, payload):
         pushed = gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
         if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
-                    'covers a draft pull request\'s branch alone, per Consent in skills/core.md.')
+                    'covers a draft pull request\'s branch alone, per the workspace\'s standing words.')
         if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
                     'turn does not name with push, per Consent in skills/core.md.')

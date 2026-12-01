@@ -135,8 +135,8 @@ one pass.
 - One worked example before the rules it governs, at the head of the file and
   of every section showing a part the head one does not. Never two for the same
   rule: a second is read as the rule's whole range.
-  `skills/pr-body/one-concern.md` opens on the shape and closes on a skeleton of
-  the body; the real one it came from sits under `skills/pr-body/examples/`.
+  `skills/pr-body.md` opens each section on the template a body fills, and
+  fills the first one in once.
 - The prose under an example carries only what the example cannot show, and
   semantics come first: the shape, the command, the values. A sentence restating
   what the block above already displays is the one to cut.
@@ -209,8 +209,9 @@ words to the rule files, as the hook running `skills/scripts/rule-growth.py`
 counts them, get the user's agreement in this turn: a rule they stated is that
 agreement, and otherwise ask, naming what the commit adds. The agreement puts
 `Grows: <why>` on the commit, unasked fixes included, and the script refuses a
-growing commit without one, merges aside. No hook counts a
-`projects/<repo>/AGENTS.md`, so a line written there needs none.
+growing commit without one, except a merge and a commit leaving its branch with
+no more words than both where it forked and the default branch's tip. No hook
+counts a `projects/<repo>/AGENTS.md`, so a line written there needs none.
 
 When the user proposes a rule, weigh its design before writing it: write the
 shape the agent would recommend, and in the same reply give each other shape
@@ -286,16 +287,20 @@ from it is measured here before it is trusted.
 
 ## Editing this corpus
 
-- `skills/` is the canonical repository, `davd-gzl/skills`, mounted as a
-  submodule in every workspace. Edit it on a branch and land it by pull
-  request, per *Where a push goes* in `skills/git.md`, never in a copy.
-- **`skills/` is public and generic: no secret, no private name and no local
-  path in any file or commit message here.** A token, a hostname, a private
-  repository, a person, a round number or an absolute path is disclosed the
-  moment it is pushed. A fact naming one consumer lives in that consumer's tree,
+- `skills/` is the canonical repository the `skills_repo` key of the
+  consumer's config names, mounted as a submodule in every workspace. Edit it
+  on a branch and land it by pull request, per *Where a push goes* in
+  `skills/git.md`, never in a copy.
+- **`skills/` is public and generic, usable by anyone: no repository name but
+  a source a skill cites and a placeholder such as `owner/repo`, no secret, no
+  private name and no local path in any file, commit message or issue here.**
+  A repository name ties a skill to one consumer, and a token, a hostname, a
+  person, a round number or an absolute path is disclosed the moment it is
+  pushed. A fact naming one consumer lives in that consumer's tree,
   `AGENTS.md`, `workspace.md`, `workspace.json` or `projects/<repo>/AGENTS.md`, and a skill
   names that file, never the value. `skills/scripts/scrub.sh` runs from the
-  pre-push hook over every line a push adds and refuses the push on a hit;
+  pre-push hook over every line a push adds and refuses the push on a secret or
+  a private name it matches;
   `--tree` reads the whole tree the same way.
 - `README.md` is for a person and no agent reads it: it explains the architecture
   to whoever opens the repository, and every rule an agent follows lives in a
@@ -324,8 +329,8 @@ from it is measured here before it is trusted.
   without `/simplify` hands the same cleanup to a fresh agent. Save the state
   before it and revert an edit no finding names, as step 9 of *Fix* in
   `skills/change.md` does. A change that ran step 9 takes no second pass.
-- Run `./scripts/rules lint` over every file the edit touched, plus the workspace
-  root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
+- Run `./scripts/rules lint` over every file the edit touched, plus `core.md`
+  and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns and never blocks: a rough rule lands, and a later pass fixes it.
 - **Before a change to a rule file, or a script or hook a rule names, is
   pushed, review it.** Hand a fresh agent the diff and the change's purpose,

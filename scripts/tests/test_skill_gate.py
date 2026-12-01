@@ -134,6 +134,20 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='/ws:fix o/r#5')[0], 2, 'a fix posts nothing')
         self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='fix as ai o/r#5')[0], 2, 'typed prose gives nothing')
 
+    def test_fix_quick_carries_the_push_the_pull_request_and_a_pinned_merge_on_an_own_repository(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
+        merge = 'gh pr merge 5 -R me/r --squash --match-head-commit abc1234'
+        self.assertEqual(self.hook(merge, prompt='/ws:fix quick me/r#4')[0], 0)
+        self.assertEqual(self.hook(merge.replace('me/r', 'up/r'), prompt='/ws:fix quick up/r#4')[0], 2,
+                         'a repository the user does not own waits for /ws:merge')
+        self.assertEqual(self.hook('gh pr create -R me/r -t x -b y', prompt='/ws:fix quick me/r#4')[0], 0, 'it opens the pull request')
+        self.assertEqual(self.hook('gh pr ready 5 -R me/r', prompt='/ws:fix quick me/r#4')[0], 0, 'it readies the draft it merges')
+        self.assertEqual(self.hook('gh pr merge 5 -R me/r --squash', prompt='/ws:fix quick me/r#4')[0], 2,
+                         'an unpinned merge waits for /ws:merge')
+        self.assertEqual(self.hook('git push origin --delete old', prompt='/ws:fix quick me/r#4')[0], 2, 'it deletes nothing')
+        for beside in ('ai quick', 'quick ai'):
+            self.assertEqual(self.hook(merge, prompt=f'/ws:fix {beside} me/r#4')[0], 2, f'{beside} merges nothing')
+
     def test_review_merge_carries_the_merge_alone(self):
         merge = 'gh pr merge 5 -R o/r --match-head-commit abc1234'
         self.assertEqual(self.hook(merge, prompt='/ws:review merge o/r#5')[0], 0)
@@ -394,6 +408,21 @@ class PublishWordsEdges(PublishWords):
                     'gh api -X PUT repos/me/fork/pulls/5/merge', 'gh api -X POST repos/other/repo/pulls -f title=x',
                     'gh api -X POST repos/me/fork/issues -f title=x', 'gh api -X PATCH repos/me/fork/pulls/5 -f state=closed'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
+
+    def test_an_issue_on_an_own_repository_that_is_no_fork_goes_up_without_post(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'me'}}}))
+        forks = {'repos/me/app': 'false\n', 'repos/me/fork': 'true\n'}
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: forks.get(path)):
+            for cmd in ('gh issue create -R me/app -t x -b y', 'gh api -X POST repos/me/app/issues -f title=x'):
+                self.assertEqual(gate.publish_words(cmd), [], cmd)
+            for cmd in ('gh issue create -R me/fork -t x -b y', 'gh api -X POST repos/me/fork/issues -f title=x',
+                        'gh issue create -R other/app -t x -b y', 'gh issue create -R me/gone -t x -b y',
+                        'gh issue comment 5 -R me/app -b x', 'gh api -X POST repos/{owner}/{repo}/issues -f title=x'):
+                self.assertIn({'post'}, gate.publish_words(cmd), cmd)
+            with mock.patch.object(gate, '_remote_repos', lambda cwd: {'me/app', 'other/app'}):
+                self.assertIn({'post'}, gate.publish_words('gh api -X POST repos/{owner}/{repo}/issues -f title=x', '/x'))
+            with mock.patch.object(gate, '_remote_repos', lambda cwd: {'me/app'}):
+                self.assertEqual(gate.publish_words('gh api -X POST repos/{owner}/{repo}/issues -f title=x', '/x'), [])
 
     def test_a_merge_a_close_and_an_issue_through_the_api_keep_their_own_words(self):
         for cmd, word in (('gh api -X PUT repos/me/fork/pulls/5/merge', {'merge'}),
@@ -865,6 +894,8 @@ class DraftPullRequestPush(GateCase):
                              'a forced push still waits for force')
             self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:review merge me/gno#5')[0], 2,
                              'a review\'s merge pushes nothing')
+            self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:fix quick me/gno#4')[0], 0,
+                             'a quick fix pushes what it lands')
         for state in (None, 'offline'):
             with self.github(state):
                 self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:merge 5')[0], 2, state)

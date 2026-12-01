@@ -268,20 +268,19 @@ def _typed(e):
 # commands/<namespace>/ gives it; typed prose gives none. Each leading argument that is one of the command's FLAGS,
 # the arguments its file lists, gives its words too, and the first other word, a target, ends them:
 # `/ws:push delete` pushes and deletes, `/ws:review ai o/r#5` posts, `/ws:fix merge conflict` merges nothing.
-# `/ws:push` sends everything the closing block named.
+# `/ws:push` pushes what the closing block named and posts nothing; `/ws:post` pushes what its draft links, then posts.
 NAMESPACE = 'ws:'
 COMMANDS = {
-    'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
+    'push': {'push'}, 'post': {'post', 'push'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
     'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(),
 }
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
-             **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
+             **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': set()},
     'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
-PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
 # review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
 # no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
 # command's leading arguments listed here.
@@ -323,11 +322,8 @@ def gives_force(text):
 
 
 def gives(text, word):
-    """The turn gives the word: a slash command gives it, or `/ws:push`, which carries every word it covers."""
-    words = command_words(text)
-    if 'push' in words:
-        words |= PUSH_COVERS
-    return word in words
+    """The turn gives the word: one of its slash commands gives it."""
+    return word in command_words(text)
 
 
 # A Co-authored-by trailer is refused only where it names a model or a bot: a human reviewer whose

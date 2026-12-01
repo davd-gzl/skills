@@ -3,7 +3,7 @@ description: Push what the closing block named; review, loop or force change the
 argument-hint: "[review|loop|force|delete|merge|close|ready ...]"
 disable-model-invocation: true
 ---
-Push everything the closing block names, then the post, upload, title or body it links. Each leading argument changes it, and the first other word ends them: $ARGUMENTS
+Push everything the closing block names, then the upload it links and what a standing word or the Automatic list of *Consent* in `skills/core.md` posts unasked after a push; every other post, a new pull request's title and body included, waits for `/ws:post`. Each leading argument changes it, and the first other word ends them: $ARGUMENTS
 
 - `review`: first run step 10 of *Fix* in `skills/change.md` over the whole branch and apply its fixes.
 - `loop`: first run the review loop of *Own PR* in `skills/review-modes.md` on the user's pull request the session works on.

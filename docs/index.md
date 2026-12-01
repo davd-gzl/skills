@@ -258,7 +258,7 @@ on the corpus's own argument until the outcome table measures it.
 | The invariant catalog, walked and extended each round | A confirmed class the catalog lacked is the class the next round misses | *reason* |
 | The re-review gate, by patch-id | Nobody re-reviews code that did not change | *reason* |
 | An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next batch size, cap and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
-| Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and every stage here runs one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
+| Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and judges here run one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
 
 ## What enforces it
 

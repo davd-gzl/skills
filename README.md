@@ -11,14 +11,15 @@ model.
 The corpus is written for Claude Code and mounted as a `skills/` submodule in a
 workspace. The workspace holds the consent rules, one rules file per
 repository, the scripts the skills call and the review workflow, so the skills
-run there and nowhere bare.
+run there and nowhere bare. *What the workspace provides* lists each piece.
 
 ## TL;DR
 
 ```bash
-# 1. Point git at the hooks, from a workspace that mounts this repository as skills/
-git config core.hooksPath skills/scripts/git-hooks
-git -C skills config core.hooksPath scripts/git-hooks
+# 1. Mount this repository in a new workspace, then let init write the configs, wire the hooks and list what is missing
+git init my-workspace && cd my-workspace
+git submodule add https://github.com/davd-gzl/skills skills
+skills/scripts/init.py
 # 2. Build the tools, then lint the rule files
 cargo build --release --manifest-path skills/tools/Cargo.toml
 skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/review/*.md skills/knowledge/*.md
@@ -31,6 +32,55 @@ cargo test --manifest-path skills/tools/Cargo.toml
 # 6. Rebuild the site after editing this README
 skills/scripts/site.py
 ```
+
+## What the workspace provides
+
+Without these, a skill still loads, but the step that needs one stops or falls back.
+[`scripts/init.py`](scripts/init.py), run from the workspace root, writes both
+configs from their examples, wires the hooks, and prints each piece below that
+the workspace still lacks; run it again as pieces land, until it prints nothing
+missing.
+
+| Piece | What it is | Without it |
+| --- | --- | --- |
+| `AGENTS.md`, imported by `CLAUDE.md` | the principles, the invariants and what waits for a word | nothing says what may be published |
+| `workspace.md` | which skill each task takes, where a finding is logged, what the session start does | an agent picks its skill unguided |
+| `projects/<repo>/AGENTS.md` | what was measured about one repository: merge style, CI, glossary, how it boots | every repository's conventions are re-measured |
+| `projects/<repo>/` beside it | `CONTEXT.md`, what the user knows about the project; `changes/<slug>/`, a change's `plan.md` and drafts; `reviews/<slug>/`, a review round's files | the skills writing there create it |
+| `.claude/settings.json` hooks | `PreToolUse` runs [`skill-gate.py`](scripts/skill-gate.py) `hook-claude` beside the workspace's own gates; `SessionStart` runs the sync and loads `short-form.md`, `shortcuts.md` and `thinking.md` into the chat; `Stop` and `SubagentStop` run the workspace's end-of-turn checks and agent metrics | no publish gate, and the chat-only skills never load |
+| `workspace.json`, from [`workspace.example.json`](workspace.example.json) | commit handles, private names, model prices, and which repositories take a push or a post without the word | the gate asks for the word on every publish, the scrub knows no private name, and no round prints its cost |
+| `models.json`, from [`models.example.json`](models.example.json) | one profile per model and one entry per task, `build`, `cold_read` or `review_cross_family`, listing the profiles it tries | every step runs on the session's model, and no cross-family pass runs |
+| `scripts/` | the scripts the skills call by `./scripts/<name>`, listed below | the step naming one stops |
+
+The scripts the skills call that live in the workspace rather than here:
+
+| Script | Does |
+| --- | --- |
+| `commit`, `identity` | commits under the handle the destination's visibility earns, and pins it per checkout |
+| `sync.sh`, `sync-push.sh` | the session-start sync, and committing and pushing the workspace through a moved remote |
+| `branch-holders` | every worktree already holding a branch |
+| `env-check.sh` | what this machine can do, measured now |
+| `measure-repo.sh` | how a repository does its commits and changelog |
+| `pr-state` | which tree a claim about an open pull request is read at |
+| `pr-body-apply` | keeps a `pr-body.md` draft and its pull request's body the same |
+| `repin-links.py` | moves a file's code links from one commit to another |
+| `post-fix.sh`, `post-review.sh`, `post-replies` | open a drafted issue and pull request, post a drafted review, post drafted thread replies |
+| `absolutes-check.py` | checks that every absolute a title states has its paths walked in `plan.md` |
+| `prose-check.py`, `cold-read` | the mechanical checks of a comment draft, and one reader with nothing but the text |
+| `review-setup.sh`, `review-plan.py` | a review round's fixed launch, and what it will run and cost |
+| `round`, `rules` | shims to this repository's `tools/` binaries |
+| `round-stop` | names each stage of a stopped round that spent turns |
+| `review-retro.py`, `review-outcomes.py`, `dropped-findings.py` | a round's numbers, what became of its posted findings, and what it dropped |
+| `workflows/review-pipeline.js`, `workflows/review-pipeline.json` | the review runner and its per-stage config |
+| `workflows/run-local.mjs` | runs that runner without the Workflow tool, on any harness |
+| `workflows/args-script.py`, `workflows/cross-family-pass.py` | a round's args as a workflow script, and the critical pass on another model family |
+| `capture-web.mjs`, `clip.sh` | screenshots and a walkthrough of a local web app, and a recording turned into a GIF |
+| `agent-metrics.py`, `session-tokens.py` | each agent's metrics, and what a session spent |
+
+[`scripts/tests/test_workspace_contract.py`](scripts/tests/test_workspace_contract.py)
+fails when a skill names a workspace script this table lacks, a skill or the
+gate names a `workspace.json` key the example lacks, or a skill names a task
+`models.example.json` lacks.
 
 ## The idea
 
@@ -126,8 +176,9 @@ setting controls. Its `effort-set`
 frontmatter names the models it is left out for; the consumer's session-start
 hook reads the running model from the harness's payload or the transcript, and
 a model it cannot name keeps the rules. [`knowledge/models/`](knowledge/models/) holds a
-note per model a stage runs on, which the review reads to decide whether one
-agent can hold a diff.
+note per model, read whole only when writing a workspace's `models.json`: a
+review round reads just the session model's *Inference for review stages*
+section, to decide whether one agent can hold a diff.
 
 ## The review
 
@@ -309,6 +360,7 @@ since a missing link is no number.
 
 | Path | Does |
 | --- | --- |
+| [`scripts/init.py`](scripts/init.py) | sets up a new workspace and lists the pieces it still lacks |
 | [`scripts/skill-gate.py`](scripts/skill-gate.py) | the publish gate and its hooks |
 | [`scripts/sections.py`](scripts/sections.py) | cuts one `path#Heading` section out of a rule file; `check` lists every section name a pipeline config gives that matches no heading or matches two |
 | [`scripts/rule-growth.py`](scripts/rule-growth.py) | the growth check behind `commit-msg` and `pre-push` |
@@ -316,7 +368,7 @@ since a missing link is no number.
 | [`scripts/snapshot`](scripts/snapshot) | commits a worktree's uncommitted build over its HEAD without moving a branch and prints the sha, so a round reviews a build before anything is committed |
 | [`scripts/reply-check.py`](scripts/reply-check.py) | measures a chat reply or a transcript |
 | [`scripts/site.py`](scripts/site.py) | builds the site under `docs/` |
-| [`scripts/tests/`](scripts/tests/) | the tests of the gate, the reply check, the growth check, the scrub and the snapshot |
+| [`scripts/tests/`](scripts/tests/) | the tests of the gate, the reply check, the growth check, the scrub, the snapshot, init and the workspace contract |
 | [`tools/`](tools/) | one Rust crate, two binaries: `round`, a review round's fixed steps, from resolving every link at its sha to writing `claims.md` from the verdicts, and `rules lint`; [`tools/README.md`](tools/README.md) holds the contract |
 
 ## The site

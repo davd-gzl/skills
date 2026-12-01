@@ -17,7 +17,7 @@ the handle from there and sets all four identity variables, `GIT_AUTHOR_NAME`,
 visibility: the user's own for a public destination, and for a private one a
 machine handle tied to no account, so the commit counts toward nobody's graph.
 A private destination going public takes the user's handle from now, named in
-`identities.overrides` of the consumer's config, since its history goes public
+`identities.overrides` of the consumer's `workspace.json`, since its history goes public
 with it. `--show` prints the handle it would use and commits nothing.
 
 Pin the identity in every checkout's own git config, `./scripts/identity --write`.

@@ -1,0 +1,17 @@
+{
+  "_doc": "Copy to workspace.json at the workspace root: the keys these skills' scripts read, every value yours. identities: the commit handle per destination, public for a public repository and private for a private one, overrides naming a repository whose handle differs from its visibility; read by the workspace's commit script. private_names: words scripts/scrub.sh refuses in a push to this public repository. rates: USD per million tokens per model, with the page and date they were read from, for the workspace's review-plan.py and session-tokens.py. standing_push: repositories a push reaches without the word push; standing_push_draft: those among them where only a draft pull request's branch does. standing_publish: repositories where a pull request's text goes up without the word post; standing_publish_draft: where your own draft and its text do; standing_publish_review: where a finished review round's draft does; standing_issue_edit: issues, owner/repo#number, whose body does. word_for_every_change: repositories where every change to a pull request waits for its word. scripts/skill-gate.py reads every standing_* key and word_for_every_change.",
+  "identities": {
+    "public": {"name": "<your GitHub login>", "email": "<id+login>@users.noreply.github.com"},
+    "private": {"name": "<machine handle>", "email": "<machine handle>@users.noreply.github.com"},
+    "overrides": {"<owner/repo>": "public"}
+  },
+  "private_names": ["<a private repository or client name>"],
+  "rates": {"source": "<the provider's pricing page>", "read": "<date read>", "per_million": {"<model>": {"in": 0, "out": 0, "read": 0, "write_5m": 0, "write_1h": 0}}},
+  "standing_push": ["<owner/your-workspace>", "<owner/skills>"],
+  "standing_push_draft": [],
+  "standing_publish": [],
+  "standing_publish_draft": [],
+  "standing_publish_review": [],
+  "standing_issue_edit": [],
+  "word_for_every_change": []
+}

@@ -6,7 +6,7 @@ disable-model-invocation: true
 Review per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of *Own PR* in `skills/review-modes.md`, until `round stop`. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
 - `quick` or `deep`: the round's preset.
-- `ai`: once the round finishes, post its draft with `/ws:post ai`, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user.
+- `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user.
 - `merge`: once the round and every pass after it, a critical pass included, are done, merge the one pull request another author opened where all of these hold. Anything else, a rule's hold, an unsure read or a disclosure included, merges nothing and goes to the user with the findings. It takes no leading argument beside `quick`, `deep` or `ai`, and on the user's own pull request the user's `/ws:push loop merge` runs the loop, pushes its fixes and merges instead.
   - The draft's `Verdict:` reads `APPROVE`, and every Critical and Warning row of `claims.md`, from any pass, reads REFUTED.
   - The head is the one the round read: `args.sha` equals `args.pr_head` and the pull request's `headRefOid`.

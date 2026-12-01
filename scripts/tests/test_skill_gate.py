@@ -193,10 +193,16 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(merge, prompt='/ws:review merge o/r#5', queued=['/ws:review all o/r'])[0], 0,
                          'another review line takes nothing from it')
 
-    def test_each_command_gives_its_word_and_push_sends_it_all(self):
+    def test_each_command_gives_its_word_and_post_pushes_first(self):
         post = 'gh pr comment 5 -R o/r -b hi'
-        self.assertEqual(self.hook(post, prompt='/ws:push')[0], 0, 'a push sends the post it names')
-        self.assertEqual(self.hook(post, prompt='/ws:push loop')[0], 0, 'a flag keeps what a push sends')
+        self.assertEqual(self.hook(post, prompt='/ws:push')[0], 2, 'a push posts nothing')
+        self.assertEqual(self.hook(post, prompt='/ws:push loop')[0], 2, 'nor does a flag')
+        self.assertEqual(self.hook('gh pr create -R o/r -t t -b b', prompt='/ws:push')[0], 2, 'nor opens a pull request')
+        self.assertEqual(self.hook('./scripts/post-review.sh d.md', prompt='/ws:push')[0], 2, 'nor runs a post script')
+        self.assertEqual(self.hook('gh pr ready 5 -R o/r', prompt='/ws:push merge')[0], 0,
+                         'a merge after a push readies the draft it merges')
+        self.assertEqual(self.hook(post, prompt='/ws:post')[0], 0)
+        self.assertEqual(self.hook('git push origin HEAD:fix', prompt='/ws:post')[0], 0, 'a post pushes what it links')
         self.assertEqual(self.hook(post, prompt='/ws:merge')[0], 2, 'merge does not post')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:merge')[0], 0)
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:push')[0], 2, 'a push does not merge')

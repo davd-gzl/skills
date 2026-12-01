@@ -471,10 +471,10 @@ branch's tip, the local tree's HEAD and the sha the body names, and exits 1
 where they differ. A claim then reads the body, the diff and the threads at
 the pushed sha and says so.
 
-After any push to an open pull request the user authored, move their inline
-notes to the new head in the same command, per *Consent* in
-`skills/core.md`. Move the code links of the overview the same way,
-`./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
+After a push to an open pull request the user authored, move their inline
+notes to the new head on `post`, in the command after that push, per
+*Consent* in `skills/core.md`. Move the code links of the overview in the turn
+of the push, no word asked, per the same list, `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
 *Overview* in `skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the overview goes
 up; the body's links name no commit, per *Links* in `skills/pr-body.md`. Then

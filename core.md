@@ -95,8 +95,8 @@ every skill file and the workspace's own files.
    it named covers that edit whole: draft it, send it and show the sent text in
    the same turn, never a second request for the word.
    The other exceptions are in *Consent*: artifacts published together are
-   cross-referenced unasked in that turn, a publish goes up on the word of the
-   push hosting what it links, a `post` given with the request covers the draft
+   cross-referenced unasked in that turn, a `post` pushes what its draft links
+   first, a `post` given with the request covers the draft
    that request finishes, a `review merge` covers the merge of the pull request
    its round approves on every condition that flag names, a `fix quick`, or an
    `autopilot merge` for each fix its run lands, covers the push, the pull
@@ -109,8 +109,8 @@ every skill file and the workspace's own files.
    repository the user's login owns that is no fork goes up unasked, and each item of the Invariant 1 list in
    *Invariant exceptions* in the workspace `AGENTS.md` takes its standing word.
 2. **`go`, `ok`, `yes`, `continue` and `sure` authorise nothing.** The user types
-   the slash command, per `skills/shortcuts.md`: `/ws:push`, which also sends
-   the post it names, `/ws:post`, `/ws:merge`, which also gives `ready` for the
+   the slash command, per `skills/shortcuts.md`: `/ws:push`, `/ws:post`, which
+   also pushes what its draft links, `/ws:merge`, which also gives `ready` for the
    user's own draft it names, per its file, and `push` for the
    merge commit resolving its pull request's conflicts with the base, per
    *Merging* in `skills/git.md`, `/ws:fix quick` and `/ws:autopilot merge`,
@@ -124,7 +124,8 @@ every skill file and the workspace's own files.
 3. **Every upstream the user does not own stays untouched without consent in the
    current turn, and the token is not the guard.** No push, branch, issue, pull
    request, comment or review; a fork the user owns is free, a push to it
-   waiting for `push` like every push the `standing_push` list in *Consent*
+   waiting for `push`, or the `post` whose draft links it, like every push the
+   `standing_push` list in *Consent*
    does not name, the revised body, title and class label of the user's own
    open pull request the post *Consent* gives them, each item of the
    Invariant 3 list in *Invariant exceptions* in the workspace `AGENTS.md` the
@@ -247,9 +248,10 @@ A word, a fact or a choice the task needs mid-way is held, whether or not the
 user is present: finish every part it does not block, then ask them all
 together in the reply that finishes the work.
 
-**A push happens only on `push`, given in the turn.** Each automatic
-bullet below commits and reports the shas, and holds the push unless it names
-its own; `push` sends what the turn finished. A push goes up unasked only to a
+**A push happens only on `push`, or on the `post` whose draft links it, given
+in the turn.** Each automatic bullet below commits and reports the shas, and
+holds the push unless it names its own; `push` sends what the turn finished,
+and `post` what its draft links. A push goes up unasked only to a
 repository `standing_push` in `workspace.json` names, a forced one never, and
 `./scripts/skill-gate.py` refuses every other push without the word; every rule
 in this corpus that pushes unasked holds only while that list names the
@@ -290,12 +292,14 @@ authorisation of that issue, in a reply to that text. This holds each time, for
 several issues one by one: `push` never opens one, and neither does a `post`
 given with the request or any other standing word.
 
-**A push to the branch of a pull request, draft or ready, waits for `push`
-like every push to a repository `standing_push` does not name.** `push` always
+**A push to the branch of a pull request, draft or ready, waits for `push`, or
+for the `post` whose draft links it, like every push to a repository
+`standing_push` does not name.** `push` always
 pushes whatever the branch.
 
 A change to a project's code, in a worktree, a fix branch or a `checkout/`, is
-committed only on `push`, in the command that pushes it. Until then it stays
+committed only on `push`, or on the `post` whose draft links it, in the
+command that pushes it. Until then it stays
 uncommitted in the worktree, so the user reads it as a diff in the editor. This
 overrides every standing word for a fork's code, except where the project-code
 list in *Invariant exceptions* in the workspace `AGENTS.md` names a repository
@@ -398,14 +402,17 @@ the workspace `AGENTS.md` adds:
   *Standing words* in the workspace `AGENTS.md` for that one merge. A
   condition that file names failing holds what has not yet gone and goes to
   the user.
-- A publish and the push hosting what it links go on one word, `push` or
-  `post`, whichever the user gives: the push first, then the publish, the text
-  shown in the reply that named them.
+- A `post` covers the push hosting what its draft links: the push first, then
+  the publish, the text shown in the reply that named them. A `push` posts
+  nothing that waits for `post`, a new pull request no standing word opens
+  included; what a standing
+  word or this Automatic list posts unasked after a push still goes up.
 
 Everything else waits: a first commit or branch in any `checkout/`, a push to a
 public repo no standing word names, and every action in Invariant 1.
 
-- One `push` covers the whole flow, in one command, once per turn: every commit
+- One `push`, or the push a `post` covers, covers the whole flow, in one
+  command, once per turn: every commit
   and push that finishing the named work needs, the project branch, the fork,
   the workspace backup, the artifact sync after it, and a re-push after a
   partial one. Asking twice for the same work is the failure. Finish every
@@ -423,7 +430,7 @@ public repo no standing word names, and every action in Invariant 1.
   `./scripts/sync-push.sh`, which refuses it. File edits
   land before it through the edit tool, never inside it. Split only where a
   later step's content depends on an earlier step's output, or needs an earlier
-  push to have landed, a `Posted:` line being the one that does. New work needs
+  push to have landed, a `Posted:` line under `post` being the one that does. New work needs
   a new word.
 - Carry a pending action silently after naming it once, the closing block
   included, and raise it again only when asked what is pending or when new

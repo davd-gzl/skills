@@ -110,8 +110,8 @@ destination before it is a missing permission.
 1. The token can write it and the repo is the user's: straight to the default
    branch, no feature branch, no `gh pr create`; `skills/`, below, and any
    change the consumer's `AGENTS.md` sends to a pull request excepted.
-2. Refused, or not the user's repo: push a branch and open the pull request. A
-   pushed branch is never left without one.
+2. Refused, or not the user's repo: push a branch, and open the pull request
+   on `post` or the standing word its repository's row gives.
 3. Creation refused: give the `compare/...?expand=1` URL.
 4. The canonical remote refuses: push to the fork, open across forks.
 

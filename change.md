@@ -171,11 +171,11 @@ this session and never taken from a review round's class. Any other fix goes
 to the build model. Then dispatch steps 4 to 7 to one builder agent on that
 model, given `plan.md` or the brief, this file's path and the project's
 `AGENTS.md`, and keep only its report: the diff stat, the class
-evidence, each test with the mutation that turned it red, the items step 5
-fixed instead of leaving under `## Not fixed` and those it left, and the open
-calls. The builder settles no call the plan leaves open, a step 5 item the
-plan does not name included: it returns each as an open call, and this
-session decides. Where the builder cannot start an agent of its own, the fresh
+evidence, each test with the guard it pins and the mutation that turned it
+red, the items step 5 fixed instead of leaving under `## Not fixed` and those
+it left, and the open calls. The builder settles no call the plan leaves
+open, a step 5 item the plan does not name included: it returns each as an
+open call, and this session decides. Where the builder cannot start an agent of its own, the fresh
 agent of step 6 starts from here: the builder returns after its own newcomer
 read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
@@ -317,7 +317,11 @@ file reads.
    guard reproduces the defect class the fix closes, a truncation, an alias, a
    copy nothing reads, and the test meets it with an input the right code
    accepts: an input every version refuses, all-zero bytes for one, reddens no
-   mutation. A guard choosing between two behaviours is mutated toward each. A
+   mutation. A guard choosing between two behaviours is mutated toward each.
+   Each test the diff adds names the guard it pins and goes red under a
+   mutation of that guard on every one of several runs; one that stays green
+   because another guard, an earlier refusal, the garbage collector or a
+   timeout gives the same outcome is rewritten until it does, or dropped. A
    test of a refusal asserts the guard's own error, never only that one
    occurred. A later pass mutates only the guards its own fix changed.
    Once green, run the issue's own repro from step 2 again, the way its

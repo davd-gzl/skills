@@ -187,10 +187,13 @@ a sha, and a symbol in backticks needs no link of its own.
 ## File
 
 `pr-body.md` sits in `projects/<repo>/changes/<slug>/`. It opens with a header
-block: `Target:` holding the opened pull request's URL, or else the
-`compare/...?expand=1` URL, `Head:` and `Base:` with shas, `Status:` when there
-is something to say, a `Labels:` line where a project's delta asks for one, and
-the `Reader passes:` line *Before it goes up* records.
+block: `Target:` holding the opened pull request's URL, or else
+`https://github.com/<upstream>/compare/<base>...<fork-owner>:<repo>:<branch>?expand=1`,
+per *Presenting the change* in `skills/change.md`, the upstream's owner as
+`<fork-owner>` where the branch sits in the upstream itself, `Head:` and
+`Base:` with shas, `Status:` when there is something to say, a `Labels:` line
+where a project's delta asks for one, and the `Reader passes:` line *Before it
+goes up* records.
 Then `## Title` and `## Body`, and nothing after them: `./scripts/post-fix.sh`
 opens the pull request from this file and pastes every line after `## Body`.
 
@@ -210,7 +213,10 @@ moved off a sha go up with `--drop`, each named in the reply.
 1. Run the Pass of `skills/writing-style.md` over the body, its check 11,
    *Reader read*, once over the whole body, fixing only the stops in the parts
    written this time.
-2. Before the pull request opens, run
+2. Run `./scripts/absolutes-check.py <pr-body.md>`, which post-fix runs again
+   before opening, and walk each absolute it prints in `plan.md`, per *Spec and
+   plan* in `skills/change.md`.
+3. Before the pull request opens, run
    `./scripts/post-fix.sh <change dir> --record-read`, which writes the body's
    hash on the `Reader passes:` line. Post-fix opens no body that line does not
    match.

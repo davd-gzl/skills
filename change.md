@@ -174,8 +174,8 @@ model, given `plan.md` or the brief, this file's path and the project's
 evidence, each test with the guard it pins and the mutation that turned it
 red, the items step 5 fixed instead of leaving under `## Not fixed` and those
 it left, and the open calls. The builder settles no call the plan leaves
-open, a step 5 item the plan does not name included: it returns each as an open call, and this
-session decides. Where the builder cannot start an agent of its own, the fresh
+open, a step 5 item the plan does not name included: it returns each as an
+open call, and this session decides. Where the builder cannot start an agent of its own, the fresh
 agent of step 6 starts from here: the builder returns after its own newcomer
 read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the

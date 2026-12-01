@@ -272,7 +272,7 @@ def _typed(e):
 NAMESPACE = 'ws:'
 COMMANDS = {
     'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
-    'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(),
+    'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(), 'autopilot': set(),
 }
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
@@ -280,12 +280,15 @@ FLAGS = {
     'post': {'ai': set()},
     'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
+    # own-land gives a push, an opened pull request and its ready-marking on a repository the user's login owns
+    # and nothing elsewhere, so an unattended run lands its own fixes and still reaches nobody else.
+    'autopilot': {'all': set(), 'merge': {'own-land', 'own-merge'}},
 }
 PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
 # review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
 # no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
 # command's leading arguments listed here.
-PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}}
+PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}, 'autopilot': {'all', 'merge'}}
 
 
 def _command(word):
@@ -765,6 +768,11 @@ def publish_words(cmd, cwd=None):
             repos, number = _gh_repos(t, cwd, cmd), _gh_target(t)
             if number and repos and all(f'{r}#{number}' in standing_issue_edit() for r in repos):
                 continue
+        if verb in {('pr', 'create'), ('pr', 'ready')}:
+            repos = _gh_repos(t, cwd, cmd)
+            if repos and all(_own_unforked(r) for r in repos):
+                needs.append({'post', 'own-land'} | ({'ready'} if verb == ('pr', 'ready') else set()))
+                continue
         if verb in {('pr', 'create'), ('pr', 'comment'), ('pr', 'review'), ('pr', 'reopen'), ('issue', 'create'),
                     ('issue', 'comment'), ('issue', 'reopen'), ('issue', 'edit'), ('issue', 'lock'), ('issue', 'transfer'),
                     ('release', 'create'), ('release', 'upload'), ('gist', 'create'), ('repo', 'create'), ('repo', 'edit')}:
@@ -775,8 +783,8 @@ def publish_words(cmd, cwd=None):
             flags = [a.split('=')[0] for a in t]
             unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
                             for a in flags) or '--match-head-commit' not in flags
-            repos, login = _gh_repos(t, cwd, cmd), own_login()
-            owned = bool(login and repos) and all(r.split('/')[0] == login for r in repos)
+            repos = _gh_repos(t, cwd, cmd)
+            owned = bool(repos) and all(_own_unforked(r) for r in repos)
             needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
@@ -1136,7 +1144,8 @@ def refusal(cmd, payload):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'
         if forced and not gives_force(text):
             return 'a forced push, which waits for approval in the turn, per Invariant 8 of skills/core.md.'
-        pushed = gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
+        pushed = (gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
+                  or (not (forced or deleted) and gives(text, 'own-land') and _own_unforked(repo)))
         if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
                     'covers a draft pull request\'s branch alone, per the workspace\'s standing words.')

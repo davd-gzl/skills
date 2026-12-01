@@ -137,6 +137,9 @@ class PublishWords(GateCase):
     def test_fix_quick_carries_the_push_the_pull_request_and_a_pinned_merge_on_an_own_repository(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
         merge = 'gh pr merge 5 -R me/r --squash --match-head-commit abc1234'
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: 'true\n'):
+            self.assertEqual(self.hook(merge, prompt='/ws:fix quick me/r#4')[0], 2, 'a fork the user owns waits for /ws:merge')
+        self.enterContext(mock.patch.object(gate, '_gh_api', lambda path, jq: 'false\n'))
         self.assertEqual(self.hook(merge, prompt='/ws:fix quick me/r#4')[0], 0)
         self.assertEqual(self.hook(merge.replace('me/r', 'up/r'), prompt='/ws:fix quick up/r#4')[0], 2,
                          'a repository the user does not own waits for /ws:merge')
@@ -147,6 +150,25 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook('git push origin --delete old', prompt='/ws:fix quick me/r#4')[0], 2, 'it deletes nothing')
         for beside in ('ai quick', 'quick ai'):
             self.assertEqual(self.hook(merge, prompt=f'/ws:fix {beside} me/r#4')[0], 2, f'{beside} merges nothing')
+
+    def test_autopilot_merge_lands_on_an_own_repository_and_reaches_nobody_else(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
+        merge = 'gh pr merge 5 -R me/r --squash --match-head-commit abc1234'
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: 'true\n'):
+            for cmd in (merge, 'gh pr create -R me/r -t x -b y', 'gh pr ready 5 -R me/r'):
+                self.assertEqual(self.hook(cmd, prompt='/ws:autopilot merge')[0], 2, f'{cmd} on a fork the user owns')
+        self.enterContext(mock.patch.object(gate, '_gh_api', lambda path, jq: 'false\n'))
+        for prompt in ('/ws:autopilot merge', '/ws:autopilot all merge', '/ws:autopilot merge all'):
+            self.assertEqual(self.hook(merge, prompt=prompt)[0], 0, f'{prompt} merges')
+        self.assertEqual(self.hook('gh pr create -R me/r -t x -b y', prompt='/ws:autopilot merge')[0], 0, 'it opens the pull request')
+        self.assertEqual(self.hook('gh pr ready 5 -R me/r', prompt='/ws:autopilot merge')[0], 0, 'it readies the draft it merges')
+        for cmd in (merge.replace('me/r', 'up/r'), 'gh pr create -R up/r -t x -b y', 'gh pr comment 5 -R up/r -b hi',
+                    'gh issue create -R up/r -t x -b y', 'gh pr comment 5 -R me/r -b hi'):
+            self.assertEqual(self.hook(cmd, prompt='/ws:autopilot merge')[0], 2, f'{cmd} waits for its word')
+        self.assertEqual(self.hook('gh pr merge 5 -R me/r --squash', prompt='/ws:autopilot merge')[0], 2,
+                         'an unpinned merge waits for /ws:merge')
+        self.assertEqual(self.hook(merge, prompt='/ws:autopilot')[0], 2, 'autopilot alone merges nothing')
+        self.assertEqual(self.hook('git push origin --delete old', prompt='/ws:autopilot merge')[0], 2, 'it deletes nothing')
 
     def test_review_merge_carries_the_merge_alone(self):
         merge = 'gh pr merge 5 -R o/r --match-head-commit abc1234'
@@ -899,6 +921,18 @@ class DraftPullRequestPush(GateCase):
         for state in (None, 'offline'):
             with self.github(state):
                 self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:merge 5')[0], 2, state)
+
+    def test_autopilot_merge_pushes_to_an_own_unforked_repository_alone(self):
+        for state in (False, None):
+            with self.github(state):
+                self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:autopilot merge')[0], 2,
+                                 f'{state}: a fork the user owns')
+            with self.github(state), mock.patch.object(gate, '_own_unforked', lambda r: r == 'me/gno'):
+                self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:autopilot merge')[0], 0, state)
+                self.assertEqual(self.push('https://github.com/up/gno.git', prompt='/ws:autopilot merge')[0], 2, state)
+                self.assertEqual(self.push('https://github.com/me/gno.git', refspec='--force HEAD:docs/x',
+                                           prompt='/ws:autopilot merge')[0], 2, 'a forced push still waits for force')
+                self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:autopilot')[0], 2, state)
 
     def test_a_full_standing_word_and_a_repository_the_user_does_not_own_ask_github_nothing(self):
         with self.github(False):

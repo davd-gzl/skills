@@ -97,9 +97,10 @@ every skill file and the workspace's own files.
    cross-referenced unasked in that turn, a publish goes up on the word of the
    push hosting what it links, a `post` given with the request covers the draft
    that request finishes, a `review merge` covers the merge of the pull request
-   its round approves on every condition that flag names, a `fix quick` covers
-   the push, the pull request, its ready-marking and its merge for the fix it
-   finishes on every condition its file names, a question asked while the
+   its round approves on every condition that flag names, a `fix quick`, or an
+   `autopilot merge` for each fix its run lands, covers the push, the pull
+   request, its ready-marking and its merge for the fix it finishes on every
+   condition the command's file names, a question asked while the
    request's work still runs ends no word, a reply sent on the user's own
    pull request re-requests a reviewer still requesting changes, Invariant
    2's `merge` readies the draft it merges, the revised body, title and class
@@ -111,8 +112,9 @@ every skill file and the workspace's own files.
    the post it names, `/ws:post`, `/ws:merge`, which also gives `ready` for the
    user's own draft it names, per its file, and `push` for the
    merge commit resolving its pull request's conflicts with the base, per
-   *Merging* in `skills/git.md`, `/ws:fix quick`, which gives `push`, `post`,
-   `ready` and the merge for the fix it finishes, per its file, `/ws:close`,
+   *Merging* in `skills/git.md`, `/ws:fix quick` and `/ws:autopilot merge`,
+   which give `push`, `post`, `ready` and the merge for each fix they finish,
+   per their files, `/ws:close`,
    `/ws:delete`, `/ws:ready`, or another publishing command under
    `skills/commands/ws/`.
    Every other rule and every reply names a command without its prefix, per
@@ -391,9 +393,11 @@ the workspace `AGENTS.md` adds:
   `skills/commands/ws/review.md`: another author's, at the head the round
   read, and nothing else the word could reach.
 - Committing, pushing, opening, readying and merging the fix a `fix quick`
-  finishes, on a repository the user's login owns that is no fork, in the
-  turn its round approves it, per that argument in
-  `skills/commands/ws/fix.md`, overriding the `Still waits` column of
+  finishes, or an `autopilot merge` run lands, on a repository the user's
+  login owns that is no fork, in the turn its round approves it, and for
+  `autopilot merge` its judges too, per that argument in
+  `skills/commands/ws/fix.md` or `skills/commands/ws/autopilot.md`,
+  overriding the `Still waits` column of
   *Standing words* in the workspace `AGENTS.md` for that one merge. A
   condition that file names failing holds what has not yet gone and goes to
   the user.

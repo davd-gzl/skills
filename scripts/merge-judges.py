@@ -2,38 +2,75 @@
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
 """Whether the judges of an `autopilot merge` let a fix land, per commands/ws/autopilot.md.
 
-    merge-judges.py <config.json> <writer vendor> <sha> <verdict.json>...
+    merge-judges.py <models.json> <writer model> <sha> <verdict.json>...
 
-<config.json> is the consumer's config: its `models.merge_judges` lists the judges, each {"model", "vendor"}.
-<writer vendor> is the vendor of the model that wrote the fix, spelled as the config spells vendors, case aside.
-Each <verdict.json> is one judge's answer,
+<models.json> is the consumer's model config: `profiles` maps a name to {"model", "vendor", "available", "ask"},
+and the `merge_judge` task's `judges` lists the profiles that each judge. <writer model> is the model that wrote the
+fix; its vendor is read from the profiles naming it, which must agree. Each <verdict.json> is one judge's answer,
 {"model", "sha", "answer"}.
 
-Exit 0 when the judges name two vendors or more, none the writer's, and every judge answered
-`APPROVE MECHANICAL` at <sha>. Exit 2 when the config cannot let anything land, exit 1 when a verdict
-holds the fix; either prints why, and the fix stays with the user.
+A listed profile that is unavailable, asks before it runs, or shares the writer's vendor does not judge. Exit 0
+when the judges left span two vendors or more and each answered `APPROVE MECHANICAL` at <sha>. Exit 2 when the
+config cannot let anything land, exit 1 when a verdict holds the fix; either prints why, and the fix stays with
+the user.
 """
 import json
+import re
 import sys
 
 APPROVE = 'APPROVE MECHANICAL'
 
 
+# The keys a judge's profile may carry; any other, a misspelled flag included, holds every fix.
+PROFILE_KEYS = {'model', 'vendor', 'available', 'ask', 'harness', 'variants', 'effort'}
+
+
+def vendor(p):
+    """The profile's vendor, its letters and digits alone, case aside; empty when unset or blank."""
+    v = p.get('vendor') if isinstance(p, dict) else None
+    return re.sub(r'[^0-9a-z]', '', v.lower()) if isinstance(v, str) else ''
+
+
+def judges(config, writer):
+    """(the judging profiles, None), or (None, why the config lets nothing land)."""
+    try:
+        return _judges(config, writer)
+    except (AttributeError, TypeError, KeyError) as e:
+        return None, f'models.json has an unexpected shape: {e}'
+
+
+def _judges(config, writer):
+    if not isinstance(config, dict):
+        return None, 'models.json is not an object'
+    profiles = config.get('profiles') or {}
+    listed = ((config.get('tasks') or {}).get('merge_judge') or {}).get('judges')
+    if not isinstance(profiles, dict) or not isinstance(listed, list) or not listed:
+        return None, 'models.json has no merge_judge task listing its judges by profile name'
+    for name in listed:
+        p = profiles.get(name) if isinstance(name, str) else None
+        if not isinstance(p, dict) or not isinstance(p.get('model'), str) or not p['model'] or not vendor(p):
+            return None, f'merge_judge lists {name}, which has no profile with both a model and a vendor'
+        if set(p) - PROFILE_KEYS or any(k in p and not isinstance(p[k], bool) for k in ('available', 'ask')):
+            return None, f'the profile {name} carries a key it should not, or a flag that is not true or false'
+    mine = {vendor(p) for p in profiles.values() if isinstance(p, dict) and p.get('model') == writer}
+    if len(mine) != 1 or '' in mine:
+        return None, f'the profiles naming the writer model {writer} give no single vendor'
+    mine = mine.pop()
+    chosen = [profiles[n] for n in listed
+              if profiles[n].get('available', True) and not profiles[n].get('ask', False) and vendor(profiles[n]) != mine]
+    if len({p['model'] for p in chosen}) < len(chosen):
+        return None, 'merge_judge lists one model twice'
+    if len({vendor(p) for p in chosen}) < 2:
+        return None, 'the judges left name fewer than two vendors other than the writer\'s'
+    return chosen, None
+
+
 def refusal(config, writer, sha, verdicts):
     """(exit code, reason) when the fix stays, else None."""
-    judges = (config.get('models') or {}).get('merge_judges') or []
-    if not isinstance(judges, list) or not all(isinstance(j, dict) and j.get('model') and j.get('vendor') for j in judges):
-        return 2, 'models.merge_judges is unset or holds an entry without both a model and a vendor'
-    if len({j['model'] for j in judges}) < len(judges):
-        return 2, 'models.merge_judges lists one model twice'
-    if not writer.strip():
-        return 2, 'the vendor of the model that wrote the fix is empty'
-    vendors = {j['vendor'].strip().lower() for j in judges}
-    if writer.strip().lower() in vendors:
-        return 2, f'a judge shares the vendor of the model that wrote the fix, {writer}'
-    if len(vendors) < 2:
-        return 2, 'models.merge_judges names fewer than two vendors'
-    for j in judges:
+    chosen, why = judges(config, writer)
+    if why:
+        return 2, why
+    for j in chosen:
         mine = [v for v in verdicts if v.get('model') == j['model']]
         if len(mine) != 1:
             return 1, f'{j["model"]} gave {len(mine)} verdicts, not one'
@@ -50,17 +87,26 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     config_path, writer, sha, *paths = argv
-    with open(config_path, encoding='utf-8') as f:
-        config = json.load(f)
+    try:
+        with open(config_path, encoding='utf-8') as f:
+            config = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f'held: models.json unreadable: {e}', file=sys.stderr)
+        return 2
     verdicts = []
     for p in paths:
-        with open(p, encoding='utf-8') as f:
-            verdicts.append(json.load(f))
+        try:
+            with open(p, encoding='utf-8') as f:
+                v = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f'held: verdict {p} unreadable: {e}', file=sys.stderr)
+            return 1
+        verdicts.append(v if isinstance(v, dict) else {})
     held = refusal(config, writer, sha, verdicts)
     if held:
         print(f'held: {held[1]}', file=sys.stderr)
         return held[0]
-    print(f'lands: {len(verdicts)} judges approved {sha}')
+    print(f'lands: {len(judges(config, writer)[0])} judges approved {sha}')
     return 0
 
 

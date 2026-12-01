@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
 """scripts/merge-judges.py: a fix lands only on two vendors' approvals, neither the writer's, at the sha pushed."""
+import copy
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -11,33 +12,69 @@ _l = SourceFileLoader('merge_judges', str(SCRIPT))
 mj = module_from_spec(spec_from_loader('merge_judges', _l)); _l.exec_module(mj)
 
 SHA = 'abc1234'
-JUDGES = [{'model': 'm-a', 'vendor': 'A'}, {'model': 'm-b', 'vendor': 'B'}]
-
-
-def config(judges=JUDGES):
-    return {'models': {'merge_judges': judges}}
+WRITER = 'w-1'
+MODELS = {
+    'profiles': {
+        'main': {'model': WRITER, 'vendor': 'W'},
+        'w2': {'model': 'w-2', 'vendor': 'w'},
+        'a': {'model': 'm-a', 'vendor': 'A'},
+        'b': {'model': 'm-b', 'vendor': 'B'},
+        'off': {'model': 'm-c', 'vendor': 'C', 'available': False},
+        'asks': {'model': 'm-d', 'vendor': 'D', 'ask': True},
+    },
+    'tasks': {'merge_judge': {'judges': ['a', 'b', 'off', 'asks', 'w2']}},
+}
 
 
 def ok(model, answer=mj.APPROVE, sha=SHA):
     return {'model': model, 'sha': sha, 'answer': answer}
 
 
+def edit(change):
+    cfg = copy.deepcopy(MODELS)
+    change(cfg)
+    return cfg
+
+
 class MergeJudges(unittest.TestCase):
-    def held(self, cfg=None, writer='W', verdicts=None):
-        r = mj.refusal(cfg or config(), writer, SHA, [ok('m-a'), ok('m-b')] if verdicts is None else verdicts)
+    def held(self, cfg=MODELS, writer=WRITER, verdicts=None):
+        r = mj.refusal(cfg, writer, SHA, [ok('m-a'), ok('m-b')] if verdicts is None else verdicts)
         return r and r[0]
 
-    def test_two_vendors_approving_at_the_sha_land(self):
-        self.assertIsNone(self.held())
+    def test_two_other_vendors_approving_at_the_sha_land(self):
+        self.assertIsNone(self.held(), 'the unavailable judge, the one that asks and the writer\'s own vendor sit out')
 
     def test_the_config_alone_can_hold_every_fix(self):
-        self.assertEqual(self.held(cfg={'models': {}}), 2, 'unset')
-        self.assertEqual(self.held(cfg=config([{'model': 'm-a'}, {'model': 'm-b', 'vendor': 'B'}])), 2, 'no vendor')
-        self.assertEqual(self.held(cfg=config([JUDGES[0], {'model': 'm-c', 'vendor': 'a'}])), 2, 'one vendor twice')
-        self.assertEqual(self.held(writer='b'), 2, 'a judge from the writer\'s vendor')
-        self.assertEqual(self.held(writer=' '), 2, 'no writer vendor')
-        self.assertEqual(self.held(cfg=config([JUDGES[0], {'model': 'm-a', 'vendor': 'B'}]), verdicts=[ok('m-a')]), 2,
-                         'one model listed under two vendors')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['tasks'].pop('merge_judge'))), 2, 'no task')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['tasks']['merge_judge'].update(judges='ab'))), 2, 'judges not a list')
+        self.assertEqual(self.held(cfg=[]), 2, 'not an object')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['b'].update(vendor=' '))), 2, 'a blank vendor')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['main'].update(vendor=' '))), 2, 'a blank writer vendor')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles'].update(oc={'model': WRITER, 'vendor': 'O'}))), 2,
+                         'the writer model under two vendors')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['tasks']['merge_judge'].update(judges=['a', ['b']]))), 2,
+                         'a judge that is no profile name')
+        def spelled(c):
+            c['profiles']['main'].update(vendor='Open AI')
+            c['profiles']['w2'].update(vendor='open-ai')
+            c['profiles']['b'].update(vendor='Open.​AI')
+        self.assertEqual(self.held(cfg=edit(spelled)), 2, 'the writer\'s vendor spelled with a space, a dot or a hidden character')
+        def third(c):
+            c['profiles']['e'] = {'model': 'm-e', 'vendor': 'E'}
+            c['tasks']['merge_judge']['judges'].append('e')
+        for flag in ({'available': 'false'}, {'available': None}, {'ask': 'yes'}, {'availble': False}):
+            cfg = edit(lambda c: (third(c), c['profiles']['e'].update(flag)))
+            self.assertEqual(self.held(cfg=cfg, verdicts=[ok('m-a'), ok('m-b')]), 2, f'{flag} on a third judge')
+        for broken in (lambda c: c.update(tasks=[1]), lambda c: c['tasks'].update(merge_judge=['a']),
+                       lambda c: c['profiles']['a'].update(model=['m-a'])):
+            self.assertEqual(self.held(cfg=edit(broken)), 2, 'a malformed shape')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['a'].pop('vendor'))), 2, 'a judge with no vendor')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['b'].update(vendor='a'))), 2, 'one vendor twice')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['b'].update(vendor='w'))), 2,
+                         'the writer\'s vendor never judges')
+        self.assertEqual(self.held(writer='unknown'), 2, 'a writer no profile names')
+        self.assertEqual(self.held(cfg=edit(lambda c: c['profiles']['b'].update(model='m-a', vendor='B'))), 2,
+                         'one model listed twice')
 
     def test_any_verdict_short_of_approval_holds_the_fix(self):
         self.assertEqual(self.held(verdicts=[ok('m-a')]), 1, 'a judge missing')

@@ -86,7 +86,8 @@ every skill file and the workspace's own files.
    action, a second artifact in the same turn, or a later turn, and a list of
    pending targets named earlier never widens it. One exception: a `merge`
    typed with no target covers each pull request the `merge` lines of the
-   reply before it name, per `skills/commands/ws/merge.md`. Two possible readings means
+   reply before it name, else the one pull request that reply names, on the
+   conditions `skills/commands/ws/merge.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
@@ -204,7 +205,8 @@ every skill file and the workspace's own files.
     one, `try down` or `prune`, is that word.
 11. **A rule or a script that sends a step to a model names a config key,
     never the model.** The user alone sets those keys: `models` in
-    `workspace.json` for a subagent or a script, the model keys of
+    `workspace.json` for a subagent or a script, the consumer's `models.json`
+    where it has one, the model keys of
     `scripts/workflows/review-pipeline.json` for the review runner. Where the
     key is unset, or a rule keeps the step on the session's model, the step
     runs there. A model named as evidence, a price row, an example of how a
@@ -304,7 +306,8 @@ whose row covers its code.
 **A subagent runs on a Claude model, which the user's subscription covers
 while `claude auth status` reads `"authMethod": "claude.ai"`.** The agent then
 picks the effort the task needs, and the model from `models` in
-`workspace.json`, per Invariant 11: its `read` model for wording and for a
+`workspace.json`, or the consumer's `models.json` where it has one, per
+Invariant 11: its `read` model for wording and for a
 check that only reads and compares; the session's model for every other
 check, a review judging what a rule, a design or code means included, and for
 a check whose `read` output was refuted twice; under an API key every subagent the agent dispatches

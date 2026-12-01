@@ -89,7 +89,9 @@ every skill file and the workspace's own files.
    reply before it name, else the one pull request that reply names, on the
    conditions `skills/commands/ws/merge.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
-   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
+   While the consumer's `workspace.json` sets `merges` to anything but `true`,
+   no agent merges a pull request at all, whatever word or flag: the gate
+   refuses it, and the user merges by hand. Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
    repairs the agent's own mistake. A `post` given for an edit the reply before
    it named covers that edit whole: draft it, send it and show the sent text in

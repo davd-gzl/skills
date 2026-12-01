@@ -170,6 +170,30 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(merge, prompt='/ws:autopilot')[0], 2, 'autopilot alone merges nothing')
         self.assertEqual(self.hook('git push origin --delete old', prompt='/ws:autopilot merge')[0], 2, 'it deletes nothing')
 
+    def test_merges_false_refuses_every_merge_whatever_the_word(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}, 'merges': False}))
+        self.enterContext(mock.patch.object(gate, '_gh_api', lambda path, jq: 'false\n'))
+        pinned = 'gh pr merge 5 -R me/r --squash --match-head-commit abc1234'
+        for cmd, prompt in ((pinned, '/ws:merge me/r#5'), (pinned, '/ws:autopilot merge'), (pinned, '/ws:fix quick me/r#4'),
+                            (pinned, '/ws:review merge me/r#5'), ('gh pr merge 5 -R me/r --auto', '/ws:merge me/r#5'),
+                            ('gh api -X PUT repos/me/r/pulls/5/merge', '/ws:merge me/r#5'),
+                            ('gh api -X PUT "repos/me/r/pulls/5/merge?merge_method=squash"', '/ws:post'),
+                            ('gh api graphql -F query=@q.graphql', '/ws:post'),
+                            ('gh api graphql -f query="$(cat q.graphql)"', '/ws:post'),
+                            ('curl -X PUT https://api.github.com/repos/me/r/pulls/5/merge', 'merge it')):
+            rc, err = self.hook(cmd, prompt=prompt)
+            self.assertEqual(rc, 2, f'{cmd} under {prompt}')
+            self.assertIn('"merges": false', err)
+        self.assertEqual(self.hook('gh pr create -R me/r -t x -b y', prompt='/ws:post')[0], 0, 'every other publish stands')
+        self.assertEqual(self.hook('gh pr merge 5 -R me/r --disable-auto', prompt='/ws:merge me/r#5')[0], 0,
+                         'turning auto-merge off is no merge')
+        self.assertEqual(self.hook('grep -n "gh pr merge" notes.md', prompt='look')[0], 0, 'a read naming a merge')
+        (self.root / 'workspace.json').write_text('{not json')
+        self.assertEqual(self.hook(pinned, prompt='/ws:merge me/r#5')[0], 2, 'an unreadable workspace.json holds merges')
+        for value, rc in (('false', 2), (True, 0)):
+            (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}, 'merges': value}))
+            self.assertEqual(self.hook(pinned, prompt='/ws:merge me/r#5')[0], rc, f'merges {value!r}')
+
     def test_review_merge_carries_the_merge_alone(self):
         merge = 'gh pr merge 5 -R o/r --match-head-commit abc1234'
         self.assertEqual(self.hook(merge, prompt='/ws:review merge o/r#5')[0], 0)

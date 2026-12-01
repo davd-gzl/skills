@@ -607,6 +607,12 @@ def own_login():
         return None
 
 
+def _own_unforked(repo):
+    """Whether the user's login owns the repository and GitHub says it is no fork; a failed lookup says no."""
+    login = own_login()
+    return bool(login and repo) and repo.split('/')[0] == login and _gh_api(f'repos/{repo}', '.fork') == 'false\n'
+
+
 def _closes_own_quietly(t, cwd, line=''):
     """Whether a gh pr close targets only the user's own repositories and says nothing and deletes nothing."""
     login, repos = own_login(), _gh_repos(t, cwd, line)
@@ -744,6 +750,11 @@ def publish_words(cmd, cwd=None):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= own:
                 continue
+        # A new issue on a repository the user's login owns, no fork, waits for no word, per Consent in AGENTS.md.
+        if verb == ('issue', 'create'):
+            repos = _gh_repos(t, cwd, cmd)
+            if repos and all(_own_unforked(r) for r in repos):
+                continue
         if verb == ('pr', 'create') and {'--draft', '-d'} & set(t):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= standing_publish_draft():
@@ -846,7 +857,8 @@ def publish_words(cmd, cwd=None):
             edit = re.search(r'/issues/[^/]+/(labels|assignees)(/|$)|/pulls/[^/]+/requested_reviewers/?$', path)
             if method == 'DELETE' and not edit:
                 needs.append({'delete'})
-            # A merge, a close and a new issue keep their own words on the user's repositories too.
+            # A merge and a close keep their own words on the user's repositories too, and so does a new
+            # issue on any repository the user's login does not own or that is a fork.
             elif re.search(r'/pulls/[^/]+/merge/?$', path):
                 needs.append({'merge'})
             elif 'state=closed' in fields or re.search(r'"state"\s*:\s*"closed"', body := (
@@ -856,7 +868,10 @@ def publish_words(cmd, cwd=None):
                 # an --input file the gate cannot read could carry anything
                 needs.append({'post'})
             elif method == 'POST' and re.search(r'/issues/?$', path):
-                needs.append({'post'})
+                # `{owner}/{repo}` may resolve to any remote, so every one must be the user's own.
+                targets = _remote_repos(cwd) if ('{owner}' in path or '{repo}' in path) and cwd else {repo}
+                if not (targets and all(_own_unforked(r) for r in targets)):
+                    needs.append({'post'})
             elif repo in own and re.search(r'/(pulls|issues)(/|$)', path):
                 continue
             elif repo in standing_publish_draft() and not keys & {'state', 'draft', 'base'} \

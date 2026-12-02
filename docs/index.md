@@ -323,8 +323,7 @@ since a missing link is no number.
 | [`scripts/snapshot`](https://github.com/davd-gzl/skills/blob/main/scripts/snapshot) | commits a worktree's uncommitted build over its HEAD without moving a branch and prints the sha, so a round reviews a build before anything is committed |
 | [`scripts/reply-check.py`](https://github.com/davd-gzl/skills/blob/main/scripts/reply-check.py) | measures a chat reply or a transcript |
 | [`scripts/site.py`](https://github.com/davd-gzl/skills/blob/main/scripts/site.py) | builds the site under `docs/` |
-| [`scripts/install-skills`](https://github.com/davd-gzl/skills/blob/main/scripts/install-skills) | run from the consumer's root, exposes the skill files to each tool as `<name>/SKILL.md` folders, per the `skills_install` key of its `workspace.json`; `--check` lists drift |
-| [`scripts/tests/`](https://github.com/davd-gzl/skills/blob/main/scripts/tests) | the tests of the gate, the reply check, the growth check, the scrub, the snapshot and `install-skills` |
+| [`scripts/tests/`](https://github.com/davd-gzl/skills/blob/main/scripts/tests) | the tests of the gate, the reply check, the growth check, the scrub and the snapshot |
 | [`tools/`](https://github.com/davd-gzl/skills/blob/main/tools) | one Rust crate, two binaries: `round`, a review round's fixed steps, from resolving every link at its sha to writing `claims.md` from the verdicts, and `rules lint`; [`tools/README.md`](https://github.com/davd-gzl/skills/blob/main/tools/README.md) holds the contract |
 
 ## The site

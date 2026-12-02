@@ -4,13 +4,13 @@
 
     merge-judges.py <models.json> <writer model> <sha> <verdict.json>...
 
-<models.json> is the consumer's model config: `profiles` maps a name to {"model", "vendor", "available", "ask"},
+<models.json> is the consumer's model config: `profiles` maps a name to {"model", "family", "available", "ask"},
 and the `merge_judge` task's `judges` lists the profiles that each judge. <writer model> is the model that wrote the
-fix; its vendor is read from the profiles naming it, which must agree. Each <verdict.json> is one judge's answer,
+fix; its family is read from the profiles naming it, which must agree. Each <verdict.json> is one judge's answer,
 {"model", "sha", "answer"}.
 
-A listed profile that is unavailable, asks before it runs, or shares the writer's vendor does not judge. Exit 0
-when the judges left span two vendors or more and each answered `APPROVE MECHANICAL` at <sha>. Exit 2 when the
+A listed profile that is unavailable, asks before it runs, or shares the writer's family does not judge. Exit 0
+when the judges left span two families or more and each answered `APPROVE MECHANICAL` at <sha>. Exit 2 when the
 config cannot let anything land, exit 1 when a verdict holds the fix; either prints why, and the fix stays with
 the user.
 """
@@ -22,12 +22,12 @@ APPROVE = 'APPROVE MECHANICAL'
 
 
 # The keys a judge's profile may carry; any other, a misspelled flag included, holds every fix.
-PROFILE_KEYS = {'model', 'vendor', 'available', 'ask', 'harness', 'variants', 'effort'}
+PROFILE_KEYS = {'model', 'family', 'available', 'ask', 'harness', 'variants', 'effort'}
 
 
-def vendor(p):
-    """The profile's vendor, its letters and digits alone, case aside; empty when unset or blank."""
-    v = p.get('vendor') if isinstance(p, dict) else None
+def family(p):
+    """The profile's family, its letters and digits alone, case aside; empty when unset or blank."""
+    v = p.get('family') if isinstance(p, dict) else None
     return re.sub(r'[^0-9a-z]', '', v.lower()) if isinstance(v, str) else ''
 
 
@@ -48,20 +48,20 @@ def _judges(config, writer):
         return None, 'models.json has no merge_judge task listing its judges by profile name'
     for name in listed:
         p = profiles.get(name) if isinstance(name, str) else None
-        if not isinstance(p, dict) or not isinstance(p.get('model'), str) or not p['model'] or not vendor(p):
-            return None, f'merge_judge lists {name}, which has no profile with both a model and a vendor'
+        if not isinstance(p, dict) or not isinstance(p.get('model'), str) or not p['model'] or not family(p):
+            return None, f'merge_judge lists {name}, which has no profile with both a model and a family'
         if set(p) - PROFILE_KEYS or any(k in p and not isinstance(p[k], bool) for k in ('available', 'ask')):
             return None, f'the profile {name} carries a key it should not, or a flag that is not true or false'
-    mine = {vendor(p) for p in profiles.values() if isinstance(p, dict) and p.get('model') == writer}
+    mine = {family(p) for p in profiles.values() if isinstance(p, dict) and p.get('model') == writer}
     if len(mine) != 1 or '' in mine:
-        return None, f'the profiles naming the writer model {writer} give no single vendor'
+        return None, f'the profiles naming the writer model {writer} give no single family'
     mine = mine.pop()
     chosen = [profiles[n] for n in listed
-              if profiles[n].get('available', True) and not profiles[n].get('ask', False) and vendor(profiles[n]) != mine]
+              if profiles[n].get('available', True) and not profiles[n].get('ask', False) and family(profiles[n]) != mine]
     if len({p['model'] for p in chosen}) < len(chosen):
         return None, 'merge_judge lists one model twice'
-    if len({vendor(p) for p in chosen}) < 2:
-        return None, 'the judges left name fewer than two vendors other than the writer\'s'
+    if len({family(p) for p in chosen}) < 2:
+        return None, 'the judges left name fewer than two families other than the writer\'s'
     return chosen, None
 
 

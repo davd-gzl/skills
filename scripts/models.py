@@ -4,8 +4,8 @@
 
 A profile is one model: `model`, optional `harness` (claude for a claude-* model, else named),
 `variants` (the effort levels a non-claude harness takes), `effort` (overrides the task's), `ask` (runs only on the
-user's word), `available` (false while the user has no access; every lookup skips it) and `vendor` (the company
-behind the model, which scripts/merge-judges.py compares). A task lists profiles to `try`, in order, and ones to run
+user's word), `available` (false while the user has no access; every lookup skips it) and `family` (the model
+family it belongs to, which scripts/merge-judges.py compares). A task lists profiles to `try`, in order, and ones to run
 `also` beside the chosen one, with the task's `effort`; the `merge_judge` task lists instead the `judges` that each
 run, per commands/ws/autopilot.md. `modes` name, per task, the profile a flow step starts on from each risk up, and
 `mode` picks the one in force. A variant file passed as --models holds only `tasks` and `mode`: each key it gives replaces that

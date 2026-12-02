@@ -13,12 +13,12 @@ profile of a task's `try` list, with its model, harness and effort; a flow's
 
 ```json
 {
-  "profiles": {"main": {"model": "claude-opus-5-5", "vendor": "Anthropic"}},
+  "profiles": {"main": {"model": "claude-opus-5-5", "family": "claude"}},
   "tasks": {"judge": {"try": ["main"], "effort": "medium", "why": "one line read off the model notes"}}
 }
 ```
 
-- A profile is one model and its `vendor`, the company behind it:
+- A profile is one model and its `family`, the line of models it belongs to:
   `available: false` keeps one the user cannot run yet and never picks it,
   `ask` runs it only on the user's word, and its own `effort` overrides the
   task's.

@@ -603,6 +603,35 @@ def own_login():
         return None
 
 
+def merges_off():
+    """Whether the consumer's workspace.json sets `merges` to anything but true: then this gate refuses every merge
+    command it sees, whatever word. With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
+    workspace.json that is not a valid JSON object, turns them off."""
+    try:
+        return json.loads((root() / 'workspace.json').read_text()).get('merges', True) is not True
+    except OSError:
+        return False
+    except (ValueError, AttributeError):
+        return True
+
+
+# Under merges off, a command reaching GitHub that names a merge by any route, or a GraphQL query the gate cannot read.
+MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
+                         r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
+UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
+
+
+def merge_refused(cmd, needs):
+    """The refusal under merges off, else None; turning auto-merge off is no merge and stays allowed."""
+    if UNMERGE_ONLY.match(cmd) or not merges_off():
+        return None
+    calls_out = re.search(r'(^|[|;&(]|&&|\|\|)\s*(\S+=\S*\s+)*(gh|curl|wget|http)\b', cmd)
+    if any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd)):
+        return ('a pull request merge, which workspace.json turns off with "merges": false, per Invariant 1 of '
+                'skills/core.md; the user merges it by hand or sets the key back.')
+    return None
+
+
 def _own_unforked(repo):
     """Whether the user's login owns the repository and GitHub says it is no fork; a failed lookup says no."""
     login = own_login()
@@ -771,8 +800,8 @@ def publish_words(cmd, cwd=None):
             flags = [a.split('=')[0] for a in t]
             unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
                             for a in flags) or '--match-head-commit' not in flags
-            repos, login = _gh_repos(t, cwd, cmd), own_login()
-            owned = bool(login and repos) and all(r.split('/')[0] == login for r in repos)
+            repos = _gh_repos(t, cwd, cmd)
+            owned = bool(repos) and all(_own_unforked(r) for r in repos)
             needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
@@ -1103,6 +1132,8 @@ def refusal(cmd, payload):
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
         return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'
+    if why := merge_refused(cmd, needs):
+        return why
     standing = {norm_repo(x) for x in standing_push()}
     draft_only, login = standing_push_draft(), own_login()
     pushes = []

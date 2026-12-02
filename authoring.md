@@ -22,6 +22,16 @@ rule removes beside its estimate, per *A change to the run's shape*.
 
 ## Where it goes
 
+Every rule, script, hook, tool, workflow and template that names nothing
+private lives in `skills/`, whichever tree it was first written in: one the
+Invariant 4 read of `skills/core.md` clears is one another workspace could use
+as it stands. Of those kinds, the consumer's tree keeps only what names it,
+its repositories, accounts, models, machines, people and standing words, and
+each value a generic file reads through a config key that file names. A
+record is none of those kinds and stays where its row below puts it: a
+`plan.md`, a `claims.md`, a review round, and a `CONTEXT.md`, which Invariant 5
+never moves.
+
 | The rule is about | It lives in |
 | --- | --- |
 | A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of `skills/core.md`, naming no repository; the repository a guard names goes in the workspace `AGENTS.md` |

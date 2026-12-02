@@ -75,9 +75,10 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Twelve rules. The first ten guard what reaches someone else or cannot be taken
-back, the eleventh keeps every model choice in config, and the last keeps the
-work moving until only the user can move it. They outrank everything below,
+Thirteen rules. The first ten guard what reaches someone else or cannot be
+taken back, the eleventh keeps every model choice in config, the twelfth keeps
+the work moving until only the user can move it, and the last keeps each
+folder skill whole on its own. They outrank everything below,
 every skill file and the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
@@ -86,8 +87,16 @@ every skill file and the workspace's own files.
    action, a second artifact in the same turn, or a later turn, and a list of
    pending targets named earlier never widens it. One exception: a `merge`
    typed with no target covers each pull request the `merge` lines of the
-   reply before it name, per `skills/commands/ws/merge.md`. Two possible readings means
+   reply before it name, else the one pull request that reply names, on the
+   conditions `skills/commands/ws/merge.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
+   While the consumer's `workspace.json` sets `merges` to anything but `true`,
+   the gate refuses every pull request merge a session's agent runs, the
+   user's own merge commands included, and the user merges by hand or sets it
+   back to `true`; the repository's own rules decide who can merge. No agent
+   merges on its own initiative but the merger agent of
+   `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
+   labels and comments on the pull requests it handles under its own account.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
    repairs the agent's own mistake. A `post` given for an edit the reply before
@@ -201,14 +210,13 @@ every skill file and the workspace's own files.
     workspace `AGENTS.md`. A path
     the user named for deletion, or a command that names
     one, `try down` or `prune`, is that word.
-11. **A rule or a script that sends a step to a model names a config key,
-    never the model.** The user alone sets those keys: `models` in
-    `workspace.json` for a subagent or a script, the model keys of
-    `scripts/workflows/review-pipeline.json` for the review runner. Where the
-    key is unset, or a rule keeps the step on the session's model, the step
-    runs there. A model named as evidence, a price row, an example of how a
-    name is written or a record under `skills/archive/` picks nothing and
-    stays.
+11. **A rule, a script or a workflow that sends a step to a model names a
+    task of the consumer's `models.json`, never the model, and only the user
+    changes that file.** A step with no task, or a consumer with no such
+    file, runs on the session's model; how a task picks one
+    is `skills/models.md`. A model named as evidence, a price row, an example
+    of how a name is written or a record under `skills/archive/` picks nothing
+    and stays.
 12. **Before a turn ends on a question to the user, the agent takes every step
     that clears the blocker and that no rule keeps for the user.** A failed
     check gets its cause read from its output: a cause in the change is fixed,
@@ -222,6 +230,12 @@ every skill file and the workspace's own files.
     names, never by settling an open call, resolving a conflict or editing the
     record the condition reads. This moves no word, hold, refusal or ceiling
     another rule sets.
+13. **A folder skill, `<name>/SKILL.md`, an agent's under `agents/`
+    included, holds everything its agent reads but this file and
+    `skills/claims.md`, which bind every agent, the consumer's config, the
+    work it acts on and the tools on the path.** Its agent loads no other
+    skill, rule file or script. A step another folder skill holds is never
+    copied: the skill launches a fresh agent on that folder.
 
 ## Consent
 
@@ -239,8 +253,11 @@ the user only for a word or a hold any rule keeps for the user, an unsure read,
 a disclosure and a second objection among them; a permission the harness asks
 or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
 sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
-pick costs more than redoing the work; or a step that already failed the same
-way on the same input. The tell is a reply closing on
+pick costs more than redoing the work; a step that already failed the same
+way on the same input; or a fix loop filling holes in one wide feature,
+where each review finds another hole of the same kind the last round's fixes
+did not close, which ends the turn on the user's opinion of the design
+before another fix of that feature. The tell is a reply closing on
 `say go` or `nothing is applied until you ask` over work that publishes nothing.
 A word, a fact or a choice the task needs mid-way is held, whether or not the
 user is present: finish every part it does not block, then ask them all
@@ -303,17 +320,14 @@ overrides every standing word for a fork's code, except where the project-code
 list in *Invariant exceptions* in the workspace `AGENTS.md` names a repository
 whose row covers its code.
 
-**A subagent runs on a Claude model, which the user's subscription covers
-while `claude auth status` reads `"authMethod": "claude.ai"`.** The agent then
-picks the effort the task needs, and the model from `models` in
-`workspace.json`, per Invariant 11: its `read` model for wording and for a
-check that only reads and compares; the session's model for every other
-check, a review judging what a rule, a design or code means included, and for
-a check whose `read` output was refuted twice; under an API key every subagent the agent dispatches
-stays on the session's model. The review runner's stages run on the session's
-model unless a model key the user set in its config names another, whatever
-the auth. A model from any other provider runs only on the user's word in the
-turn or a model key the user set in a config. A reply the harness stopped, a
+**A subagent runs on its task's profile in the consumer's `models.json`, per
+`skills/models.md`, while `claude auth status` reads `"authMethod":
+"claude.ai"`, and on the session's model under an API key.** The review
+runner's stages take their `review_<stage>` tasks whatever the auth. No model
+runs but the profiles and the session's own, and one from another provider
+only on the user's word in the turn or a profile the user set. A profile
+marked `ask`, a step past the end of a task's list and a usage limit wait for
+the user's word on an `Upgrade:` line. A reply the harness stopped, a
 cyber safeguard's included, is not a failing check: work the harness itself
 moved onto another model finishes there, with no re-run on the session's model
 and no question to the user. The agent never moves refused work to another

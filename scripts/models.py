@@ -4,12 +4,10 @@
 
 A profile is one model: `model`, optional `harness` (claude for a claude-* model, else named),
 `variants` (the effort levels a non-claude harness takes), `effort` (overrides the task's), `ask` (runs only on the
-user's word), `available` (false while the user has no access; every lookup skips it) and `family` (the model
-family it belongs to, which scripts/merge-judges.py compares). A task lists profiles to `try`, in order, and ones to run
-`also` beside the chosen one, with the task's `effort`; the `merge_judge` task lists instead the `judges` that each
-run, per commands/ws/autopilot.md. `modes` name, per task, the profile a flow step starts on from each risk up, and
+user's word), `available` (false while the user has no access; every lookup skips it). A task lists profiles to `try`, in order, and ones to run
+`also` beside the chosen one, with the task's `effort`. `modes` name, per task, the profile a flow step starts on from each risk up, and
 `mode` picks the one in force. A variant file passed as --models holds only `tasks` and `mode`: each key it gives replaces that
-key of the task, the rest kept, and its `try`, `also` and `judges` name only profiles the task already lists.
+key of the task, the rest kept, and its `try` and `also` name only profiles the task already lists.
 models.json and metrics/flow-runs.jsonl sit at the consumer's root, the directory this repository is mounted in.
 
     ./scripts/models.py pick <task> [--models <variant.json>]   the first available `try` profile: model, harness, effort
@@ -52,8 +50,8 @@ def load(variant=None, path=None):
             if not isinstance(t, dict):
                 raise ValueError(f'{variant}: task {name} is not an object')
             base = tasks.get(name, {})
-            listed = set(base.get('try', [])) | set(base.get('also', [])) | set(base.get('judges', []))
-            if added := (set(t.get('try', [])) | set(t.get('also', [])) | set(t.get('judges', []))) - listed:
+            listed = set(base.get('try', [])) | set(base.get('also', []))
+            if added := (set(t.get('try', [])) | set(t.get('also', []))) - listed:
                 raise ValueError(f'{variant}: task {name} gains {", ".join(sorted(added))}; a variant only reorders '
                                  'or drops the profiles models.json lists for it')
             tasks[name] = {**base, **t}

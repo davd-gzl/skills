@@ -37,8 +37,7 @@ class Models(unittest.TestCase):
     def test_a_variant_that_sets_profiles_or_widens_a_task_is_refused(self):
         # Which models may run, and on which work, is the user's: a variant only reorders or drops.
         for over in ({'profiles': {'off': {'model': 'claude-off'}}}, {'tasks': {'none': {'try': ['a']}}},
-                     {'tasks': {'none': {'also': ['b']}}}, {'tasks': {'new': {'try': ['a']}}}, {'tasks': {'t': ['a']}}, [],
-                     {'tasks': {'none': {'judges': ['a']}}}):
+                     {'tasks': {'none': {'also': ['b']}}}, {'tasks': {'new': {'try': ['a']}}}, {'tasks': {'t': ['a']}}, []):
             with self.subTest(over=over), self.assertRaises(ValueError):
                 models.load(self.variant(over), self.path)
         self.assertEqual(models.load(self.variant({'tasks': {'t': {'try': ['b', 'a'], 'also': []}}}), self.path)['tasks']['t']['try'], ['b', 'a'])

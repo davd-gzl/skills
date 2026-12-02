@@ -1,6 +1,6 @@
 ---
 name: models
-description: Which model runs a step, read from the consumer's models.json. Use when dispatching a subagent, sizing a review stage, running a flow, choosing a fix's judges, or writing models.json; covers profiles, tasks, modes, variants and the upgrade line.
+description: Which model runs a step, read from the consumer's models.json. Use when dispatching a subagent, sizing a review stage, running a flow, or writing models.json; covers profiles, tasks, modes, variants and the upgrade line.
 ---
 
 # Models
@@ -13,15 +13,14 @@ profile of a task's `try` list, with its model, harness and effort; a flow's
 
 ```json
 {
-  "profiles": {"main": {"model": "claude-opus-5-5", "family": "claude"}},
+  "profiles": {"main": {"model": "claude-opus-5-5"}},
   "tasks": {"judge": {"try": ["main"], "effort": "medium", "why": "one line read off the model notes"}}
 }
 ```
 
-- A profile is one model and its `family`, the line of models it belongs to:
-  `available: false` keeps one the user cannot run yet and never picks it,
-  `ask` runs it only on the user's word, and its own `effort` overrides the
-  task's.
+- A profile is one model: `available: false` keeps one the user cannot run
+  yet and never picks it, `ask` runs it only on the user's word, and its own
+  `effort` overrides the task's.
 - A task lists the profiles it `try`s in order and those it runs `also`
   beside on the same work, the `try` profile judging what they return, with
   an `effort` and a `why`. A subagent's wording takes `wording`, a check that
@@ -29,10 +28,9 @@ profile of a task's `try` list, with its model, harness and effort; a flow's
   and a judgment of what a rule, a design or code means `judge`. The review
   runner's stages take `review_<stage>`, its read judges `review_read`, and
   the critical pass's second family `review_cross_family`, whose `after`
-  names the review words its pass follows. The `merge_judge` task lists
-  `judges` instead, every one of which runs, per
-  `skills/commands/ws/autopilot.md`; `skills/scripts/merge-judges.py` reads
-  it, and `pick` refuses it, having no `try` list.
+  names the review words its pass follows.
+- The `merge_judge` task lists exactly two `judges` profiles, read by
+  `skills/merger/SKILL.md`; `pick` does not apply to it.
 - The agent moves one profile up a task's list when a result is refuted
   twice. An agent that finds its step beyond it ends on `UPGRADE: <why, and
   what it found>`, and the next profile continues from that, never a blind

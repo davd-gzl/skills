@@ -90,8 +90,13 @@ every skill file and the workspace's own files.
    conditions `skills/commands/ws/merge.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    While the consumer's `workspace.json` sets `merges` to anything but `true`,
-   no agent merges a pull request at all, whatever word or flag: the gate
-   refuses it, and the user merges by hand. Undoing a publish is a publish: an edit, a minimise, a dismissal or a
+   the gate refuses every pull request merge a session's agent runs, the
+   user's own merge commands included, and the user merges by hand or sets it
+   back to `true`; the repository's own rules decide who can merge. No agent
+   merges on its own initiative but the merger agent of
+   `skills/merger/SKILL.md`, which runs outside the gate and merges, labels and
+   comments on the pull requests it handles under its own account.
+   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
    repairs the agent's own mistake. A `post` given for an edit the reply before
    it named covers that edit whole: draft it, send it and show the sent text in
@@ -100,10 +105,9 @@ every skill file and the workspace's own files.
    cross-referenced unasked in that turn, a `post` pushes what its draft links
    first, a `post` given with the request covers the draft
    that request finishes, a `review merge` covers the merge of the pull request
-   its round approves on every condition that flag names, a `fix quick`, or an
-   `autopilot merge` for each fix its run lands, covers the push, the pull
-   request, its ready-marking and its merge for the fix it finishes on every
-   condition the command's file names, a question asked while the
+   its round approves on every condition that flag names, a `fix quick` covers
+   the push, the pull request, its ready-marking and its merge for the fix it
+   finishes on every condition its file names, a question asked while the
    request's work still runs ends no word, a reply sent on the user's own
    pull request re-requests a reviewer still requesting changes, Invariant
    2's `merge` readies the draft it merges, the revised body, title and class
@@ -115,9 +119,8 @@ every skill file and the workspace's own files.
    also pushes what its draft links, `/ws:merge`, which also gives `ready` for the
    user's own draft it names, per its file, and `push` for the
    merge commit resolving its pull request's conflicts with the base, per
-   *Merging* in `skills/git.md`, `/ws:fix quick` and `/ws:autopilot merge`,
-   which give `push`, `post`, `ready` and the merge for each fix they finish,
-   per their files, `/ws:close`,
+   *Merging* in `skills/git.md`, `/ws:fix quick`, which gives `push`, `post`,
+   `ready` and the merge for the fix it finishes, per its file, `/ws:close`,
    `/ws:delete`, `/ws:ready`, or another publishing command under
    `skills/commands/ws/`.
    Every other rule and every reply names a command without its prefix, per
@@ -243,8 +246,11 @@ the user only for a word or a hold any rule keeps for the user, an unsure read,
 a disclosure and a second objection among them; a permission the harness asks
 or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
 sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
-pick costs more than redoing the work; or a step that already failed the same
-way on the same input. The tell is a reply closing on
+pick costs more than redoing the work; a step that already failed the same
+way on the same input; or a fix loop filling holes in one wide feature,
+where each review finds another hole of the same kind the last round's fixes
+did not close, which ends the turn on the user's opinion of the design
+before another fix of that feature. The tell is a reply closing on
 `say go` or `nothing is applied until you ask` over work that publishes nothing.
 A word, a fact or a choice the task needs mid-way is held, whether or not the
 user is present: finish every part it does not block, then ask them all
@@ -396,11 +402,9 @@ the workspace `AGENTS.md` adds:
   `skills/commands/ws/review.md`: another author's, at the head the round
   read, and nothing else the word could reach.
 - Committing, pushing, opening, readying and merging the fix a `fix quick`
-  finishes, or an `autopilot merge` run lands, on a repository the user's
-  login owns that is no fork, in the turn its round approves it, and for
-  `autopilot merge` its judges too, per that argument in
-  `skills/commands/ws/fix.md` or `skills/commands/ws/autopilot.md`,
-  overriding the `Still waits` column of
+  finishes, on a repository the user's login owns that is no fork, in the
+  turn its round approves it, per that argument in
+  `skills/commands/ws/fix.md`, overriding the `Still waits` column of
   *Standing words* in the workspace `AGENTS.md` for that one merge. A
   condition that file names failing holds what has not yet gone and goes to
   the user.

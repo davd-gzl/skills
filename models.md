@@ -1,6 +1,6 @@
 ---
 name: models
-description: Which model runs a step, read from the consumer's models.json. Use when dispatching a subagent, sizing a review stage, running a flow, or writing models.json; covers profiles, tasks, modes, variants and the upgrade line.
+description: Which model runs a step, read from the consumer's models.json. Use when dispatching a subagent, sizing a review stage, or writing models.json; covers profiles, tasks and the upgrade line.
 ---
 
 # Models
@@ -8,8 +8,7 @@ description: Which model runs a step, read from the consumer's models.json. Use 
 The consumer's `models.json`, at the root this repository is mounted in, holds
 every model choice, per Invariant 11 in `skills/core.md`; the user alone
 changes it. `skills/scripts/models.py pick <task>` prints the first available
-profile of a task's `try` list, with its model, harness and effort; a flow's
-`mode` may start a step further down that list.
+profile of a task's `try` list, with its model, harness and effort.
 
 ```json
 {
@@ -37,20 +36,6 @@ profile of a task's `try` list, with its model, harness and effort; a flow's
   retry. A wait *Consent* in `skills/core.md` names finishes every part that
   does not need it, then asks on an `Upgrade: <task> from <profile>, <why>,
   proposing <what would unblock it>` line.
-- In a flow, which the consumer's flow runner executes, a `rate` line runs the `rate` task, a rater apart from the
-  planner, on the class of the change and the severity of where it lands, 0
-  to 6, a project's `--severity` map a floor it cannot lower. `mode` picks,
-  per task, the profile each risk starts on; `max` is the default, and a task
-  moves to a cheaper start only where `skills/scripts/models.py compare` shows
-  that risk band as good there. No mode lowers `rate` or `judge`, so risk and
-  quality mean the same in each.
-- Every flow run is a line in the consumer's `metrics/flow-runs.jsonl`:
-  `compare` ranks configurations by the share whose `QUALITY` held, then cost,
-  and `agreement` counts how often each shadow `also` profile rated as its
-  main. To compare configurations an agent may write a variant file that
-  reorders or drops the profiles a task lists, never adds one, and run it with
-  `--models`, never to re-run work a model refused; `skills/scripts/models.py
-  promote` writes it into `models.json` only when the user asks in the turn.
 - The notes under `skills/knowledge/models/` are read whole only when
   `models.json` is written; a review round reads just the session model's
   review section.

@@ -213,7 +213,7 @@ every skill file and the workspace's own files.
 11. **A rule, a script or a workflow that sends a step to a model names a
     task of the consumer's `models.json`, never the model, and only the user
     changes that file.** A step with no task, or a consumer with no such
-    file, runs on the session's model; how tasks, modes and variants pick one
+    file, runs on the session's model; how a task picks one
     is `skills/models.md`. A model named as evidence, a price row, an example
     of how a name is written or a record under `skills/archive/` picks nothing
     and stays.

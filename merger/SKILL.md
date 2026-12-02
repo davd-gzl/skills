@@ -28,8 +28,8 @@ whose head repository is not its base repository:
    documents, or by a written human decision the pull request cites, an
    invariant, a rule or a recorded decision, by its file and line; and it
    changes no public interface and no stored format, and no default or
-   behaviour beyond what that source decides. Not mechanical, or unsure: label it `held`, comment one
-   line `Needs a human: <why>`, and stop there.
+   behaviour beyond what that source decides. Not mechanical, or unsure:
+   label it `held`, comment one line `Needs a human: <why>`, and stop there.
 2. **Judges.** The two profiles the `merge_judge` task of `models.json` lists
    under `judges`. Each runs one solo `review quick` round per
    `skills/review.md` on the head commit, fresh, seeing only the pull request,

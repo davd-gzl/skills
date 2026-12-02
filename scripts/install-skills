@@ -2,9 +2,7 @@
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
 """Expose the skill files to each agent tool in the layout that tool reads.
 
-    install-skills [--check | --dry-run] [--tool dir|multica]    run from the consumer's root, the repository mounting this one
-
---tool runs the targets of that tool alone: a session start runs `--tool dir`, which reaches no network.
+    install-skills [--check | --dry-run]    run from the consumer's root, the repository mounting this one
 
 The skill files stay where they are: top-level `*.md` files with a frontmatter `name` and
 `description`, and `*/SKILL.md` folders, in each source directory. The consumer's `workspace.json`
@@ -13,31 +11,26 @@ says where they go, under the key `skills_install`:
     {"skills_install": {
         "sources": ["skills", "overrides"],
         "exclude": ["core"],
-        "targets": [{"tool": "dir", "path": ".claude/skills"},
-                    {"tool": "multica", "skills": ["review", "change"]}]}}
+        "targets": [{"tool": "dir", "path": ".claude/skills"}]}}
 
 sources: directories relative to the consumer root, default ["skills"]. A later source's skill with the
     same name wins, so a consumer overrides one. README.md and TODO.md are never skills.
 exclude: skill names no target exposes, for the files the consumer already loads every session. An excluded
-    name a run linked earlier is removed like any skill that is gone; listing one under multica exits 2.
+    name a run linked earlier is removed like any skill that is gone.
 dir: any tool reading `<name>/SKILL.md` folders from a directory. Each skill becomes `<path>/<name>/SKILL.md`,
     a relative symlink to the source file; a `*/SKILL.md` source folder is linked as the folder. The names
     this made are listed in `<path>/.installed-by-skills`, written before the first link so a run cut short
     still owns them. It relinks or removes a listed entry only while its symlink resolves inside a source
     directory, and leaves every other entry alone, a same-named or re-pointed one included, reported as a conflict.
-multica: creates each listed skill in the Multica workspace, or updates it where its content or
-    description differs. Only the listed names; it deletes nothing. A listed name no source skill has exits 2
-    in every mode, before any action applies.
 
 --check changes nothing, prints each drift and exits 1 on any, else 0. --dry-run prints what a run would do.
-A run, a check and a dry run share one plan, so they agree. Exit 2 on a config or a command that fails.
+A run, a check and a dry run share one plan, so they agree. Exit 2 on a config it cannot use.
 Deletes unshown: only a symlink this wrote, or the folder holding only such a symlink, and only where the
 manifest lists its name and the link resolves inside a source directory.
 """
 import json
 import os
 import re
-import subprocess
 import sys
 
 SKIP = {'README.md', 'TODO.md'}
@@ -219,54 +212,6 @@ def plan_dir(root, target, skills, dirs):
     return actions
 
 
-# ---- multica
-
-def multica(*args):
-    try:
-        out = subprocess.run(['multica', *args], capture_output=True, text=True)
-    except FileNotFoundError:
-        raise Fail('the multica command is not on PATH')
-    if out.returncode != 0:
-        raise Fail(f"multica {' '.join(args[:2])}: {(out.stderr or out.stdout).strip()}")
-    return out.stdout
-
-
-def multica_json(*args):
-    try:
-        return json.loads(multica(*args, '--output', 'json'))
-    except json.JSONDecodeError as e:
-        raise Fail(f"multica {' '.join(args[:2])}: not JSON: {e}")
-
-
-def plan_multica(target, skills, everything_listed):
-    names = target.get('skills')
-    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        raise Fail('a multica target needs "skills", a list of names')
-    for name in names:
-        if name not in skills:
-            raise Fail(f'multica skill {name!r} is listed and no source skill has that name')
-    listing = multica_json('skill', 'list')
-    if isinstance(listing, dict):
-        listing = listing.get('skills', [])
-    existing = {s['name']: s for s in listing if isinstance(s, dict) and 'name' in s}
-    actions = []
-    for name in names:
-        skill = skills[name]
-        text = slurp(skill['file'])
-        have = existing.get(name)
-        if have is None:
-            actions.append(Action(f'multica {name}: absent', lambda skill=skill: multica(
-                'skill', 'create', '--name', skill['name'], '--description', skill['description'], '--content-file', skill['file'])))
-            continue
-        got = multica_json('skill', 'get', have['id'])
-        if (got.get('content') or '').rstrip() != text.rstrip() or (got.get('description') or '').strip() != skill['description']:
-            actions.append(Action(f'multica {name}: differs from the source', lambda skill=skill, have=have: multica(
-                'skill', 'update', have['id'], '--description', skill['description'], '--content-file', skill['file'])))
-    for name in sorted(set(existing) & (set(skills) - everything_listed)):
-        actions.append(Action(f'multica {name}: a source skill of that name is in Multica and not listed'))
-    return actions
-
-
 # ---- main
 
 def load(root):
@@ -282,45 +227,40 @@ def load(root):
     return section
 
 
-def plan(root, only=None):
+def skills_for(root):
+    """The skills_install section, its sources, and the skills they hold by name, the excluded ones left out."""
     section = load(root)
     sources = section.get('sources', ['skills'])
-    targets = section.get('targets', [])
-    if not isinstance(sources, list) or not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
-        raise Fail('skills_install: "sources" is a list of directories, "targets" a list of objects')
+    if not isinstance(sources, list):
+        raise Fail('skills_install: "sources" is a list of directories')
     exclude = section.get('exclude', [])
     if not isinstance(exclude, list) or not all(isinstance(n, str) for n in exclude):
         raise Fail('skills_install: "exclude" is a list of skill names')
-    skills = {n: s for n, s in discover(root, sources).items() if n not in exclude}
+    return section, sources, {n: s for n, s in discover(root, sources).items() if n not in exclude}
+
+
+def plan(root):
+    section, sources, skills = skills_for(root)
+    targets = section.get('targets', [])
+    if not isinstance(targets, list) or not all(isinstance(t, dict) for t in targets):
+        raise Fail('skills_install: "targets" is a list of objects')
     dirs = [os.path.realpath(os.path.join(root, s)) for s in sources]
-    listed = {n for t in targets if t.get('tool') == 'multica' for n in t.get('skills') or [] if isinstance(n, str)}
     actions = []
     for t in targets:
-        if only and t.get('tool') != only:
-            continue
-        if t.get('tool') == 'dir':
-            actions += plan_dir(root, t, skills, dirs)
-        elif t.get('tool') == 'multica':
-            actions += plan_multica(t, skills, listed)
-        else:
-            raise Fail(f"unknown tool {t.get('tool')!r}: dir or multica")
+        if t.get('tool') != 'dir':
+            raise Fail(f"unknown tool {t.get('tool')!r}: dir")
+        actions += plan_dir(root, t, skills, dirs)
     return actions
 
 
 def main(argv, root=None):
     root = root or os.getcwd()
-    argv = list(argv)
-    only = None
-    if '--tool' in argv:
-        i = argv.index('--tool')
-        only = argv[i + 1] if i + 1 < len(argv) else ''
-        del argv[i:i + 2]
     flags = set(argv)
-    if not flags <= {'--check', '--dry-run'} or only not in (None, 'dir', 'multica'):
+    if not flags <= {'--check', '--dry-run'}:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        actions = plan(root, only)
+        actions = plan(root)
         if '--check' in flags:
             for a in actions:
                 if a.drift:

@@ -318,8 +318,8 @@ since a missing link is no number.
 | [`scripts/snapshot`](scripts/snapshot) | commits a worktree's uncommitted build over its HEAD without moving a branch and prints the sha, so a round reviews a build before anything is committed |
 | [`scripts/reply-check.py`](scripts/reply-check.py) | measures a chat reply or a transcript |
 | [`scripts/site.py`](scripts/site.py) | builds the site under `docs/` |
-| [`scripts/install-skills`](scripts/install-skills) | run from the consumer's root, exposes the skill files to each tool as `<name>/SKILL.md` folders, or to Multica, per the `skills_install` key of its `workspace.json`; `--check` lists drift |
-| [`scripts/tests/`](scripts/tests/) | the tests of the gate, the reply check, the growth check, the scrub and the snapshot |
+| [`scripts/install-skills`](scripts/install-skills) | run from the consumer's root, exposes the skill files to each tool as `<name>/SKILL.md` folders, per the `skills_install` key of its `workspace.json`; `--check` lists drift |
+| [`scripts/tests/`](scripts/tests/) | the tests of the gate, the reply check, the growth check, the scrub, the snapshot and `install-skills` |
 | [`tools/`](tools/) | one Rust crate, two binaries: `round`, a review round's fixed steps, from resolving every link at its sha to writing `claims.md` from the verdicts, and `rules lint`; [`tools/README.md`](tools/README.md) holds the contract |
 
 ## The site

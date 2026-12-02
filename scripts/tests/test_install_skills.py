@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
 """scripts/install-skills in scratch consumers: the dir adapter links each skill as <name>/SKILL.md, cleans
-only what it listed, leaves a foreign entry alone and lets a later source override; the multica adapter
-creates or updates only the listed skills through a fake `multica` on PATH; --check and --dry-run change nothing."""
+only what it listed, leaves a foreign entry alone and lets a later source override; --check and --dry-run
+change nothing."""
 import contextlib
 import io
 import json
 import os
-import stat
 import tempfile
 import unittest
 from unittest import mock
@@ -18,33 +17,6 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent.parent / 'install-skills'
 _l = SourceFileLoader('install_skills', str(SCRIPT))
 inst = module_from_spec(spec_from_loader('install_skills', _l)); _l.exec_module(inst)
-
-FAKE = '''#!/usr/bin/env python3
-import json, os, sys
-state_path = os.environ['FAKE_STATE']
-state = json.load(open(state_path))
-args = sys.argv[1:]
-state['calls'].append(args)
-def flag(name):
-    return args[args.index(name) + 1] if name in args else None
-out = ''
-if args[:2] == ['skill', 'list']:
-    rows = [{k: v for k, v in s.items() if k != 'content'} for s in state['skills']]
-    out = json.dumps({'skills': rows} if state['shape'] == 'dict' else rows)
-elif args[:2] == ['skill', 'get']:
-    out = json.dumps(next(s for s in state['skills'] if s['id'] == args[2]))
-elif args[:2] == ['skill', 'create']:
-    state['skills'].append({'id': 'id-' + flag('--name'), 'name': flag('--name'), 'description': flag('--description'),
-                            'content': open(flag('--content-file')).read()})
-elif args[:2] == ['skill', 'update']:
-    s = next(s for s in state['skills'] if s['id'] == args[2])
-    s['description'] = flag('--description'); s['content'] = open(flag('--content-file')).read()
-else:
-    sys.exit('unexpected ' + ' '.join(args))
-json.dump(state, open(state_path, 'w'))
-print(out)
-'''
-
 
 def skill(name, body='body', description='when it applies'):
     return f'---\nname: {name}\ndescription: {description}\n---\n\n{body}\n'
@@ -432,150 +404,12 @@ class Frontmatter(unittest.TestCase):
         self.assertEqual(inst.frontmatter('---\nname: unclosed\n'), {})
 
 
-class MulticaAdapter(Base):
-    def setUp(self):
-        super().setUp()
-        self.put('skills/review.md', skill('review'))
-        self.put('skills/change.md', skill('change'))
-        self.put('skills/git.md', skill('git'))
-        self.config([{'tool': 'multica', 'skills': ['review', 'change']}])
-        self.bindir = self.root / 'bin'
-        fake = self.put('bin/multica', FAKE)
-        fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-        self.state = self.root / 'state.json'
-        self.seed([])
-        old = dict(os.environ)
-        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
-        os.environ['PATH'] = f'{self.bindir}:{os.environ["PATH"]}'
-        os.environ['FAKE_STATE'] = str(self.state)
-
-    def seed(self, skills, shape='list'):
-        self.state.write_text(json.dumps({'skills': skills, 'shape': shape, 'calls': []}))
-
-    def stored(self, name, body='body', description='when it applies'):
-        return {'id': f'id-{name}', 'name': name, 'description': description, 'content': skill(name, body=body, description=description)}
-
-    def calls(self):
-        return [c for c in json.loads(self.state.read_text())['calls']]
-
-    def writes(self):
-        return [c for c in self.calls() if c[1] in ('create', 'update', 'delete')]
-
-    def names(self):
-        return sorted(s['name'] for s in json.loads(self.state.read_text())['skills'])
-
-    def test_each_listed_skill_is_created_with_its_content(self):
-        self.assertEqual(self.run_main()[0], 0)
-        self.assertEqual(self.names(), ['change', 'review'])
-        created = {s['name']: s for s in json.loads(self.state.read_text())['skills']}
-        self.assertEqual(created['review']['content'], skill('review'))
-        self.assertEqual(created['review']['description'], 'when it applies')
-        self.assertEqual(self.run_main('--check'), (0, '', ''))
-
-    def test_both_listing_shapes_are_read(self):
-        for shape in ('list', 'dict'):
-            self.seed([self.stored('review'), self.stored('change')], shape)
-            self.assertEqual(self.run_main('--check'), (0, '', ''), shape)
-            self.assertEqual(self.writes(), [], shape)
-
-    def test_a_differing_skill_is_updated_and_a_same_one_left(self):
-        self.seed([self.stored('review', body='old text'), self.stored('change')])
-        code, out, _ = self.run_main()
-        self.assertEqual(code, 0)
-        self.assertEqual([w[:3] for w in self.writes()], [['skill', 'update', 'id-review']])
-        self.assertEqual(json.loads(self.state.read_text())['skills'][0]['content'], skill('review'))
-        self.assertEqual(self.run_main('--check'), (0, '', ''))
-
-    def test_a_differing_description_is_updated(self):
-        self.seed([{**self.stored('review'), 'description': 'old line'}, self.stored('change')])
-        self.assertIn('drift: multica review', self.run_main('--check')[1])
-        self.run_main()
-        self.assertEqual(self.writes()[0][1], 'update')
-
-    def test_a_skill_not_listed_is_never_touched_or_deleted(self):
-        self.seed([self.stored('review'), self.stored('other-skill', body='whatever')])
-        self.config([{'tool': 'multica', 'skills': ['review']}])
-        self.assertEqual(self.run_main(), (0, '', ''))
-        self.assertEqual(self.names(), ['other-skill', 'review'])
-        self.assertEqual(self.writes(), [])
-
-    def test_check_reports_an_absent_one_and_changes_nothing(self):
-        self.seed([self.stored('review', body='old')])
-        code, out, _ = self.run_main('--check')
-        self.assertEqual(code, 1)
-        self.assertIn('drift: multica review: differs', out)
-        self.assertIn('drift: multica change: absent', out)
-        self.assertEqual(self.writes(), [])
-
-    def test_check_reports_a_source_skill_in_multica_and_not_listed(self):
-        self.seed([self.stored('review'), self.stored('change'), self.stored('git')])
-        code, out, _ = self.run_main('--check')
-        self.assertEqual(code, 1)
-        self.assertIn('multica git: a source skill of that name', out)
-        self.assertNotIn('multica review', out)
-        self.assertEqual(self.writes(), [])
-        self.run_main()
-        self.assertEqual(self.writes(), [])
-
-    def test_a_listing_across_two_targets_counts_as_listed(self):
-        self.seed([self.stored('review'), self.stored('change')])
-        self.config([{'tool': 'multica', 'skills': ['review']}, {'tool': 'multica', 'skills': ['change']}])
-        self.assertEqual(self.run_main('--check'), (0, '', ''))
-
-    def test_a_listed_name_with_no_source_fails_every_mode_before_any_action(self):
-        self.config([{'tool': 'dir', 'path': 'out'}, {'tool': 'multica', 'skills': ['review', 'ghost']}])
-        self.seed([self.stored('review', body='old')])
-        before = self.tree()
-        for flags in ((), ('--check',), ('--dry-run',)):
-            code, out, err = self.run_main(*flags)
-            self.assertEqual((code, out), (2, ''), flags)
-            self.assertIn("'ghost'", err)
-        self.assertEqual(self.tree(), before)
-        self.assertFalse((self.root / 'out').exists())
-        self.assertEqual(self.writes(), [])
-
-    def test_an_excluded_skill_is_never_exposed_to_multica(self):
-        self.seed([self.stored('review'), self.stored('change'), self.stored('git')])
-        self.config([{'tool': 'multica', 'skills': ['review']}], exclude=['change', 'git'])
-        self.assertEqual(self.run_main('--check'), (0, '', ''))
-        self.config([{'tool': 'multica', 'skills': ['review']}])
-        self.assertIn('multica change: a source skill', self.run_main('--check')[1])
-        self.config([{'tool': 'multica', 'skills': ['review', 'change']}], exclude=['change'])
+class OtherTool(Base):
+    def test_a_target_of_another_tool_exits_two(self):
+        self.config([{'tool': 'other', 'skills': ['review']}])
         code, _, err = self.run_main()
         self.assertEqual(code, 2)
-        self.assertIn("'change'", err)
-        self.assertEqual(self.writes(), [])
-
-    def test_dry_run_writes_nothing(self):
-        self.seed([self.stored('review', body='old')])
-        code, out, _ = self.run_main('--dry-run')
-        self.assertEqual(code, 0)
-        self.assertIn('would: multica review', out)
-        self.assertIn('would: multica change', out)
-        self.assertEqual(self.writes(), [])
-
-    def test_a_failing_multica_exits_two(self):
-        self.state.write_text('not json')
-        self.assertEqual(self.run_main()[0], 2)
-
-    def test_no_multica_on_path_exits_two(self):
-        os.environ['PATH'] = str(self.root / 'nowhere')
-        code, _, err = self.run_main()
-        self.assertEqual(code, 2)
-        self.assertIn('not on PATH', err)
-
-    def test_both_adapters_in_one_config(self):
-        self.config([{'tool': 'dir', 'path': 'out'}, {'tool': 'multica', 'skills': ['review']}])
-        self.run_main()
-        self.assertTrue((self.root / 'out/git/SKILL.md').is_symlink())
-        self.assertEqual(self.names(), ['review'])
-
-    def test_tool_dir_runs_the_dir_targets_alone(self):
-        self.config([{'tool': 'dir', 'path': 'out'}, {'tool': 'multica', 'skills': ['review']}])
-        os.environ['PATH'] = str(self.root / 'nowhere')
-        self.assertEqual(self.run_main('--tool', 'dir')[0], 0, 'no multica needed')
-        self.assertTrue((self.root / 'out/git/SKILL.md').is_symlink())
-        self.assertEqual(self.run_main('--tool', 'nope')[0], 2)
+        self.assertIn("unknown tool 'other'", err)
 
 
 if __name__ == '__main__':

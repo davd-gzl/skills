@@ -4,10 +4,12 @@
 //! one sits on a line `git diff -U0 -M <prev> <head>` changed, per *Fix* step 8 in
 //! `skills/change.md`. With `--prior <slug dir>`, a Warning whose Mechanism cell names the
 //! mechanism of an earlier round's unrefuted row counts as on the fix too, per *Own PR* in
-//! `skills/review-modes.md`: the loop is patching one mechanism shape by shape.
+//! `skills/review-modes.md`: the loop is patching one mechanism shape by shape; and a Warning on
+//! the fix in a file where the round before also had a Warning on its own fix exits 3: the loop
+//! is re-patching one place, and a redesign is measured before the next fix.
 use super::{command, dir_name, options, Hunk, LineMap, USAGE};
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -226,10 +228,24 @@ pub fn place_rows(rows: &[Blocking], hunks: &HashMap<String, Vec<Hunk>>) -> Vec<
 
 /// The mechanism of every unrefuted Critical and Warning in the slug's rounds before `own`, the
 /// round directory the input sits in: `(round directory, mechanism)`, held rows included, since a
-/// row the author kept open names its mechanism as surely as one a commit closed. A round is
-/// earlier by the number its directory opens on; a directory with none is read unless it is
-/// `own`. A claims.md with no Mechanism column gives nothing.
+/// row the author kept open names its mechanism as surely as one a commit closed, earlier per
+/// `earlier_rounds`. A claims.md with no Mechanism column gives nothing.
 pub fn prior_mechanisms(slug: &Path, own: &str) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for (_, name, path) in earlier_rounds(slug, own)? {
+        let text = fs::read_to_string(path.join("claims.md")).unwrap_or_default();
+        for row in blocking_rows(&text).unwrap_or_default() {
+            if !row.mechanism.is_empty() {
+                out.push((name.clone(), row.mechanism));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The slug's rounds holding a `claims.md` before `own`, oldest first: a round is earlier by the
+/// number its directory opens on, and a directory with none is earlier unless it is `own`.
+fn earlier_rounds(slug: &Path, own: &str) -> Result<Vec<(Option<usize>, String, PathBuf)>, String> {
     let number = |name: &str| name.split('-').next().and_then(|n| n.parse::<usize>().ok());
     let own_n = number(own);
     let mut dirs: Vec<(Option<usize>, String, PathBuf)> = fs::read_dir(slug)
@@ -241,16 +257,52 @@ pub fn prior_mechanisms(slug: &Path, own: &str) -> Result<Vec<(String, String)>,
         .filter(|(n, name, _)| name != own && !matches!((n, own_n), (Some(n), Some(o)) if n >= &o))
         .collect();
     dirs.sort();
-    let mut out = Vec::new();
-    for (_, name, path) in dirs {
-        let text = fs::read_to_string(path.join("claims.md")).unwrap_or_default();
-        for row in blocking_rows(&text).unwrap_or_default() {
-            if !row.mechanism.is_empty() {
-                out.push((name.clone(), row.mechanism));
-            }
+    Ok(dirs)
+}
+
+/// The round just before `own` and the files where it had a Warning on its own fix: its rows
+/// placed against the diff from the head of the round before it, each head read off its
+/// directory name, `<n>-<sha>`, and a round at the same head as the one before it standing in
+/// for both. Ok(None) when fewer than two such rounds precede `own`, since a first round's fix is
+/// the whole branch; Err, which skips the check, when a head is not a commit in `repo` or the
+/// round's claims.md holds no Candidates table.
+pub fn previous_fix_files(
+    slug: &Path,
+    own: &str,
+    repo: &Path,
+) -> Result<Option<(String, BTreeSet<String>)>, String> {
+    let head = |name: &str| name.split_once('-').map_or(String::new(), |(_, sha)| sha.to_string());
+    let mut rounds: Vec<(String, PathBuf)> = Vec::new();
+    for (n, name, path) in earlier_rounds(slug, own)? {
+        if n.is_none() {
+            continue;
         }
+        if rounds.last().is_some_and(|(last, _)| head(last) == head(&name)) {
+            rounds.pop();
+        }
+        rounds.push((name, path));
     }
-    Ok(out)
+    let [.., (before, _), (last, path)] = rounds.as_slice() else {
+        return Ok(None);
+    };
+    let claims = path.join("claims.md");
+    let text = fs::read_to_string(&claims).map_err(|e| format!("{}: {e}", claims.display()))?;
+    if !text.lines().any(|line| HEADER.is_match(line)) {
+        return Err(format!("{}: no Candidates table", claims.display()));
+    }
+    let hunks = fix_hunks(repo, &head(before), &head(last))?;
+    let rows = blocking_rows(&text)?;
+    let places = place_rows(&rows, &hunks);
+    Ok(Some((last.clone(), warning_files_on_fix(&rows, &places))))
+}
+
+/// The files holding a Warning placed on the fix.
+fn warning_files_on_fix(rows: &[Blocking], places: &[Place]) -> BTreeSet<String> {
+    rows.iter()
+        .zip(places)
+        .filter(|(row, place)| row.band == "Warning" && **place == Place::OnFix)
+        .filter_map(|(row, _)| split_anchor(&row.anchor).map(|(file, _)| file.to_string()))
+        .collect()
 }
 
 /// For each row, the earlier round whose row names the same mechanism, when the row is a Warning
@@ -302,20 +354,28 @@ pub fn stop(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let prior = match opts.get("prior") {
-        Some(slug) => {
-            let own = input.parent().map(dir_name).unwrap_or_default();
-            match prior_mechanisms(Path::new(slug), &own) {
-                Ok(prior) => prior,
-                Err(e) => {
-                    eprintln!("{e}");
-                    return 2;
-                }
-            }
+    let own = input.parent().map(dir_name).unwrap_or_default();
+    let slug = opts.get("prior").map(Path::new);
+    let prior = match slug.map_or(Ok(Vec::new()), |s| prior_mechanisms(s, &own)) {
+        Ok(prior) => prior,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
         }
-        None => Vec::new(),
     };
+    let previous = slug.and_then(|s| {
+        previous_fix_files(s, &own, Path::new(repo))
+            .unwrap_or_else(|e| {
+                eprintln!("round stop: the redesign check is skipped, {e}");
+                None
+            })
+    });
     let mut places = place_rows(&rows, &hunks);
+    // The round before and each file where its fix and this one both hold a Warning, by line.
+    let redesign = previous.and_then(|(round, files)| {
+        let again: Vec<String> = warning_files_on_fix(&rows, &places).intersection(&files).cloned().collect();
+        (!again.is_empty()).then_some((round, again))
+    });
     let recurs = recurring(&rows, &prior);
     for ((row, place), earlier) in rows.iter().zip(places.iter_mut()).zip(&recurs) {
         if earlier.is_some() {
@@ -335,7 +395,7 @@ pub fn stop(args: &[String]) -> i32 {
     }
     let blocking = places.iter().filter(|p| **p != Place::OnFix).count();
     let by_mechanism = recurs.iter().any(Option::is_some);
-    if rows.is_empty() {
+    let verdict = if rows.is_empty() {
         println!("stop: no Critical or Warning");
         0
     } else if blocking == 0 && by_mechanism {
@@ -347,6 +407,13 @@ pub fn stop(args: &[String]) -> i32 {
     } else {
         println!("another pass: {blocking} Critical or Warning outside {prev}..{head}");
         1
+    };
+    match redesign {
+        Some((round, files)) => {
+            println!("redesign: a Warning sits on the fix in {} in {round} and again in this round; measure a design that removes the mechanism before the next fix, per Own PR in skills/review-modes.md, then follow the line above", files.join(", "));
+            3
+        }
+        None => verdict,
     }
 }
 
@@ -550,6 +617,72 @@ mod tests {
             2,
             "an unreadable slug is a bad call"
         );
+    }
+
+    /// Three fix rounds, each head rewriting one line of f.go and, from the second, one of g.go,
+    /// so round 2's Warning sits on its own fix in f.go. Returns the repo, the slug and the
+    /// heads of rounds 1 to 3.
+    fn three_rounds(name: &str) -> (PathBuf, PathBuf, Vec<String>) {
+        let dir = tmp(name);
+        git(&dir, &["init", "-q"]);
+        let mut heads = Vec::new();
+        for n in 1..=3 {
+            let f: String = (1..=9).map(|k| if k == n { format!("f{n}\n") } else { format!("{k}\n") }).collect();
+            let g: String = (1..=9).map(|k| if k + 1 == n { format!("g{n}\n") } else { format!("{k}\n") }).collect();
+            fs::write(dir.join("f.go"), f).unwrap();
+            fs::write(dir.join("g.go"), g).unwrap();
+            git(&dir, &["add", "."]);
+            git(&dir, &["commit", "-qm", "round"]);
+            heads.push(git(&dir, &["rev-parse", "--short=7", "HEAD"]));
+        }
+        let slug = tmp(&format!("{name}-slug"));
+        let round = |n: usize, rows: &str| {
+            let at = slug.join(format!("{n}-{}", heads[n - 1]));
+            fs::create_dir_all(&at).unwrap();
+            fs::write(at.join("claims.md"), format!("{HEADER_9}{rows}")).unwrap();
+            at.join("claims.md")
+        };
+        round(1, "");
+        round(2, "| 1 | CONFIRMED | Warning | f.go:2 | x | | | hot | b |\n| 2 | CONFIRMED | Warning | g.go:7 | x | | | hot | c |\n");
+        (dir, slug, heads)
+    }
+
+    #[test]
+    fn a_warning_on_the_fix_in_the_file_the_round_before_patched_asks_for_a_redesign() {
+        let (repo, slug, heads) = three_rounds("stop-redesign");
+        let prior = slug.to_string_lossy().to_string();
+        assert_eq!(
+            previous_fix_files(&slug, &format!("3-{}", heads[2]), &repo).unwrap(),
+            Some((format!("2-{}", heads[1]), BTreeSet::from(["f.go".to_string()]))),
+            "round 2's f.go:2 sits on its fix, its g.go:7 outside it"
+        );
+        assert_eq!(previous_fix_files(&slug, &format!("2-{}", heads[1]), &repo).unwrap(), None, "a first round's fix is the whole branch");
+        let own = slug.join(format!("3-{}", heads[2]));
+        fs::create_dir_all(&own).unwrap();
+        let input = own.join("claims.md");
+        fs::write(&input, format!("{HEADER_9}| 1 | CONFIRMED | Warning | f.go:3 | x | | | hot | d |\n")).unwrap();
+        assert_eq!(run_with(&repo, &heads[1], &heads[2], &input, &[]), 0, "without --prior, on the fix stops");
+        assert_eq!(run_with(&repo, &heads[1], &heads[2], &input, &["--prior", &prior]), 3, "f.go patched again");
+        fs::write(&input, format!("{HEADER_9}| 1 | CONFIRMED | Warning | g.go:2 | x | | | hot | d |\n| 2 | CONFIRMED | Critical | f.go:3 | x | | | hot | e |\n")).unwrap();
+        assert_eq!(
+            run_with(&repo, &heads[1], &heads[2], &input, &["--prior", &prior]),
+            0,
+            "g.go had no Warning on round 2's fix, and a Critical in f.go waits on its line"
+        );
+        fs::write(&input, format!("{HEADER_9}| 1 | CONFIRMED | Warning | f.go:3 | x | | | hot | d |\n")).unwrap();
+        fs::rename(slug.join(format!("1-{}", heads[0])), slug.join(format!("0-{}", heads[0]))).unwrap();
+        fs::create_dir_all(slug.join(format!("1-{}", heads[1]))).unwrap();
+        fs::write(slug.join(format!("1-{}", heads[1])).join("claims.md"), HEADER_9).unwrap();
+        assert_eq!(
+            run_with(&repo, &heads[1], &heads[2], &input, &["--prior", &prior]),
+            3,
+            "round 2 at round 1's head stands in for both, its fix read from round 0"
+        );
+        fs::write(slug.join(format!("2-{}", heads[1])).join("claims.md"), "# Claims\n\nProse, no table.\n").unwrap();
+        assert_eq!(run_with(&repo, &heads[1], &heads[2], &input, &["--prior", &prior]), 0, "a round with no Candidates table skips the check");
+        fs::rename(slug.join(format!("0-{}", heads[0])), slug.join("0-0000000")).unwrap();
+        fs::write(slug.join(format!("2-{}", heads[1])).join("claims.md"), format!("{HEADER_9}| 1 | CONFIRMED | Warning | f.go:2 | x | | | hot | b |\n")).unwrap();
+        assert_eq!(run_with(&repo, &heads[1], &heads[2], &input, &["--prior", &prior]), 0, "a round head that is not a commit skips the check");
     }
 
     #[test]

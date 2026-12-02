@@ -62,6 +62,7 @@ All good
 
 - Before ending a turn while agents the request started still run, finish every part of the request their results do not block, then end on one forecast line: what went out, when to expect it back, and that `try down` kills it. Every question waits for the reply after they return.
 - Before dispatching agents, project the spend from the last comparable run, `./scripts/session-tokens.py <session>`, and past $50 ask first; past $50 spent mid-request, stop and report the total.
+- Before dispatching agents where the user named a cap on the subscription's usage, read the percent used, from the harness's usage tool or else from the user, and again as each agent returns; at the cap dispatch nothing more: stop and report the percent and what waits.
 - Report a count with its cost, at the rates *Capabilities* in the workspace's own `workspace.md` names.
 
 ## Repairs

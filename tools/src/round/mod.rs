@@ -102,7 +102,12 @@ pub const USAGE: &str = "round <subcommand> ...
       mechanism after it and the earlier round it repeats; exit 0 when no such
       row is left or every one is on the fix, 1 when one sits outside it or has no
       file:line anchor, 2 when a sha is not a commit or, in input with no Candidates
-      header, a line is not '<Band> <file:line>' or 'none'.";
+      header, a line is not '<Band> <file:line>' or 'none'. With --prior, exit 3 after
+      that verdict's line when a Warning sits on the fix in a file where the round
+      just before had a Warning on its own fix, each round's head read off its
+      <n>-<sha> directory and rounds at one head read as one: a redesign is measured
+      before the next fix. An earlier round with no Candidates table or a head that
+      is not a commit skips that check, said on stderr.";
 
 pub fn dispatch(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {

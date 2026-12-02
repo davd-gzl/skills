@@ -88,8 +88,11 @@ every further capability to the out row with the decision it needs.
 When one ask produces fixes in several areas, open one pull request per area,
 each on its own branch from the default branch, never one pull request merging
 them: a reviewer can merge the sync fixes without reading the CSS cleanup.
-Branches that touch the same lines stack, the later one based on the earlier
-and saying so in its body. Before each push, read `git diff --stat
+Before the first of those branches is pushed, run `git merge-tree --write-tree
+<a> <b>` over every pair of their snapshots, `./scripts/snapshot <worktree>`
+each: the reply proposing them names a merge order, and a pair it exits 1 on
+stacks in that order, the later committed onto the earlier's branch and saying
+so in its body. Before each push, read `git diff --stat
 <base>...HEAD` against the pull request's title: a file outside its area moves
 to that area's branch.
 

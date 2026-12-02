@@ -75,9 +75,10 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Twelve rules. The first ten guard what reaches someone else or cannot be taken
-back, the eleventh keeps every model choice in config, and the last keeps the
-work moving until only the user can move it. They outrank everything below,
+Thirteen rules. The first ten guard what reaches someone else or cannot be
+taken back, the eleventh keeps every model choice in config, the twelfth keeps
+the work moving until only the user can move it, and the last keeps each
+folder skill whole on its own. They outrank everything below,
 every skill file and the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
@@ -94,8 +95,8 @@ every skill file and the workspace's own files.
    user's own merge commands included, and the user merges by hand or sets it
    back to `true`; the repository's own rules decide who can merge. No agent
    merges on its own initiative but the merger agent of
-   `skills/merger/SKILL.md`, which runs outside the gate and merges, labels and
-   comments on the pull requests it handles under its own account.
+   `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
+   labels and comments on the pull requests it handles under its own account.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
    repairs the agent's own mistake. A `post` given for an edit the reply before
@@ -229,6 +230,12 @@ every skill file and the workspace's own files.
     names, never by settling an open call, resolving a conflict or editing the
     record the condition reads. This moves no word, hold, refusal or ceiling
     another rule sets.
+13. **A folder skill, `<name>/SKILL.md`, an agent's under `agents/`
+    included, holds everything its agent reads but this file and
+    `skills/claims.md`, which bind every agent, the consumer's config, the
+    work it acts on and the tools on the path.** Its agent loads no other
+    skill, rule file or script. A step another folder skill holds is never
+    copied: the skill launches a fresh agent on that folder.
 
 ## Consent
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
-"""Whether two judges' verdicts let a pull request merge, per merger/SKILL.md.
+"""Whether two judges' verdicts let a pull request merge, per the SKILL.md beside it.
 
     merge-verdicts.py <head sha> <verdict.json> <verdict.json>
 

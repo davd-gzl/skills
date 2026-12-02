@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
-"""scripts/merge-verdicts.py: a pull request merges only on two MERGE verdicts from two models at the head sha."""
+"""agents/merger/merge-verdicts.py: a pull request merges only on two MERGE verdicts from two models at the head sha."""
 import contextlib
 import io
 import json
@@ -11,7 +11,7 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / 'merge-verdicts.py'
+SCRIPT = Path(__file__).resolve().parents[2] / 'agents' / 'merger' / 'merge-verdicts.py'
 _l = SourceFileLoader('merge_verdicts', str(SCRIPT))
 mv = module_from_spec(spec_from_loader('merge_verdicts', _l)); _l.exec_module(mv)
 

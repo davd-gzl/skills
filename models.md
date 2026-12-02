@@ -30,7 +30,7 @@ profile of a task's `try` list, with its model, harness and effort; a flow's
   the critical pass's second family `review_cross_family`, whose `after`
   names the review words its pass follows.
 - The `merge_judge` task lists exactly two `judges` profiles, read by
-  `skills/merger/SKILL.md`; `pick` does not apply to it.
+  `skills/agents/merger/SKILL.md`; `pick` does not apply to it.
 - The agent moves one profile up a task's list when a result is refuted
   twice. An agent that finds its step beyond it ends on `UPGRADE: <why, and
   what it found>`, and the next profile continues from that, never a blind

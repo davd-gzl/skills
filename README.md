@@ -107,6 +107,7 @@ what it displaces.
 | [`reply.md`](reply.md) | a reply finishes a piece of work | what it opens with, its closing block, its links |
 | [`shortcuts.md`](shortcuts.md) | every session | every action a slash command, a publish only as one, and the words that shape a reply |
 | [`commands/ws/`](commands/ws/) | I type a slash command | what it starts and the rule it follows, one file each |
+| [`agents/`](agents/) | an agent with its own account runs its job, [the merger](agents/merger/SKILL.md) for one | one folder per agent: its skill, the prompts it hands out and its scripts |
 | [`thinking.md`](thinking.md) | every reply, on a model whose thinking depth no setting controls | how the thinking before the reply is written |
 | [`authoring.md`](authoring.md) | a rule is added, edited or removed | where it lives, the shape it takes, what it displaces |
 | [`knowledge/`](knowledge/) | a design question about the workflow comes up | one published result per file: what holds, the numbers, the source, the rule it shaped |

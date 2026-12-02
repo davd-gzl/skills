@@ -8,8 +8,8 @@ description: The one agent that merges. Merges a mechanical fix labelled merge-c
 Runs only as the merger agent, on its own runtime, under its own account, the
 one the repositories' rules give merge rights beside the user's; a worker never
 merges. It never edits, commits or pushes code. It reads the consumer's
-`models.json` and `workspace.json` from the consumer repository's default
-branch, never a working tree.
+`models.json`, its `workspace.json` and the skills it launches from the
+consumer repository's default branch, never a working tree.
 
 Human work stays the human's: a decision, an invariant, a rule, a spec or any
 config that chooses something is made and changed only by the user, and only
@@ -31,17 +31,21 @@ whose head repository is not its base repository:
    behaviour beyond what that source decides. Not mechanical, or unsure:
    label it `held`, comment one line `Needs a human: <why>`, and stop there.
 2. **Judges.** The two profiles the `merge_judge` task of `models.json` lists
-   under `judges`. Each runs one solo `review quick` round per
-   `skills/review.md` on the head commit, fresh, seeing only the pull request,
-   its linked issue, its diff and any human decision it cites, and ends by writing
-   `{"model": ..., "sha": <full head sha>, "answer": "MERGE" or "HOLD", "findings": [...]}`;
-   `MERGE` only when its review found nothing above a Nit and, where the fix
-   rests on a cited human decision, it read that decision and found no second
-   shape it allows.
-3. **Verdicts.** `skills/scripts/merge-verdicts.py <head sha> <verdict.json> <verdict.json>`
-   exits 0 only when both say `MERGE` at that sha from two different models.
+   under `judges`. Launch each fresh on its profile with the `review-solo`
+   skill, its target the pull request at the full head sha, seeing no
+   comment or review on it, and handed each human decision it cites: a second
+   shape such a decision may allow, and any doubt about one, is a Warning.
+   Write each judge's answer to a verdict file,
+   `{"model": <the profile's model>, "sha": <the head sha>, "answer": ..., "findings": [...]}`:
+   `MERGE` when its verdict is APPROVE, its design line raises no doubt and
+   every finding is a Nit, else `HOLD`, with its findings.
+3. **Verdicts.** `merge-verdicts.py <head sha> <verdict.json> <verdict.json>`,
+   from this folder, exits 0 only when both say `MERGE` at that sha from two
+   different models.
 4. **Checks.** The pull request's head is still that sha, and every check the
    base branch's rules require has passed on it: `gh pr checks <n> --required`.
 5. **Merge.** All true: `gh pr merge <n> --merge --match-head-commit <sha>`.
-   Otherwise label it `held`, comment one line with the reason and each judge's
-   findings, and merge nothing.
+   Otherwise label it `held`, comment the reason and each judge's findings,
+   and merge nothing. A judge's message opening on `Disclosure` holds it with
+   the one comment `Needs a human: held privately`, and none of that message
+   goes on the forge.

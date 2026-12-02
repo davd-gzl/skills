@@ -1042,8 +1042,8 @@ class HookCase(GateCase):
         self.sync.chmod(0o755)
         (self.root / 'projects' / 'gno').mkdir()
         (self.root / 'projects' / 'gno' / 'AGENTS.md').write_text('# gno delta\n')
-        (self.root / 'projects' / 'gno-agent-workspace').mkdir()
-        (self.root / 'projects' / 'gno-agent-workspace' / 'AGENTS.md').write_text('# gno-agent-workspace delta\n')
+        (self.root / 'projects' / 'gno-other').mkdir()
+        (self.root / 'projects' / 'gno-other' / 'AGENTS.md').write_text('# gno-other delta\n')
         (self.root / '.gitmodules').write_text(
             '[submodule "projects/meet/checkout"]\n\tpath = projects/meet/checkout\n'
             '\turl = https://github.com/suitenumerique/meet.git\n')

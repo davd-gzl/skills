@@ -341,7 +341,8 @@ from it is measured here before it is trusted.
   `skills/change.md` does. A change that ran step 9 takes no second pass.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`
   and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
-  It warns and never blocks: a rough rule lands, and a later pass fixes it.
+  It warns, so a rough rule lands and a later pass fixes it, and blocks only a
+  folder skill naming a file outside its folder, per Invariant 13.
 - **Before a change to a rule file, or a script or hook a rule names, is
   pushed, review it.** Hand a fresh agent the diff and the change's purpose,
   never the author's conclusions; it runs only commands that write nothing and

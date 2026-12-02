@@ -67,6 +67,10 @@ struct Verdict {
     mechanism: String,
     /// Whether the judge saw the merge base behave as the head does, when it said.
     base: Option<bool>,
+    /// The file the verdict came from, which a rejection names.
+    source: String,
+    /// How many verdicts on its index share its state, and how many there were, its own counted.
+    judges: (usize, usize),
 }
 
 /// One row of the Candidates table, a verdict joined to its candidate or a candidate no
@@ -88,6 +92,11 @@ pub struct Row {
     pub unrun: bool,
     pub mechanism: String,
     pub base: Option<bool>,
+    /// Why the row ships SKIP whatever its state, empty where nothing holds it back: the craft Nit
+    /// cap or a combined pull request.
+    pub held: String,
+    /// Why a judge's CONFIRMED reads PLAUSIBLE here, empty where it was not downgraded.
+    pub downgraded: String,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -227,10 +236,38 @@ fn band_rank(band: &str) -> usize {
         .unwrap_or(BAND_ORDER.len())
 }
 
-/// The verdicts of every file.
+/// The verdicts of every file, a later one on an index replacing the earlier.
+#[cfg(test)]
 fn verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
+    latest(raw_verdicts(files))
+}
+
+/// The parts a judge may write as fields of their own instead of one `evidence` string, in the
+/// order the line carries them.
+const EVIDENCE_FIELDS: [&str; 6] = ["how", "where", "tried", "head", "base", "fix"];
+
+/// A verdict's evidence line: its `evidence` string where it carries one, else the line composed
+/// from its `how`, `where`, `tried`, `head`, `base` and `fix` fields, the present ones in that
+/// order, a `;` inside a value turned into `,` so no value splits into a false part.
+fn evidence_of(v: &Value) -> String {
+    let given = text(v, "evidence");
+    if !given.is_empty() {
+        return given;
+    }
+    EVIDENCE_FIELDS
+        .iter()
+        .filter_map(|key| {
+            let value = text(v, key);
+            (!value.is_empty()).then(|| format!("{key}: {}", value.replace(';', ",")))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Every verdict of every file, in file order, none replaced.
+fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
     let mut out = Vec::new();
-    for (_, value) in files {
+    for (path, value) in files {
         for v in listed(value, "verdicts") {
             let index = v.get("index").and_then(Value::as_u64).map(|n| n as usize);
             let verdict = Verdict {
@@ -241,25 +278,92 @@ fn verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 line: number(v, "line"),
                 tldr: text(v, "tldr"),
                 details: text(v, "details"),
-                evidence: text(v, "evidence"),
+                evidence: evidence_of(v),
                 repro_path: text(v, "repro_path"),
                 refuted_by: text(v, "refuted_by"),
                 angle: text(v, "angle"),
                 verify_by: text(v, "verify_by"),
                 mechanism: text(v, "mechanism"),
                 base: v.get("base_behaves_the_same").and_then(Value::as_bool),
+                source: path.clone(),
+                judges: (1, 1),
             };
             if verdict.file.is_empty() {
                 continue;
             }
-            // A later verdict on the same index replaces the earlier one.
-            match out.iter().position(|o: &Verdict| o.index.is_some() && o.index == verdict.index) {
-                Some(at) => out[at] = verdict,
-                None => out.push(verdict),
-            }
+            out.push(verdict);
         }
     }
     out
+}
+
+/// The verdicts with a later one on an index replacing the earlier, each carrying how many
+/// verdicts on its index share its state and how many there were.
+fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
+    let mut out: Vec<Verdict> = Vec::new();
+    for verdict in &raw {
+        match out.iter().position(|o| o.index.is_some() && o.index == verdict.index) {
+            Some(at) => out[at] = verdict.clone(),
+            None => out.push(verdict.clone()),
+        }
+    }
+    for v in out.iter_mut().filter(|v| v.index.is_some()) {
+        let on_index: Vec<&Verdict> = raw.iter().filter(|r| r.index == v.index).collect();
+        let agree = on_index.iter().filter(|r| r.state == v.state).count();
+        v.judges = (agree, on_index.len());
+    }
+    out
+}
+
+/// A part of a judge's `evidence` line: `how`, `where`, `who`, `tried`, `head`, `base` or `fix`,
+/// opening the line or following a `;`, per step 6 of *Steps* in `review-judge/SKILL.md`.
+static EVIDENCE_PART: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|;)\s*(how|where|who|tried|head|base|fix):").unwrap());
+
+/// Whether the evidence line carries the part named `key`.
+fn has_part(evidence: &str, key: &str) -> bool {
+    EVIDENCE_PART.captures_iter(evidence).any(|c| &c[1] == key)
+}
+
+/// The value of the part named `key`, empty when the line lacks it.
+fn part<'a>(evidence: &'a str, key: &str) -> &'a str {
+    let found: Vec<regex::Captures> = EVIDENCE_PART.captures_iter(evidence).collect();
+    for (i, c) in found.iter().enumerate() {
+        if &c[1] == key {
+            let start = c.get(0).unwrap().end();
+            let end = found.get(i + 1).map_or(evidence.len(), |n| n.get(0).unwrap().start());
+            return evidence[start..end].trim();
+        }
+    }
+    ""
+}
+
+/// The evidence line with its `who` part set to `who`: in place where the judge wrote one, else
+/// after `where`, else at the end.
+fn with_who(evidence: &str, who: &str) -> String {
+    let found: Vec<regex::Captures> = EVIDENCE_PART.captures_iter(evidence).collect();
+    let after = |c: &regex::Captures| {
+        let i = found.iter().position(|f| f.get(0).unwrap().start() == c.get(0).unwrap().start()).unwrap();
+        found.get(i + 1).map_or(evidence.len(), |n| n.get(0).unwrap().start())
+    };
+    if let Some(c) = found.iter().find(|c| &c[1] == "who") {
+        let end = after(c);
+        return format!("{} {who}{}", &evidence[..c.get(0).unwrap().end()], &evidence[end..]);
+    }
+    match found.iter().find(|c| &c[1] == "where") {
+        Some(c) => {
+            let end = after(c);
+            format!("{}; who: {who}{}", evidence[..end].trim_end(), &evidence[end..])
+        }
+        None if evidence.is_empty() => format!("who: {who}"),
+        None => format!("{}; who: {who}", evidence.trim_end()),
+    }
+}
+
+/// The verdicts whose `evidence` lacks `how` or `where`, which `--evidence yes` rejects: the line
+/// says how the verdict was reached, and one that does not is no verdict.
+fn unshaped(v: &Verdict) -> bool {
+    !has_part(&v.evidence, "how") || !has_part(&v.evidence, "where")
 }
 
 /// The candidate a verdict answers: the one whose index the verdict echoes; for a verdict or a
@@ -354,6 +458,8 @@ fn rows(
             unrun: false,
             mechanism: v.mechanism.clone(),
             base: v.base,
+            held: String::new(),
+            downgraded: String::new(),
         });
     }
     for (i, c) in cands.iter().enumerate() {
@@ -382,10 +488,186 @@ fn rows(
             unrun: true,
             mechanism: String::new(),
             base: None,
+            held: String::new(),
+            downgraded: String::new(),
         });
     }
     number_rows(&mut out);
     out
+}
+
+/// A row per verdict `--evidence yes` rejected that joins no candidate, UNVERIFIED at the verdict's
+/// own `file:line` with the rejection as its observation: a candidate the verdict joins is already a
+/// row, unjudged, and without this one the finding would leave the record.
+/// A verdict kept on the same index, or a second rejected one there, already holds its row.
+fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &HashMap<String, String>) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for v in unused {
+        let same = |i: Option<usize>| i.is_some() && i == v.index;
+        let by_index = cands.iter().any(|c| same(c.index)) || kept.iter().any(|k| same(k.index));
+        let by_line = cands.iter().any(|c| c.file == v.file && c.line.abs_diff(v.line) <= NEAR);
+        let twice = out.iter().any(|r| r.file == v.file && r.line == v.line);
+        if by_index || by_line || twice {
+            continue;
+        }
+        out.push(Row {
+            index: v.index.unwrap_or(0),
+            state: "UNVERIFIED".to_string(),
+            band: v.band.clone(),
+            file: v.file.clone(),
+            line: v.line,
+            check: v.verify_by.clone(),
+            observed: "not used: the verdict's evidence lacks how: or where:, so it was rejected; judge it again".to_string(),
+            artifact: String::new(),
+            tier: tiers.get(&v.file).cloned().unwrap_or_default(),
+            angle: v.angle.clone(),
+            tldr: v.tldr.clone(),
+            details: String::new(),
+            unrun: true,
+            mechanism: String::new(),
+            base: None,
+            held: String::new(),
+            downgraded: String::new(),
+        });
+    }
+    out
+}
+
+/// A Critical or a Warning is run at the head and the merge base before it ships: a CONFIRMED one
+/// whose evidence carries no `base:` part reads PLAUSIBLE, and says why.
+fn downgrade_unbased(rows: &mut [Row]) {
+    for r in rows.iter_mut() {
+        let deciding = r.band == "Critical" || r.band == "Warning";
+        if r.state == "CONFIRMED" && deciding && !has_part(&r.observed, "base") {
+            r.state = "PLAUSIBLE".to_string();
+            r.downgraded = "its judge read CONFIRMED, but the evidence carries no base: part, so no run at the merge base backs it".to_string();
+        }
+    }
+}
+
+/// How strong a row's evidence is, for ranking within a band: its state, then the `how` part of
+/// its evidence, an end-to-end run over a unit test over a tool's witness over a grep or a trace
+/// over a read.
+fn evidence_rank(r: &Row) -> (usize, usize) {
+    let state = match r.state.as_str() {
+        "CONFIRMED" => 3,
+        "PLAUSIBLE" => 2,
+        "UNVERIFIED" => 1,
+        _ => 0,
+    };
+    let how = part(&r.observed, "how").to_lowercase();
+    let check = [("end-to-end", 5), ("unit test", 4), ("witness", 3), ("grep", 2), ("trace", 2), ("read", 1)]
+        .iter()
+        .find(|(word, _)| how.contains(word))
+        .map_or(0, |(_, rank)| *rank);
+    (state, check)
+}
+
+/// How many craft Nits a round posts, per `review-finder/craft.md`.
+const CRAFT_NITS: usize = 3;
+
+/// Every craft Nit past the third, ranked by its evidence and then by number, ships SKIP.
+fn cap_craft_nits(rows: &mut [Row]) {
+    let mut craft: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            let r = &rows[i];
+            r.band == "Nit" && r.state != "REFUTED" && r.angle.split(" + ").any(|a| a.trim() == "craft")
+        })
+        .collect();
+    craft.sort_by_key(|&i| (std::cmp::Reverse(evidence_rank(&rows[i])), rows[i].index));
+    for &i in craft.iter().skip(CRAFT_NITS) {
+        if rows[i].held.is_empty() {
+            rows[i].held = format!("a round posts at most {CRAFT_NITS} craft Nits, and this one ranks past them by its evidence");
+        }
+    }
+}
+
+/// On a pull request combining several reviewed apart, every band below Warning ships SKIP.
+fn hold_below_warning(rows: &mut [Row]) {
+    for r in rows.iter_mut() {
+        if band_rank(&r.band) > 1 && r.state != "REFUTED" && r.held.is_empty() {
+            r.held = "a combined pull request carries its Criticals and Warnings alone".to_string();
+        }
+    }
+}
+
+/// The Criticals and Warnings no judge settled, an UNVERIFIED row, a candidate no verdict reached
+/// or one whose verdict `--evidence yes` rejected, counted by band: `1 Critical and 2 Warnings`,
+/// empty where there are none.
+fn unjudged(rows: &[Row]) -> String {
+    let count = |band: &str| {
+        rows.iter()
+            .filter(|r| r.band == band && (r.unrun || r.state == "UNVERIFIED"))
+            .count()
+    };
+    let parts: Vec<String> = [("Critical", "Criticals"), ("Warning", "Warnings")]
+        .iter()
+        .filter_map(|&(one, many)| match count(one) {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {many}")),
+        })
+        .collect();
+    parts.join(" and ")
+}
+
+/// The round's verdict, per *The verdict* in `review-judge/calibration.md`, from the Criticals and
+/// Warnings a judge settled and did not refute, CONFIRMED or PLAUSIBLE: none outside test code is
+/// APPROVE; every one the merge base shares is NEEDS DISCUSSION, a defect the branch did not
+/// introduce; any other, one the base does not share or no merge-base run settled, is REQUEST
+/// CHANGES. A row no judge settled blocks nothing and is counted at the end of the line, but rules
+/// out APPROVE: with nothing settled blocking, the round is NEEDS DISCUSSION. A round where no
+/// judge settled any, the `ungated` case, is UNVERIFIED.
+fn round_verdict(rows: &[Row]) -> String {
+    let open = unjudged(rows);
+    let left = if open.is_empty() { String::new() } else { format!(" {open} unjudged.") };
+    if ungated(rows).is_some() {
+        return format!("UNVERIFIED. No judge settled any Critical or Warning.{left}");
+    }
+    let approve = |why: String| {
+        if open.is_empty() {
+            format!("APPROVE. {why}")
+        } else {
+            format!("NEEDS DISCUSSION. No settled Critical or Warning blocks; {open} unjudged.")
+        }
+    };
+    let deciding: Vec<&Row> = rows
+        .iter()
+        .filter(|r| {
+            !r.unrun
+                && (r.state == "CONFIRMED" || r.state == "PLAUSIBLE")
+                && (r.band == "Critical" || r.band == "Warning")
+        })
+        .collect();
+    let in_code: Vec<&Row> = deciding
+        .iter()
+        .copied()
+        .filter(|r| super::risk::kind_of(&r.file, &[]) != super::Kind::Test)
+        .collect();
+    let named = |r: &Row| format!("row {}, {} at `{}:{}`", r.index, r.band, r.file, r.line);
+    if deciding.is_empty() {
+        return approve("No Critical or Warning survives.".to_string());
+    }
+    if in_code.is_empty() {
+        let list: Vec<String> = deciding.iter().map(|r| named(r)).collect();
+        return approve(format!("Every Critical and Warning left sits in test code: {}.", list.join("; ")));
+    }
+    let blocking: Vec<String> = in_code
+        .iter()
+        .filter(|r| r.base != Some(true))
+        .map(|r| {
+            let why = match r.base {
+                Some(false) => "the merge base behaves differently, so the branch introduces it",
+                _ => "no run shows the merge base shares it",
+            };
+            format!("{}, {why}", named(r))
+        })
+        .collect();
+    if blocking.is_empty() {
+        let list: Vec<String> = in_code.iter().map(|r| format!("{}, the merge base shares it", named(r))).collect();
+        return format!("NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: {}.{left}", list.join("; "));
+    }
+    format!("REQUEST CHANGES. Blocking: {}.{left}", blocking.join("; "))
 }
 
 /// Rows keep the runner's numbers and the unnumbered take the next ones, so a number in a
@@ -454,9 +736,10 @@ fn block_skips(block: &[&Row]) -> bool {
 /// Whether a row ships SKIP: a PLAUSIBLE Nit, Suggestion or Missing test, a read that could not
 /// settle it, and an UNVERIFIED one, which no judge ran and the user flips to posted once its
 /// check is run. A Missing test is an absence a grep settles, so an unjudged one may name a test
-/// that exists.
+/// that exists. A row the craft Nit cap or a combined pull request holds back ships SKIP too.
 fn skips(row: &Row) -> bool {
-    row.state == "UNVERIFIED"
+    !row.held.is_empty()
+        || row.state == "UNVERIFIED"
         || (row.state == "PLAUSIBLE"
             && (row.band == "Nit" || row.band == "Suggestion" || row.band == "Missing test"))
 }
@@ -589,6 +872,8 @@ fn claims_md(
     if !shape.is_empty() {
         out.push_str(&format!("Round shape: {shape}\n\n"));
     }
+    // The line `./scripts/post-review.sh` reads the verdict from where the draft carries none.
+    out.push_str(&format!("Verdict: {}\n\n", round_verdict(rows)));
     let cells = draft_cells(rows, draft);
     let mut order: Vec<&Row> = blocks(rows).into_iter().flatten().collect();
     order.extend(table_order(rows).into_iter().filter(|r| r.state == "REFUTED"));
@@ -619,6 +904,12 @@ fn claims_md(
         out.push_str(&format!("- {label}: {}\n", cell(&r.observed)));
         if !r.artifact.is_empty() {
             out.push_str(&format!("- Test: {}\n", artifact_link(&r.artifact)));
+        }
+        if !r.downgraded.is_empty() {
+            out.push_str(&format!("- Downgraded: {}\n", r.downgraded));
+        }
+        if !r.held.is_empty() {
+            out.push_str(&format!("- Not posted: {}\n", r.held));
         }
     }
     if !dropped.is_empty() {
@@ -859,6 +1150,12 @@ fn row_fields(out: &mut String, r: &Row, indent: &str) {
     if !r.artifact.is_empty() {
         out.push_str(&format!("{indent}Artifact: {}\n", r.artifact));
     }
+    if !r.downgraded.is_empty() {
+        out.push_str(&format!("{indent}Downgraded: {}\n", r.downgraded));
+    }
+    if !r.held.is_empty() {
+        out.push_str(&format!("{indent}Not posted: {}\n", r.held));
+    }
 }
 
 /// Every row whose file is not at the head or whose line lies past its end: with a sha,
@@ -940,11 +1237,19 @@ fn read_tiers(path: &str) -> Result<HashMap<String, String>, String> {
 }
 
 /// The command: reads the round directory, writes `claims.md` and `findings.md` beside its
-/// inputs, prints the counts, and exits 1 when an anchor misses at the head, or, under
-/// `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED.
+/// inputs, prints the counts, and exits 1 when an anchor misses at the head, when `--evidence yes`
+/// rejected a verdict, or, under `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED.
+/// A candidate or a verdict carrying `disclosure` true writes nothing and exits 3: the round goes
+/// to the user before any draft, per Invariant 6.
 pub fn assemble_cmd(args: &[String]) -> i32 {
     match run(args) {
-        Ok((summary, misses, ungated, unsettled)) => {
+        Ok(out) if !out.disclosed.is_empty() => {
+            for path in &out.disclosed {
+                eprintln!("disclosure: {path} carries disclosure true; nothing written, the finding goes to the user before any draft");
+            }
+            3
+        }
+        Ok(Outcome { summary, misses, ungated, unsettled, rejected, .. }) => {
             println!("{summary}");
             for m in &misses {
                 println!("anchor miss: {m}");
@@ -955,7 +1260,10 @@ pub fn assemble_cmd(args: &[String]) -> i32 {
             for u in &unsettled {
                 println!("unsettled: {u}");
             }
-            if misses.is_empty() && ungated.is_none() && unsettled.is_empty() {
+            for r in &rejected {
+                println!("rejected: {r}");
+            }
+            if misses.is_empty() && ungated.is_none() && unsettled.is_empty() && rejected.is_empty() {
                 0
             } else {
                 1
@@ -1033,10 +1341,38 @@ fn unsettled(rows: &[Row]) -> Vec<String> {
         .collect()
 }
 
-/// The work of `assemble_cmd`: the summary line, the anchor misses, the ungating reason, and
-/// the rows an own pull request still has to settle.
-#[allow(clippy::type_complexity)]
-fn run(args: &[String]) -> Result<(String, Vec<String>, Option<String>, Vec<String>), String> {
+/// What `run` found: the summary line, the anchor misses, the ungating reason, the rows an own
+/// pull request still has to settle, the verdicts `--evidence yes` rejected, and the files
+/// carrying a disclosure, which stop the run before anything is written.
+#[derive(Default)]
+struct Outcome {
+    summary: String,
+    misses: Vec<String>,
+    ungated: Option<String>,
+    unsettled: Vec<String>,
+    rejected: Vec<String>,
+    disclosed: Vec<String>,
+}
+
+/// Whether any object in the value, at any depth, carries `"disclosure": true`: a finder returns
+/// a disclosure alone, at the top of its file or on its candidate.
+fn discloses(v: &Value) -> bool {
+    match v {
+        Value::Object(map) => {
+            map.get("disclosure").and_then(Value::as_bool) == Some(true) || map.values().any(discloses)
+        }
+        Value::Array(items) => items.iter().any(discloses),
+        _ => false,
+    }
+}
+
+/// A flag of the form `--<name> yes`.
+fn flag(opts: &HashMap<String, String>, name: &str) -> bool {
+    opts.get(name).is_some_and(|v| v == "yes")
+}
+
+/// The work of `assemble_cmd`.
+fn run(args: &[String]) -> Result<Outcome, String> {
     let round = Path::new(&args[0]);
     let opts = options(args)?;
     let empty = String::new();
@@ -1050,16 +1386,59 @@ fn run(args: &[String]) -> Result<(String, Vec<String>, Option<String>, Vec<Stri
             round.display()
         ));
     }
+    let disclosed: Vec<String> = cand_files
+        .iter()
+        .chain(verdict_files.iter())
+        .filter(|(_, v)| discloses(v))
+        .map(|(path, _)| path.clone())
+        .collect();
+    if !disclosed.is_empty() {
+        return Ok(Outcome { disclosed, ..Outcome::default() });
+    }
     let tiers = match opts.get("risk") {
         Some(path) => read_tiers(path)?,
         None => HashMap::new(),
     };
+    let evidence = flag(&opts, "evidence");
     let (mut cands, mut dropped) = candidates(&cand_files);
-    let mut verdicts = verdicts(&verdict_files);
+    let mut raw = raw_verdicts(&verdict_files);
+    let mut rejected = Vec::new();
+    let mut unused: Vec<Verdict> = Vec::new();
+    if evidence {
+        raw.retain(|v| {
+            if !unshaped(v) {
+                return true;
+            }
+            let number = v.index.map(|i| format!("#{i} ")).unwrap_or_default();
+            rejected.push(format!(
+                "{}: {number}{}:{}: its evidence lacks how: or where:, so the verdict is not used and the candidate reads as unjudged; judge it again",
+                v.source, v.file, v.line
+            ));
+            unused.push(v.clone());
+            false
+        });
+    }
+    let mut verdicts = latest(raw);
+    if evidence {
+        for v in verdicts.iter_mut() {
+            let (agree, total) = v.judges;
+            v.evidence = with_who(&v.evidence, &format!("{agree} of {total} judges"));
+        }
+    }
     if let Some(repo) = opts.get("repo") {
         strip_local_paths(&mut cands, &mut verdicts, &mut dropped, repo);
+        strip_local_paths(&mut [], &mut unused, &mut [], repo);
     }
-    let rows = rows(&verdicts, &cands, &dropped, &tiers);
+    let mut rows = rows(&verdicts, &cands, &dropped, &tiers);
+    rows.extend(orphans(&unused, &verdicts, &cands, &tiers));
+    number_rows(&mut rows);
+    if evidence {
+        downgrade_unbased(&mut rows);
+    }
+    cap_craft_nits(&mut rows);
+    if flag(&opts, "combined") {
+        hold_below_warning(&mut rows);
+    }
     let misses = match opts.get("repo") {
         Some(repo) => anchor_misses(&rows, repo, opts.get("sha").unwrap_or(&empty)),
         None => Vec::new(),
@@ -1084,13 +1463,15 @@ fn run(args: &[String]) -> Result<(String, Vec<String>, Option<String>, Vec<Stri
     let findings = keep_fix_lines(&findings, &old_findings);
     fs::write(round.join("claims.md"), claims).map_err(|e| format!("claims.md: {e}"))?;
     fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
-    let own_pr = opts.get("own-pr").is_some_and(|v| v == "yes");
-    Ok((
-        summary(&rows, &dropped, &verdict_files, &cand_files),
+    let own_pr = flag(&opts, "own-pr");
+    Ok(Outcome {
+        summary: summary(&rows, &dropped, &verdict_files, &cand_files),
         misses,
-        ungated(&rows),
-        if own_pr { unsettled(&rows) } else { Vec::new() },
-    ))
+        ungated: ungated(&rows),
+        unsettled: if own_pr { unsettled(&rows) } else { Vec::new() },
+        rejected,
+        disclosed: Vec::new(),
+    })
 }
 
 /// One line of counts: rows by state, dropped rows, files read, and what posts.
@@ -1408,7 +1789,7 @@ mod tests {
             ],
         );
         assert!(
-            claims.starts_with("# Claims: PR 1 round 1\n\nRound shape: 2 finders\n\n## Findings"),
+            claims.starts_with("# Claims: PR 1 round 1\n\nRound shape: 2 finders\n\nVerdict: REQUEST CHANGES. Blocking: row 1, Warning at `pkg/a.go:12`, the merge base behaves differently, so the branch introduces it.\n\n## Findings"),
             "{claims}"
         );
         assert!(claims.contains("| mutate TTL to 0 | hot |"), "{claims}");
@@ -1654,5 +2035,278 @@ mod tests {
         assert!(claims.contains("| 5 | CONFIRMED | Warning | chart/values.yaml:336 | grep -rn oldKey over the chart; helm template not run, no helm on this host |"), "{claims}");
         assert!(claims.contains("- Observed: grep: no hit at the head\n"), "{claims}");
         assert!(!findings.contains("Check: helm template"), "{findings}");
+    }
+
+    /// A round directory holding the given candidates and verdicts files, each `(name, json)`.
+    fn round_of(name: &str, cands: &[(&str, &str)], verdicts: &[(&str, &str)]) -> PathBuf {
+        let round = tmp(&format!("assemble-{name}"));
+        fs::create_dir_all(round.join("candidates")).unwrap();
+        fs::create_dir_all(round.join("verdicts")).unwrap();
+        for (file, json) in cands {
+            fs::write(round.join("candidates").join(file), json).unwrap();
+        }
+        for (file, json) in verdicts {
+            fs::write(round.join("verdicts").join(file), json).unwrap();
+        }
+        round
+    }
+
+    #[test]
+    fn a_disclosure_in_a_candidate_or_a_verdict_exits_three_and_writes_nothing() {
+        let (round, _) = fixture("disclosure-verdict");
+        fs::write(
+            round.join("verdicts/sec.json"),
+            r#"{"verdicts": [{"index": 8, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 3, "disclosure": true}]}"#,
+        )
+        .unwrap();
+        let (code, claims, findings) = run_on(&round, &[]);
+        assert_eq!(code, 3);
+        assert!(claims.is_empty() && findings.is_empty(), "nothing is written: {claims}{findings}");
+        let round = round_of("disclosure-finder", &[("find-1.json", r#"{"disclosure": true, "candidates": []}"#)], &[]);
+        assert_eq!(run_on(&round, &[]).0, 3);
+        let (round, _) = fixture("disclosure-false");
+        fs::write(round.join("verdicts/sec.json"), r#"{"verdicts": [{"index": 8, "state": "REFUTED", "band": "Nit", "file": "pkg/a.go", "line": 3, "disclosure": false}]}"#).unwrap();
+        assert_eq!(run_on(&round, &[]).0, 0, "disclosure false is no disclosure");
+    }
+
+    #[test]
+    fn craft_nits_past_the_third_ship_skip_ranked_by_their_evidence() {
+        let verdicts: Vec<String> = [
+            (1, "CONFIRMED", "how: read; where: head only"),
+            (2, "CONFIRMED", "how: unit test run; where: head only"),
+            (3, "PLAUSIBLE", "how: read; where: head only"),
+            (4, "CONFIRMED", "how: grep; where: head only"),
+            (5, "CONFIRMED", "how: end-to-end run; where: head only"),
+        ]
+        .iter()
+        .map(|(i, state, ev)| format!(r#"{{"index": {i}, "state": "{state}", "band": "Nit", "angle": "craft", "file": "pkg/c.go", "line": {}, "tldr": "t{i}", "evidence": "{ev}"}}"#, i * 10))
+        .collect();
+        let lines = r#"{"index": 6, "state": "CONFIRMED", "band": "Nit", "angle": "lines", "file": "pkg/c.go", "line": 60, "tldr": "t6", "evidence": "how: read; where: head only"}"#;
+        let json = format!("{{\"verdicts\": [{}, {lines}]}}", verdicts.join(", "));
+        let round = round_of("craft-cap", &[], &[("judge.json", &json)]);
+        let (code, claims, findings) = run_on(&round, &[]);
+        assert_eq!(code, 0, "{claims}");
+        for kept in [20, 40, 50, 60] {
+            assert!(findings.contains(&format!("\n## pkg/c.go:{kept} · Nit\n")), "line {kept} posts: {findings}");
+        }
+        assert!(findings.contains("\n## SKIP pkg/c.go:10 · Nit\n"), "the weakest CONFIRMED craft Nit is the fourth: {findings}");
+        assert!(findings.contains("Not posted: a round posts at most 3 craft Nits, and this one ranks past them by its evidence\n"), "{findings}");
+        assert!(claims.contains("### 1 · Nit · CONFIRMED · `pkg/c.go:10`\n\nt1\n\n- Check: \n- Observed: how: read; where: head only\n- Not posted: a round posts at most 3 craft Nits"), "{claims}");
+        assert_eq!(claims.matches("- Not posted:").count(), 2, "rows 1 and 3, the lines Nit uncounted: {claims}");
+    }
+
+    #[test]
+    fn the_verdict_follows_the_bands_the_base_and_test_code() {
+        let row = |index: usize, band: &str, file: &str, state: &str, base: Option<bool>| Row {
+            index,
+            state: state.into(),
+            band: band.into(),
+            file: file.into(),
+            line: 5,
+            check: String::new(),
+            observed: String::new(),
+            artifact: String::new(),
+            tier: String::new(),
+            angle: String::new(),
+            tldr: String::new(),
+            details: String::new(),
+            unrun: false,
+            mechanism: String::new(),
+            base,
+            held: String::new(),
+            downgraded: String::new(),
+        };
+        let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
+        let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));
+        assert_eq!(round_verdict(&[nit.clone(), refuted.clone()]), "APPROVE. No Critical or Warning survives.");
+        let in_test = row(3, "Warning", "pkg/a_test.go", "CONFIRMED", Some(false));
+        assert_eq!(
+            round_verdict(&[nit.clone(), in_test.clone()]),
+            "APPROVE. Every Critical and Warning left sits in test code: row 3, Warning at `pkg/a_test.go:5`."
+        );
+        let shared = row(4, "Warning", "pkg/a.go", "CONFIRMED", Some(true));
+        assert_eq!(
+            round_verdict(&[in_test.clone(), shared.clone()]),
+            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it."
+        );
+        let caused = row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false));
+        let no_base = row(6, "Warning", "pkg/b.go", "PLAUSIBLE", None);
+        assert_eq!(
+            round_verdict(&[shared.clone(), caused, no_base]),
+            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it; row 6, Warning at `pkg/b.go:5`, no run shows the merge base shares it."
+        );
+        // A row no judge settled decides nothing and is counted instead: an UNVERIFIED verdict, a
+        // candidate no verdict reached.
+        let refused = row(7, "Warning", "pkg/c.go", "UNVERIFIED", None);
+        let unrun = Row { unrun: true, ..row(8, "Warning", "pkg/c.go", "PLAUSIBLE", None) };
+        let unrun_critical = Row { unrun: true, ..row(9, "Critical", "pkg/c.go", "PLAUSIBLE", None) };
+        assert_eq!(
+            round_verdict(&[shared.clone(), refused.clone(), unrun.clone(), unrun_critical.clone()]),
+            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unjudged."
+        );
+        // An unjudged one blocks nothing but rules out APPROVE.
+        assert_eq!(
+            round_verdict(&[nit.clone(), refuted.clone(), refused.clone()]),
+            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+        );
+        assert_eq!(
+            round_verdict(&[in_test.clone(), refused.clone()]),
+            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+        );
+        assert_eq!(
+            round_verdict(&[row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false)), refused.clone()]),
+            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it. 1 Warning unjudged."
+        );
+        // No judge settled any: the runner's ungated case.
+        assert_eq!(
+            round_verdict(&[nit.clone(), unrun, unrun_critical]),
+            "UNVERIFIED. No judge settled any Critical or Warning. 1 Critical and 1 Warning unjudged."
+        );
+        // The line post-review.sh reads the verdict from.
+        let read = Regex::new(r"^Verdict:\s*([A-Z][A-Z ]*[A-Z])").unwrap();
+        for (rows, word) in [(vec![nit], "APPROVE"), (vec![shared], "NEEDS DISCUSSION")] {
+            let line = format!("Verdict: {}", round_verdict(&rows));
+            assert_eq!(&read.captures(&line).unwrap()[1], word);
+        }
+    }
+
+    #[test]
+    fn the_evidence_parts_are_read_and_who_is_written() {
+        let ev = "how: unit test run; where: head and merge base; who: 1 of 1 judges, 1 family; tried: present a.go:3; head: --- FAIL: T; base: --- FAIL: T; fix: fixed";
+        assert!(has_part(ev, "how") && has_part(ev, "base") && !has_part("head: x", "base"));
+        assert_eq!(part(ev, "how"), "unit test run");
+        assert_eq!(part(ev, "head"), "--- FAIL: T");
+        assert_eq!(
+            with_who(ev, "2 of 3 judges"),
+            "how: unit test run; where: head and merge base; who: 2 of 3 judges; tried: present a.go:3; head: --- FAIL: T; base: --- FAIL: T; fix: fixed"
+        );
+        assert_eq!(with_who("how: read; where: head only; tried: x", "1 of 1 judges"), "how: read; where: head only; who: 1 of 1 judges; tried: x");
+        assert_eq!(with_who("how: read; where: head only", "1 of 1 judges"), "how: read; where: head only; who: 1 of 1 judges");
+    }
+
+    #[test]
+    fn under_evidence_a_verdict_without_how_and_where_is_rejected_and_who_is_counted() {
+        let round = round_of(
+            "evidence",
+            &[("judge.json", r#"{"candidates": [
+                {"index": 1, "file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "zero ttl", "verify_by": "go test -run TestTTL", "band": "Warning"},
+                {"index": 2, "file": "pkg/a.go", "line": 30, "angle": "lines", "summary": "shadow", "verify_by": "grep ttl", "band": "Nit"}
+              ]}"#)],
+            &[
+                ("a.json", r#"{"verdicts": [
+                    {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "zero ttl", "evidence": "how: unit test run; where: head and merge base; who: 1 of 1 judges; head: FAIL; base: FAIL", "base_behaves_the_same": true},
+                    {"index": 2, "state": "CONFIRMED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "shadow", "evidence": "grep shows two bindings"}
+                  ]}"#),
+                ("b.json", r#"{"verdicts": [
+                    {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "zero ttl", "evidence": "how: unit test run; where: head and merge base; head: FAIL; base: FAIL", "base_behaves_the_same": true}
+                  ]}"#),
+            ],
+        );
+        let (code, claims, _) = run_on(&round, &[]);
+        assert_eq!(code, 0, "without --evidence nothing is rejected: {claims}");
+        assert!(claims.contains("| 2 | CONFIRMED | Nit | pkg/a.go:30 |"), "{claims}");
+        assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; head: FAIL; base: FAIL\n"), "and who is not written: {claims}");
+        let (code, claims, _) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 1, "{claims}");
+        assert!(claims.contains("| 2 | UNVERIFIED | Nit | pkg/a.go:30 | grep ttl |"), "the rejected verdict's candidate reads unjudged: {claims}");
+        assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; who: 2 of 2 judges; head: FAIL; base: FAIL\n"), "{claims}");
+    }
+
+    #[test]
+    fn evidence_is_composed_from_separate_fields_and_a_string_keeps_its_path() {
+        let fields = serde_json::json!({"how": "unit test run", "where": "head and merge base", "tried": "present a.go:3; ships main.go:9", "head": "--- FAIL: T", "fix": "fixed"});
+        assert_eq!(
+            evidence_of(&fields),
+            "how: unit test run; where: head and merge base; tried: present a.go:3, ships main.go:9; head: --- FAIL: T; fix: fixed"
+        );
+        let both = serde_json::json!({"evidence": "TestTTL: FAIL; x", "how": "read"});
+        assert_eq!(evidence_of(&both), "TestTTL: FAIL; x", "a verdict carrying evidence keeps it");
+        assert_eq!(evidence_of(&serde_json::json!({"state": "CONFIRMED"})), "");
+        let round = round_of(
+            "evidence-fields",
+            &[],
+            &[("a.json", r#"{"verdicts": [
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "zero ttl", "how": "unit test run", "where": "head only", "head": "--- FAIL: TestTTL"},
+                {"index": 2, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 20, "tldr": "overflow", "how": "end-to-end run", "where": "head and merge base", "tried": "present a.go:20; ships main.go:4", "head": "panic", "base": "ok", "base_behaves_the_same": false},
+                {"index": 3, "state": "CONFIRMED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "name", "how": "read"},
+                {"index": 4, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 40, "tldr": "lost write", "evidence": "how: unit test run; where: head and merge base; head: FAIL; base: FAIL", "how": "read", "base_behaves_the_same": true}
+              ]}"#)],
+        );
+        let (code, claims, _) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 1, "row 3 lacks where: {claims}");
+        assert!(claims.contains("| 1 | PLAUSIBLE | Warning | pkg/a.go:10 |"), "no base field, so downgraded: {claims}");
+        assert!(claims.contains("- Observed: how: unit test run; where: head only; who: 1 of 1 judges; head: --- FAIL: TestTTL\n"), "{claims}");
+        assert!(claims.contains("| 2 | CONFIRMED | Critical | pkg/a.go:20 |"), "{claims}");
+        assert!(
+            claims.contains("- Observed: how: end-to-end run; where: head and merge base; who: 1 of 1 judges; tried: present a.go:20, ships main.go:4; head: panic; base: ok\n"),
+            "{claims}"
+        );
+        assert!(claims.contains("| 3 | UNVERIFIED | Nit | pkg/a.go:30 |"), "fields without where are rejected like a string: {claims}");
+        assert!(claims.contains("| 4 | CONFIRMED | Warning | pkg/a.go:40 |"), "{claims}");
+        assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; who: 1 of 1 judges; head: FAIL; base: FAIL\n"), "the string wins over a field beside it: {claims}");
+        assert!(claims.contains("Verdict: REQUEST CHANGES. Blocking: row 1, Warning"), "{claims}");
+    }
+
+    #[test]
+    fn under_evidence_a_rejected_verdict_joining_no_candidate_is_an_unverified_row() {
+        let round = round_of(
+            "evidence-orphan",
+            &[],
+            &[("a.json", r#"{"verdicts": [
+                {"index": 4, "state": "CONFIRMED", "band": "Warning", "file": "pkg/z.go", "line": 7, "tldr": "a lost write", "verify_by": "go test -run TestWrite", "evidence": "TestWrite: FAIL"}
+              ]}"#)],
+        );
+        let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 1, "{claims}");
+        assert!(claims.contains("| 4 | UNVERIFIED | Warning | pkg/z.go:7 | go test -run TestWrite |"), "{claims}");
+        assert!(claims.contains("- Observed: not used: the verdict's evidence lacks how: or where:, so it was rejected; judge it again\n"), "{claims}");
+        assert!(claims.contains("Verdict: UNVERIFIED. No judge settled any Critical or Warning. 1 Warning unjudged.\n"), "{claims}");
+        assert!(findings.contains("## SKIP pkg/z.go:7 · Warning\n"), "{findings}");
+    }
+
+    #[test]
+    fn under_evidence_a_confirmed_warning_with_no_base_part_reads_plausible() {
+        let round = round_of(
+            "unbased",
+            &[],
+            &[("a.json", r#"{"verdicts": [
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "zero ttl", "evidence": "how: unit test run; where: head only; head: FAIL"},
+                {"index": 2, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 20, "tldr": "overflow", "evidence": "how: unit test run; where: head and merge base; head: FAIL; base: PASS", "base_behaves_the_same": false},
+                {"index": 3, "state": "CONFIRMED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "name", "evidence": "how: read; where: head only"}
+              ]}"#)],
+        );
+        let (_, claims, _) = run_on(&round, &[]);
+        assert!(claims.contains("| 1 | CONFIRMED | Warning | pkg/a.go:10 |"), "without --evidence the row stays: {claims}");
+        let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 0, "{claims}");
+        assert!(claims.contains("| 1 | PLAUSIBLE | Warning | pkg/a.go:10 |"), "{claims}");
+        assert!(claims.contains("- Downgraded: its judge read CONFIRMED, but the evidence carries no base: part, so no run at the merge base backs it\n"), "{claims}");
+        assert!(findings.contains("State: PLAUSIBLE, band: Warning"), "{findings}");
+        assert!(claims.contains("| 2 | CONFIRMED | Critical | pkg/a.go:20 |"), "{claims}");
+        assert!(claims.contains("| 3 | CONFIRMED | Nit | pkg/a.go:30 |"), "a Nit needs no base run: {claims}");
+        assert_eq!(claims.matches("- Downgraded:").count(), 1, "{claims}");
+    }
+
+    #[test]
+    fn a_combined_pull_request_ships_every_band_below_warning_skip() {
+        let (round, _) = fixture("combined");
+        fs::write(
+            round.join("verdicts/big-2.json"),
+            r#"{"verdicts": [{"index": 5, "state": "CONFIRMED", "band": "Missing test", "file": "pkg/a.go", "line": 20, "tldr": "no zero case", "evidence": "mutation survives"}]}"#,
+        )
+        .unwrap();
+        let (_, _, findings) = run_on(&round, &[]);
+        assert!(findings.contains("\n## pkg/a.go:20 · Missing test\n"), "{findings}");
+        let (code, claims, findings) = run_on(&round, &["--combined", "yes"]);
+        assert_eq!(code, 0, "{findings}");
+        assert!(findings.contains("\n## pkg/a.go:12 · Warning\n"), "{findings}");
+        assert!(findings.contains("\n## SKIP pkg/a.go:20 · Missing test\n"), "{findings}");
+        assert!(findings.contains("Not posted: a combined pull request carries its Criticals and Warnings alone\n"), "{findings}");
+        assert!(claims.contains("| 5 | Missing test | CONFIRMED |  | SKIP |\n"), "{claims}");
+        assert_eq!(
+            claims.matches("- Not posted: a combined pull request").count(),
+            3,
+            "rows 3, 4 and 5, never the Warning or the refuted Nit: {claims}"
+        );
     }
 }

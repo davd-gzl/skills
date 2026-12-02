@@ -290,7 +290,8 @@ made the commit, any model or none:
 
 ### The lint
 
-[`rules lint`](https://github.com/davd-gzl/skills/blob/main/tools/src/lint) warns and never blocks: a rule telling the
+[`rules lint`](https://github.com/davd-gzl/skills/blob/main/tools/src/lint) warns, and blocks only a folder skill naming a
+file outside its folder: a rule telling the
 reader to stop measuring, a date or a sha inside a rule, an em-dash or a
 parenthetical in prose, a capability asserted without the command that reads
 it, a pointer at a file or a section that does not exist, one rule stated in

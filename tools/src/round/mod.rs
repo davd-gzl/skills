@@ -2,6 +2,7 @@
 //! The deterministic steps of a review round, one subcommand each. Prose in skills/review.md
 //! names the step; this binary runs it, so no agent turn does. `links` checks every blob link
 //! of a round, `prior` carries the earlier rounds' checks to the head.
+mod applied;
 mod assemble;
 mod check;
 mod dispatch;
@@ -14,6 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
+pub use applied::applied;
 pub use assemble::{assemble_cmd, Row as ClaimRow};
 pub use check::{check_cmd, Hit};
 pub use dispatch::{dispatch_cmd, Bundle};
@@ -57,7 +59,7 @@ pub const USAGE: &str = "round <subcommand> ...
       and a comment-blanked twin. The table to --out, else to stdout; JSON to --json.
 
   assemble <round dir> [--repo <head worktree>] [--sha <sha>] [--base <merge base>] [--risk <risk.json>] [--url <blob url base>] [--own-pr yes]
-           [--title <text>] [--shape <text>]
+           [--title <text>] [--shape <text>] [--evidence yes] [--combined yes]
       claims.md and findings.md from the round's verdicts as data: candidates/*.json, what
       each finder, the reflector and the critic returned, and verdicts/*.json, what each
       verifier returned. claims.md opens on the Findings table, a block per row and the
@@ -74,6 +76,31 @@ pub const USAGE: &str = "round <subcommand> ...
       goes under ## Body as a bullet with no anchor; where that diff yields no hunk, a block
       on a file the --risk table does not list does. A block outside the diff that ships SKIP
       keeps its own ## SKIP section. Exit 1 when a row's file:line is not at the head.
+      claims.md opens on a Verdict: line from the Criticals and Warnings a judge settled and did
+      not refute, CONFIRMED or PLAUSIBLE, per review-judge/calibration.md: none outside test code
+      is APPROVE, every one the merge base shares is NEEDS DISCUSSION, any other REQUEST CHANGES;
+      those no judge settled block nothing and are counted at the end of the line, but rule out
+      APPROVE, which reads NEEDS DISCUSSION instead, and a round where no judge settled any
+      reads UNVERIFIED. Every craft Nit past the third, ranked by
+      its state and the how: part of its evidence, ships SKIP with its reason. A verdict with
+      no evidence string has its line composed from its how, where, tried, head, base and fix
+      fields, in that order, before any check reads it. --evidence yes
+      reads each verdict's evidence line per review-judge/SKILL.md: a verdict lacking how: or
+      where: is rejected, its candidate left unjudged, or, where it joins none, an UNVERIFIED
+      row at its own file:line, and the exit is 1; the who: part is
+      written from the verdicts on its index; a CONFIRMED Critical or Warning with no base:
+      part reads PLAUSIBLE and says why. --combined yes ships every band below Warning SKIP
+      with its reason. A candidates/ or verdicts/ file carrying disclosure true anywhere
+      writes nothing and exits 3, naming the file.
+
+  applied <round dir> --repo <git dir> --commit <sha>:<rows> [--commit <sha>:<rows> ...]
+      The ## Applied table of <round dir>/claims.md, the one prior --applied parses: one row
+      per --commit in the order given, its short sha, the rows it closes, comma-separated, and
+      its subject read from the repository. The rows never ride in the commit message, which
+      may land on a public repository. The section's first table is replaced and its prose
+      kept; a claims.md with no such section gets one at the end. Exit 1, writing nothing,
+      when no --commit is given or one names a row claims.md lacks; 2 when a sha is not a
+      commit of the repository.
 
   check <round dir> [--overview <file>] [--out <file>] [--private <file>]
       --private names, one per line, that the draft, claims.md, candidates/ and verdicts/
@@ -104,13 +131,76 @@ pub const USAGE: &str = "round <subcommand> ...
       file:line anchor, 2 when a sha is not a commit or, in input with no Candidates
       header, a line is not '<Band> <file:line>' or 'none'.";
 
+/// The exit codes of each subcommand `--help` covers, one line per code.
+const EXIT_CODES: [(&str, &str); 5] = [
+    (
+        "assemble",
+        "  0  claims.md and findings.md written, nothing left to act on.
+  1  both written, and at least one line to act on:
+       anchor miss: <row>   a row's file:line is not at the head; move the anchor
+       ungated: <why>       no verdict behind any Critical or Warning candidate
+       unsettled: <row>     under --own-pr yes, a row still PLAUSIBLE or UNVERIFIED
+       rejected: <verdict>  under --evidence yes, a verdict whose evidence lacks how: or where:
+  2  usage: a bad argument, no candidates/*.json and no verdicts/*.json, a file that is not
+     JSON, an unreadable --risk, or git diff failing; nothing written.
+  3  a candidates/ or verdicts/ file carries disclosure true, named on stderr; nothing
+     written, the finding goes to the user before any draft.",
+    ),
+    (
+        "applied",
+        "  0  the ## Applied table written into <round dir>/claims.md.
+  1  nothing written: no --commit given, or a --commit names a row claims.md lacks.
+  2  usage: a bad argument, no --repo, a --commit not <sha>:<rows>, an unreadable
+     claims.md, a sha that is not a commit of the repository; nothing written.",
+    ),
+    (
+        "stop",
+        "  0  the loop stops: no Critical or Warning left, or every one sits on the fix's
+     changed lines or repeats an earlier round's mechanism.
+  1  another pass: a Critical or Warning sits outside the fix or has no file:line anchor.
+  2  usage: --repo, --prev or --head missing, an unreadable input, a line of a list that
+     is not '<Band> <file:line>' or 'none', a sha that is not a commit, or an unreadable
+     --prior.",
+    ),
+    (
+        "links",
+        "  0  every link resolves; the table written to links.md or --out.
+  1  the table written, and at least one link misses.
+  2  usage: a bad argument, an unreadable round directory, or an output that cannot be
+     written.",
+    ),
+    (
+        "check",
+        "  0  no hit; check.md written.
+  1  at least one hit, printed and written to check.md.
+  2  usage: a bad argument, or a directory with neither a draft nor a record.",
+    ),
+];
+
+/// `round <sub> --help`: the subcommand's block of `USAGE`, its arguments and what it does, then
+/// its exit codes. None for a subcommand with no exit-code table.
+pub fn help(sub: &str) -> Option<String> {
+    let codes = EXIT_CODES.iter().find(|(name, _)| *name == sub)?.1;
+    let block = USAGE
+        .split("\n\n")
+        .find(|b| b.trim_start().starts_with(&format!("{sub} ")))?;
+    Some(format!("round {}\n\nExit codes:\n{codes}\n", block.trim_start()))
+}
+
 pub fn dispatch(args: &[String]) -> i32 {
+    if args.get(1).is_some_and(|a| a == "--help") {
+        if let Some(text) = help(&args[0]) {
+            print!("{text}");
+            return 0;
+        }
+    }
     match args.first().map(String::as_str) {
         Some("links") if args.len() >= 2 => links(&args[1..]),
         Some("prior") if args.len() >= 2 => prior(&args[1..]),
         Some("risk") if args.len() >= 4 => risk(&args[1..]),
         Some("dispatch") if args.len() >= 4 => dispatch_cmd(&args[1..]),
         Some("assemble") if args.len() >= 2 => assemble_cmd(&args[1..]),
+        Some("applied") if args.len() >= 2 => applied(&args[1..]),
         Some("check") if args.len() >= 2 => check_cmd(&args[1..]),
         Some("stop") if args.len() >= 2 => stop(&args[1..]),
         _ => {
@@ -244,6 +334,23 @@ mod tests {
         assert_eq!(count_lines(b"a"), 1);
         assert_eq!(count_lines(b"a\n"), 1);
         assert_eq!(count_lines(b"a\nb"), 2);
+    }
+
+    #[test]
+    fn each_help_exits_zero_and_lists_its_arguments_and_exit_codes() {
+        for sub in ["assemble", "applied", "stop", "links", "check"] {
+            assert_eq!(dispatch(&args(&[sub, "--help"])), 0, "{sub}");
+            let text = help(sub).unwrap();
+            assert!(text.starts_with(&format!("round {sub} <")), "{text}");
+            assert!(text.contains("\n\nExit codes:\n  0  "), "{text}");
+            assert!(text.contains("\n  1  ") && text.contains("\n  2  usage"), "{text}");
+        }
+        let assemble = help("assemble").unwrap();
+        for kind in ["anchor miss:", "ungated:", "unsettled:", "rejected:", "\n  3  "] {
+            assert!(assemble.contains(kind), "{kind}: {assemble}");
+        }
+        assert!(assemble.contains("--evidence yes") && !assemble.contains("\n  applied <"), "one block only: {assemble}");
+        assert!(help("prior").is_none() && help("nope").is_none());
     }
 
     #[test]

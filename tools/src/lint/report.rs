@@ -2,7 +2,7 @@
 //! A run over many files: each file's findings in argument order, the rules stated in two files,
 //! the health table, the count.
 use super::file::{check_file, classify, index, Kind};
-use super::{Finding, FirstSeen, Health, Place};
+use super::{Finding, FirstSeen, Health, Level, Place};
 use std::collections::HashSet;
 use std::io::Write;
 
@@ -19,10 +19,12 @@ pub fn run(args: &[String], out: &mut dyn Write) -> i32 {
     }
     let corpus = index(&paths);
     let mut found = 0;
+    let mut failed = 0;
     let mut health_rows: Vec<(String, Health)> = Vec::new();
     let mut across_files = FirstSeen::default();
     for path in &paths {
         let report = check_file(path, &corpus);
+        failed += report.findings.iter().filter(|f| f.level == Level::Fail).count();
         found += print_findings(out, path, report.findings);
         // One place per file per sentence: the duplicate check asks how many files share it.
         for (key, places) in report.sentences.iter() {
@@ -37,6 +39,10 @@ pub fn run(args: &[String], out: &mut dyn Write) -> i32 {
     if !quiet && !health_rows.is_empty() {
         print_health(out, &health_rows);
     }
+    if failed > 0 {
+        let _ = writeln!(out, "\n{failed} error(s) block, {} warning(s)", found - failed);
+        return 1;
+    }
     if found > 0 {
         let _ = writeln!(out, "\n{found} warning(s), nothing blocks");
     } else {
@@ -45,11 +51,13 @@ pub fn run(args: &[String], out: &mut dyn Write) -> i32 {
     0
 }
 
-/// One file's findings, sorted by line then code, and their count.
+/// One file's findings, sorted by line then code, and their count; a blocking one prints as
+/// `error`, every other as `warn`.
 fn print_findings(out: &mut dyn Write, path: &str, mut findings: Vec<Finding>) -> usize {
     findings.sort_by(|a, b| (a.line, a.code).cmp(&(b.line, b.code)));
     for f in &findings {
-        let _ = writeln!(out, "warn  {}:{} [{}] {}", path, f.line, f.code, f.message);
+        let level = if f.level == Level::Fail { "error" } else { "warn " };
+        let _ = writeln!(out, "{level} {}:{} [{}] {}", path, f.line, f.code, f.message);
     }
     findings.len()
 }
@@ -240,6 +248,70 @@ mod tests {
         let (_, text) = run_to_string(&["--quiet".to_string(), a, b]);
         assert!(text.contains("[dupe-open] one rule in 2 files:"), "{text}");
         assert!(text.contains("\"open: this opening clause appears in two files\""));
+    }
+
+    #[test]
+    fn a_folder_skill_naming_a_file_outside_its_folder_is_an_error_that_blocks() {
+        let dir = tmp("folder-skill");
+        file(&dir, "core.md", "core\n");
+        file(&dir, "review.md", "review\n");
+        file(&dir, "review-modes.md", "modes\n");
+        file(&dir, "judge/merge-verdicts.py", "\n");
+        let skill = file(
+            &dir,
+            "judge/SKILL.md",
+            "Band per `calibration.md` here.\n\
+             Bound by `core.md`, `skills/claims.md` and `skills/core.md`.\n\
+             Write `<round dir>/claims.md` and `findings.md`, and read the project's `AGENTS.md`.\n\
+             Run `merge-verdicts.py <head> <a.json>`.\n\
+             Read `review.md` first.\n\
+             Then `skills/git.md` and `./scripts/post-review.sh`.\n\
+             As [the master says](../review.md#launch).\n",
+        );
+        let beside = file(&dir, "judge/calibration.md", "Per `review-modes.md`.\n");
+        let outside = file(&dir, "plain.md", "Per `review.md`.\n");
+        let (code, text) = run_to_string(&["--quiet".to_string(), skill.clone(), beside.clone(), outside.clone()]);
+        assert_eq!(code, 1, "{text}");
+        let errors: Vec<&str> = text.lines().filter(|l| l.starts_with("error ")).collect();
+        let at = |p: &str, n: usize, target: &str| {
+            format!(
+                "error {p}:{n} [folder] names {target}, outside the folder skill {}; it holds everything its agent reads but core.md and claims.md, per Invariant 13 in core.md",
+                dir.join("judge").display()
+            )
+        };
+        assert_eq!(
+            errors,
+            vec![
+                at(&skill, 5, "review.md"),
+                at(&skill, 6, "skills/git.md"),
+                at(&skill, 6, "scripts/post-review.sh"),
+                at(&skill, 7, "../review.md"),
+                at(&beside, 1, "review-modes.md"),
+            ],
+            "{text}"
+        );
+        assert!(!text.contains(&format!("{outside}:1 [folder]")), "a file of no folder skill names what it likes: {text}");
+        assert!(text.ends_with("5 error(s) block, 4 warning(s)\n"), "the four are xref leads on paths this corpus lacks: {text}");
+    }
+
+    #[test]
+    fn a_folder_skill_may_launch_another_but_not_read_its_side_files() {
+        let dir = tmp("folder-launch");
+        file(&dir, "core.md", "core\n");
+        file(&dir, "finder/SKILL.md", "finder\n");
+        file(&dir, "finder/verify.md", "verify\n");
+        let skill = file(
+            &dir,
+            "master/SKILL.md",
+            "Launch a judge on `finder/SKILL.md`, on `skills/finder/SKILL.md` and on `finder/`.\n\
+             As [the finder](../finder/SKILL.md) says.\n\
+             Then read `finder/verify.md`.\n",
+        );
+        let (code, text) = run_to_string(&["--quiet".to_string(), skill.clone()]);
+        assert_eq!(code, 1, "{text}");
+        let errors: Vec<&str> = text.lines().filter(|l| l.starts_with("error ")).collect();
+        assert_eq!(errors.len(), 1, "{text}");
+        assert!(errors[0].starts_with(&format!("error {skill}:3 [folder] names finder/verify.md, outside")), "{text}");
     }
 
     #[test]

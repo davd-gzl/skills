@@ -1,8 +1,8 @@
 //! `round assemble`: `claims.md` and the draft's skeleton, written from the round's verdicts
 //! as data, so the writer composes the text and never retypes a row.
 //!
-//! Inputs, under the round directory: `candidates/*.json`, what each finder, the reflector and
-//! the critic returned, `{"candidates": [...], "dropped": [...]}`; `verdicts/*.json`, what each
+//! Inputs, under the round directory: `candidates/*.json`, what each finder returned,
+//! `{"candidates": [...], "dropped": [...]}`; `verdicts/*.json`, what each
 //! verifier returned, `{"verdicts": [...]}` or the bare list. Outputs: `claims.md`, the Findings table and one
 //! block per finding, the rows the finders cleared, the Record the round tools parse, the hit rate
 //! per tier and an empty Completeness section; and
@@ -37,7 +37,7 @@ struct Candidate {
     band: String,
 }
 
-/// One row the finder or the reflector settled without a verifier.
+/// One row a finder settled without a judge.
 #[derive(Debug, Clone)]
 struct Dropped {
     angle: String,

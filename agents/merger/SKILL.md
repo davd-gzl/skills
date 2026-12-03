@@ -30,12 +30,17 @@ whose head repository is not its base repository:
    changes no public interface and no stored format, and no default or
    behaviour beyond what that source decides. Not mechanical, or unsure:
    label it `held`, comment one line `Needs a human: <why>`, and stop there.
-2. **Judges.** The two profiles the `merge_judge` task of `models.json` lists
-   under `judges`. Launch each fresh on its profile with the `review-solo`
-   skill, its target the pull request at the full head sha, seeing no
-   comment or review on it, and handed each human decision it cites: a second
-   shape such a decision may allow, and any doubt about one, is a Warning.
-   Write each judge's answer to a verdict file,
+2. **Judges.** This step is rebuilt on the finder and judge skills before the
+   merger is enabled: the finder skill needs a round directory, a blanked copy
+   and units, which the merger does not produce. The two profiles the
+   `merge_judge` task of `models.json` lists under `judges`. For each, launch
+   a fresh agent on its profile with the
+   `review-finder` skill and every angle that skill names, its target the
+   pull request at the full head sha, seeing no comment or review on it, and
+   handed each human decision it cites: a second shape such a decision may
+   allow, and any doubt about one, is a Warning. Then launch a fresh agent on
+   the same profile with the `review-judge` skill, handed every candidate that
+   finder returned. Write each judge's answer to a verdict file,
    `{"model": <the profile's model>, "sha": <the head sha>, "answer": ..., "findings": [...]}`:
    `MERGE` when its verdict is APPROVE, its design line raises no doubt and
    every finding is a Nit, else `HOLD`, with its findings.

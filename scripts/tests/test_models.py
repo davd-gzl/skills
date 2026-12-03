@@ -33,14 +33,9 @@ class Models(unittest.TestCase):
                                 'review_cross_family': {'try': ['b']}}}
         review = models.review_models({'finder': {'cap': 4}, 'verifier': {}, '_doc': ''}, cfg)
         self.assertEqual(review, {'finder': {'cap': 4, 'model': 'claude-a'}, 'verifier': {'read_model': 'claude-a'}, '_doc': ''})
-        with self.assertRaises(ValueError):
-            models.review_models({'finder': {'model': 'x'}}, {**CFG, 'tasks': {}})
-
-    def test_a_task_naming_a_stage_of_the_other_config_is_skipped(self):
-        # review_scouting is a stage of review-pipeline-next.json alone, review_triage of review-pipeline.json alone.
-        cfg = {**CFG, 'tasks': {'review_scouting': {'try': ['a']}, 'review_triage': {'try': ['a']}}}
-        self.assertEqual(models.review_models({'finder': {}, 'triage': {}}, cfg), {'finder': {}, 'triage': {'model': 'claude-a'}})
-        self.assertEqual(models.review_models({'finder': {}, 'scouting': {}}, cfg), {'finder': {}, 'scouting': {'model': 'claude-a'}})
+        for bad, tasks in (({'finder': {'model': 'x'}}, {}), ({'finder': {}}, {'review_nope': {'try': ['a']}})):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                models.review_models(bad, {**CFG, 'tasks': tasks})
 
     def test_no_models_json_is_every_step_on_the_session_model(self):
         cfg = models.load(path=self.tmp / 'absent.json')

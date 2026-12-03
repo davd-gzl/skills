@@ -150,8 +150,8 @@ one pass.
 - The prose under an example carries only what the example cannot show, and
   semantics come first: the shape, the command, the values. A sentence restating
   what the block above already displays is the one to cut.
-- A table of contents at the head of a file a reader opens for one section,
-  `skills/review.md` for one: one line per section naming the moment it is read.
+- A table of contents at the head of a file a reader opens for one section:
+  one line per section naming the moment it is read.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
   agent is imported, `skills/core.md` and `skills/claims.md`; a file only the user's
@@ -204,8 +204,8 @@ A fact with a command behind it goes to `AGENTS.md` beside it instead.
   stretch, and what it is trying to become, in two or three lines.
 - The people: one line per login, how they work and what they want from a
   review, a test in every finding, no nits, the decision in the first line.
-- The review pace: what the phase sets, in the terms *Fetch & understand*
-  in `skills/review/target.md` reads: how many rounds, how fast, on which path.
+- The review pace: what the phase sets, in the terms *Cost* in
+  `skills/review.md` reads: how many rounds, how fast, on which path.
 
 The file is private, per Invariant 5 in `skills/core.md`. Every change
 to it gets a dated entry at the top of `context-log.md` beside it, one or two

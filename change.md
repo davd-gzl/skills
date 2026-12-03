@@ -34,7 +34,7 @@ the same files minus the review links, and the kind of change goes in its
   holds, the review included.
 - `spec.md` and `plan.md`, below.
 - `pr-body.md`, per `skills/pr-body.md`.
-- `overview.md`, for every change, per *Overview* in `skills/review/overview.md`.
+- `overview.md`, for every change, per `skills/review/overview.md`.
 - `issue.md`, only where no upstream issue covers the problem, stays in the
   review directory per `skills/issue.md` and is linked from `README.md`.
 - `checkout/`: a submodule pinned to the branch,
@@ -166,9 +166,8 @@ consumer's `models.json`, where one is set and the consumer's rules let a subage
 take it, and the session's own model otherwise. The session's own model builds a fix whose
 planned code the build model could not settle in one reading: a mechanism new
 to the code, two mechanisms that interact, or a change whose effect a reader of
-the planned diff could not state, the complex row of *Triage* in
-`skills/review/stages.md` with the build model as the reader, named here by
-this session and never taken from a review round's class. Any other fix goes
+the planned diff could not state, with the build model as the reader, named
+here by this session. Any other fix goes
 to the build model. Then dispatch steps 4 to 7 to one builder agent on that
 model, given `plan.md` or the brief, this file's path and the project's
 `AGENTS.md`, and keep only its report: the diff stat, the class
@@ -253,7 +252,7 @@ file reads.
    asks for that item. A fix added after step 7 reopens steps 7 and 8. For
    that item this overrides the sentence above on transitions nobody has met, the smallest-diff sizing under *Spec and plan*,
    step 8's sentence sending out-of-scope code to its own branch, the line of
-   *Own PR* in `skills/review-modes.md` holding back an observable behaviour
+   `skills/review/own-pr.md` holding back an observable behaviour
    change and a fix to a defect predating the branch, and any delta sending a
    follow-up to an issue draft. What needs new machinery or a design
    call stays a `## Not fixed` bullet. The tell is a `## Not fixed` bullet
@@ -329,9 +328,9 @@ file reads.
    reporter hit it.
 8. **Loop over the whole diff, green, until a pass returns no Critical or
    Warning, or only ones on lines the pass before it changed.** Read it as a
-   reviewer who did not write it, with the *Verification discipline* of
-   `skills/review/target.md` and the severity model of
-   `skills/review/output.md`. The first pass opens one topic per
+   reviewer who did not write it, with the checks of
+   `skills/review-finder/verify.md` and the bands of
+   `skills/review-judge/calibration.md`. The first pass opens one topic per
    bound the body names and per guard or premise the plan leans on, and runs
    each, never argues it, on every axis that reaches it: summed over a batch, a
    loop or a value shared at many places; many identities from one host; two
@@ -341,8 +340,8 @@ file reads.
    guard reads, at every value a deployment sets, from the deployment configs
    the project's `AGENTS.md` names, never its code default alone. An axis it
    cannot run goes to the plan as an open call with its measured cost, except the
-   deployed limit, which runs or has its growth curve run per *Repro rules* in
-   `skills/review/output.md`. A fix that caps, charges, adds work per call or per byte,
+   deployed limit, which runs or has its growth curve run per *Every check* in
+   `skills/review-finder/verify.md`. A fix that caps, charges, adds work per call or per byte,
    or changes who waits on a lock times itself against its merge base with the
    canonical branch: time and allocations per operation, and wall time under
    the load it targets, at a small and a typical size, at the deployed limit or
@@ -378,8 +377,8 @@ file reads.
    every review count the body states is measured again, never carried over.
    Never hand a finding back as a suggestion, and never park one as an open
    question to keep the report tidy. A Warning on code the diff neither
-   changes, sweeps the class of, freezes nor makes reachable, per *Calibration*
-   in `skills/review/output.md`, is out of scope: it becomes its own change on its own
+   changes, sweeps the class of, freezes nor makes reachable, per *Older
+   defects* in `skills/review-judge/calibration.md`, is out of scope: it becomes its own change on its own
    branch, per *Spec and plan*, rather than the issue draft a review sends it
    to, is named in the handover, and reopens nothing here. Every other Warning
    reopens this step.
@@ -417,11 +416,11 @@ file reads.
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
     quick` and the review runner by `scriptPath`, in Own PR mode per
-    `skills/review-modes.md`, whose author check is the branch itself where no
+    `skills/review/own-pr.md`, whose author check is the branch itself where no
     pull request exists yet. A finding reopens step 8. On `push review` the round
     reads the whole branch diff instead, at the `quick` or `critical` preset,
     before the push; `push` with no argument runs no further round. A review round's fixes take
-    the loop of *Own PR* in `skills/review-modes.md` instead, whose rounds
+    the loop of `skills/review/own-pr.md` instead, whose rounds
     already read the fixes alone. Its verdict goes on a `Verdict: <verdict> at
     <snapshot sha>` line of the change's `README.md`, beside a `Worktree:` line
     naming the worktree it read.
@@ -475,7 +474,7 @@ After a push to an open pull request the user authored, move their inline
 notes to the new head on `post`, in the command after that push, per
 *Consent* in `skills/core.md`. Move the code links of the overview in the turn
 of the push, no word asked, per the same list, `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
-*Overview* in `skills/review/overview.md`: it carries the diff links and the blob
+`skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the overview goes
 up; the body's links name no commit, per *Links* in `skills/pr-body.md`. Then
 read what the bots posted before the turn ends:

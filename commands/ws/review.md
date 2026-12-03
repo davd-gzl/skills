@@ -3,7 +3,7 @@ description: One review round on a target; quick or deep sets the preset, ai pos
 argument-hint: "[quick|deep] [ai] [merge] [all|plan|branch|public|cost|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
-Review per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of *Own PR* in `skills/review-modes.md`, until `round stop`. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
+Review per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop`. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
 - `quick` or `deep`: the round's preset.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user.
@@ -13,7 +13,7 @@ Review per `skills/review.md`: one round, committed, nothing pushed or posted un
   - `gh api graphql -f query='{repository(owner:"<owner>",name:"<name>"){pullRequest(number:<n>){isMergeQueueEnabled mergeStateStatus}}}'` reads `false` and `CLEAN`.
   - The merge method is the only one `gh repo view <repo> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed` allows, else the merge style the consumer's project file records; with neither, there is none.
   - The merge runs `gh pr merge <n> -R <repo> --<method> --match-head-commit <args.sha>`, with no `--auto`, `--admin` or branch delete and no conflict resolved.
-- `all`: every open target not yet reviewed, the scope written down first, per `skills/review-modes.md`.
+- `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.
 - `plan`: steps 1 to 3 only, then three to five questions in one reply, each answer a topic and one finder; the round launches once the user answers.
 - `branch`: step 10 of *Fix* in `skills/change.md` over the change's whole branch, its fixes applied; commit and push nothing.
 - `public`: move the round to the public artifact repository and repoint its links, once every added line is read as an adversary and the scrub runs clean.

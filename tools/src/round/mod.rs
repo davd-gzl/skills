@@ -61,7 +61,7 @@ pub const USAGE: &str = "round <subcommand> ...
   assemble <round dir> [--repo <head worktree>] [--sha <sha>] [--base <merge base>] [--risk <risk.json>] [--url <blob url base>] [--own-pr yes]
            [--title <text>] [--shape <text>] [--evidence yes] [--combined yes]
       claims.md and findings.md from the round's verdicts as data: candidates/*.json, what
-      each finder, the reflector and the critic returned, and verdicts/*.json, what each
+      each finder returned, and verdicts/*.json, what each
       verifier returned. claims.md opens on the Findings table, a block per row and the
       rows the finders cleared, then the Record, one row per verdict joined
       to its candidate, its Check the one the judge says it ran, else the candidate's, its
@@ -105,7 +105,7 @@ pub const USAGE: &str = "round <subcommand> ...
   check <round dir> [--overview <file>] [--out <file>] [--private <file>]
       --private names, one per line, that the draft, claims.md, candidates/ and verdicts/
       must not carry, whole words: each hit is a row and the exit is 1.
-      The mechanical half of the text pass over the round's comment_*.md and the overview.md
+      The mechanical checks over the round's comment_*.md and the overview.md
       beside the directory: an em-dash outside a fence, a visible sentence ending in a
       question mark, a finding header without its [gh] link or without its ' · <Band>'
       tag, a phrase that points at the page, a Full review: line, a bullet above the

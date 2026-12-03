@@ -1,5 +1,5 @@
-//! `round check`: the mechanical half of the text pass over a round's draft and overview, so the
-//! pass keeps only the judgement. An em-dash outside a fence, a visible sentence ending in a
+//! `round check`: the mechanical checks over a round's draft and overview, so the master's final
+//! check keeps only the judgement. An em-dash outside a fence, a visible sentence ending in a
 //! question mark, a finding header without its `[gh]` link, a phrase that points at the page
 //! instead of the code, a `Full review:` line, a bullet above the draft's first section, which
 //! post-review.sh never sends, and, over the draft, `claims.md`, `findings.md`,
@@ -10,7 +10,7 @@
 //! event is not the verdict's default, or whose Body names an anchored `path:line`. A round with
 //! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` naming a defect
 //! older than the branch with no issue, no pull request and no disclosure beside it is a hit, since
-//! a row there is where such a finding dies, per *Calibration* in review/output.md. One row per hit
+//! a row there is where such a finding dies, per *Disclosures and older defects* in review.md. One row per hit
 //! into `<round dir>/check.md`,
 //! exit 1 when any hit.
 

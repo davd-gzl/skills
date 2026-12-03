@@ -95,8 +95,8 @@ what it displaces.
 | File | Read when | Produces |
 | --- | --- | --- |
 | [`review.md`](https://github.com/davd-gzl/skills/blob/main/review.md) | a pull request, a branch, a working diff or a red CI is reviewed | the review round |
-| [`review/`](https://github.com/davd-gzl/skills/blob/main/review) | `review.md` reaches the moment a section is read | one file per moment: [the target](https://github.com/davd-gzl/skills/blob/main/review/target.md), [the stages](https://github.com/davd-gzl/skills/blob/main/review/stages.md), [the critical pass](https://github.com/davd-gzl/skills/blob/main/review/critical-pass.md), [the overview](https://github.com/davd-gzl/skills/blob/main/review/overview.md), [the output](https://github.com/davd-gzl/skills/blob/main/review/output.md) |
-| [`review-modes.md`](https://github.com/davd-gzl/skills/blob/main/review-modes.md) | a run covers several targets, or I wrote the target | what that case changes in the round |
+| [`review/`](https://github.com/davd-gzl/skills/blob/main/review) | `review.md` reaches the moment a file is read | one file per case: [several targets and the other modes](https://github.com/davd-gzl/skills/blob/main/review/modes.md), [a target I wrote](https://github.com/davd-gzl/skills/blob/main/review/own-pr.md), [the critical pass](https://github.com/davd-gzl/skills/blob/main/review/critical-pass.md), [the overview](https://github.com/davd-gzl/skills/blob/main/review/overview.md) |
+| [`review-finder/`](https://github.com/davd-gzl/skills/blob/main/review-finder), [`review-judge/`](https://github.com/davd-gzl/skills/blob/main/review-judge) | the round launches a finder or a judge | the folder skill that agent reads, and nothing else |
 | [`review-comment.md`](https://github.com/davd-gzl/skills/blob/main/review-comment.md) | the review's comment draft is written or posted | the body, the inline-comment shape, the final check, posting |
 | [`issue.md`](https://github.com/davd-gzl/skills/blob/main/issue.md) | a fix needs an upstream issue nobody has filed | `issue.md`, the problem and never the remedy |
 | [`change.md`](https://github.com/davd-gzl/skills/blob/main/change.md) | an issue, a finding, or a docs or test-only change goes to a pull request | `spec.md` and `plan.md` with their open calls, the worktree, the fix, the local CI run, the pull request |
@@ -134,15 +134,15 @@ setting controls. Its `effort-set`
 frontmatter names the models it is left out for; the consumer's session-start
 hook reads the running model from the harness's payload or the transcript, and
 a model it cannot name keeps the rules. [`knowledge/models/`](https://github.com/davd-gzl/skills/blob/main/knowledge/models) holds a
-note per model a stage runs on, which the review reads to decide whether one
-agent can hold a diff.
+note per model a stage runs on.
 
 ## The review
 
 My work on a change starts as a review, of a pull request, a branch or a red
 CI. [`review.md`](https://github.com/davd-gzl/skills/blob/main/review.md) drives it. The workspace runs it as one workflow
-per target: a parent prepares and ships, and agents find, judge and write, each
-reading only the rule sections its own output needs.
+per target: a master, my session or an orchestrator it launches, prepares,
+assembles, writes and ships, and fresh agents find and judge, each reading only
+its own folder skill.
 
 A finder reads one bundle, a group of changed files, for one angle, a kind of
 defect to hunt. What it returns is a candidate, banded Critical, Warning,
@@ -151,65 +151,48 @@ the code, and keeps it as a finding or refutes it.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review quick <target>` | code I know | a smaller finding budget per round, no reflector, smaller judge batches |
+| `/ws:review quick <target>` | code I know | no scouting and no craft finder |
 | `/ws:review <target>` | any change | the standard round |
-| `/ws:review deep <target>` | code that is complex or unknown | finders with more tool calls, a higher Warning cap and the tests angle, smaller judge batches |
+| `/ws:review deep <target>` | code that is complex or unknown | every angle, the tests angle and claims on every bundle included |
 
 [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) defines each command, and `/ws:review cost`
 prints a round's stages and projected cost for a given diff before
 anything runs.
-
-The word sets the most a round may run, and the change's class decides how
-much of that it does. The parent names the class from its own read of the
-diff, or a triage agent does:
-
-| Class | The change | The round |
-| --- | --- | --- |
-| trivial | no behaviour change: a comment, a rename, a version bump | one agent finds, runs what it bands Warning, judges and writes |
-| simple | one local behaviour change, one function and its direct callers | one finder per bundle carrying every angle, one judge batch, the writer |
-| normal | a behaviour change with more than one reach, a new invariant, a guard removed | the word's shape |
-| complex | a line one finder's reading cannot settle: a new mechanism, or two that interact | more tool calls per finder, the word's judge batches, the text pass |
 
 A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main/review.md) runs it:
 
 1. **Prepare.** Sync the checkout, open worktrees at the head and the merge
    base, read every comment and earlier round, and read each changed file whole
    with its callers. A branch from outside the project gets a static danger
-   pass before it is fetched. The overview agent starts once the head worktree
-   exists.
+   pass before it is fetched.
 2. **Re-review gate and design.** Where an earlier round exists, a patch-id,
    git's hash of a diff, tells new code from a branch that only moved on its
    base, and a base-only move copies the old round forward. A first round asks
    whether the design is a good idea before any finder runs, and a doubtful
    one waits for a talk with me.
 3. **Reproduce.** The project's own suites, once per tree state.
-4. **Launch.** The plan prints, then the workflow runs the finders, the
-   reflector, the judges, the writer and the text pass. A change fixing a
-   reported vulnerability gets a critical pass bounded to that fix.
-5. **Check.** The comment's final check, then the closing pass of
+4. **Launch.** The plan prints, then the workflow runs the scouting, the
+   finders and the judges. A change fixing a reported vulnerability gets a
+   critical pass bounded to that fix.
+5. **Assemble and write.** `round assemble` turns the verdicts into the claims
+   table, and the master writes the draft and the overview.
+6. **Check.** The comment's final check, then the closing pass of
    [`writing-style.md`](https://github.com/davd-gzl/skills/blob/main/writing-style.md) over the overview and the draft.
-6. **Critic read.** The finished round, read back against its own claims table.
-7. **Commit.** One commit for the round; its push and the post go out as the
+7. **Critic read.** The finished round, read back against its own claims table.
+8. **Commit.** One commit for the round; its push and the post go out as the
    workspace's consent rules say for that repository.
-8. **Retro and handover.** What the round cost and found, then the draft for me
+9. **Retro and handover.** What the round cost and found, then the draft for me
    to read.
 
 ```mermaid
 flowchart TD
-  P[parent: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> C{does one read hold the diff?}
-  P --> O[overview agent: the change, for a reader<br/>who knows the project and has not seen it]
-  C -->|yes| S[solo: a finder, then one agent<br/>that judges, runs and writes]
-  C -->|no| F[finders: one per bundle per angle<br/>the bundle has material for]
-  F --> R[reflector: drops what a code line contradicts,<br/>asks what is missing]
-  R -->|Critical, Warning, a rewrite| J[judges by six, each in its own worktree:<br/>the check rerun, the code read]
-  R -->|Missing test, Suggestion, Nit| K[judges by twelve:<br/>a read settles it]
-  J --> A[round assemble: claims.md and findings.md<br/>from the verdicts on disk]
+  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[scouting: the hotspots<br/>and the files read together]
+  S --> F[finders: the angles packed over the bundles,<br/>then one wave over what they left unfinished]
+  F -->|Critical, Warning, a rewrite| J[judges, each in its own worktree:<br/>the check rerun at head and merge base]
+  F -->|Missing test, Suggestion, Nit| K[judges by read]
+  J --> A[master: round assemble, claims.md and findings.md]
   K --> A
-  A --> W[writer: the comment draft, round check]
-  O --> W
-  W --> T[text pass: round links, rewrites]
-  T --> Q[parent: final check, style pass, one commit]
-  S --> Q
+  A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]
 ```
 
@@ -225,9 +208,9 @@ projects/<repo>/reviews/<slug>/
                          draft put it, then each candidate with its check and output
     findings.md          the draft's skeleton, one block per anchored line in posting order
     links.md             every link of the draft and the overview, resolved at its sha
-    check.md             the mechanical hits the writer cleared
-    tests/               every artifact a judge ran
-    candidates/          what each finder and the reflector returned, as JSON
+    scouting.md          the hotspots and the files read together
+    tests/               every artifact a finder or a judge ran
+    candidates/          what each finder returned, as JSON
     verdicts/            what each judge returned, as JSON
 ```
 
@@ -238,7 +221,7 @@ What a round carries in, beside the diff:
   finders and extended by every confirmed finding of a class it lacked.
 - **A target I wrote**: no draft and no posting; the round fixes what it finds
   and runs again until it stops finding, per
-  [`review-modes.md`](https://github.com/davd-gzl/skills/blob/main/review-modes.md).
+  [`review/own-pr.md`](https://github.com/davd-gzl/skills/blob/main/review/own-pr.md).
 
 ## Why each piece
 
@@ -255,7 +238,6 @@ on the corpus's own argument until the outcome table measures it.
 | A Missing test or a Nit gets a read, never a rerun | A Missing test is an absence a grep settles; every Nit the verifiers refuted in two rounds was refuted by reading | *measured* |
 | Finders at `xhigh`, every other stage at `high` | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
 | Code before the description, and five angles read the code with its comments blanked | "Bug-free" framing on vulnerable code cut detection by 16.2 to 93.5 points across six models, and a doc comment calling something safe is the same framing inside the code | [Mitropoulos et al. 2026](https://arxiv.org/abs/2603.18740); *reason* for the comments |
-| One reflector, before the judges | It reads every candidate once against the diff, drops what a code line contradicts, and asks what is missing, the question a critic agent running beside the judges used to ask at three times the cost | *measured: 5 of 75 dropped, 3 added* |
 | An angle runs only where the diff has material for it | An angle with nothing to walk costs a full read and returns nothing | *reason* |
 | A tool-call budget per judge | One verifier ran 42 minutes and held four stages behind it; the budget ends it unsettled with the check named | *measured* |
 | The invariant catalog, walked and extended each round | A confirmed class the catalog lacked is the class the next round misses | *reason* |

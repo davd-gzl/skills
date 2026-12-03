@@ -57,9 +57,7 @@ def first_model(name, models=None):
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
     model, review_read the read judges' cheaper tier. ValueError on a model key in the review config itself, so a
-    model is set in one file. A stage no task names runs on the session's model, as before. A review_<stage> task
-    naming no stage of this config is skipped, so two configs, review-pipeline.json and review-pipeline-next.json,
-    share one models.json."""
+    model is set in one file. A stage no task names runs on the session's model, as before."""
     models = models or load()
     # A preset lays its own stage keys over the config after this, so a model there would slip past too.
     presets = [(f'{p}.{st}', s) for p, stages in review.get('presets', {}).items() if isinstance(stages, dict)
@@ -80,7 +78,7 @@ def review_models(review, models=None):
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
         else:
-            print(f'models.json task {name} names no stage of this review config; skipped', file=sys.stderr)
+            raise ValueError(f'models.json task {name} names no stage of review-pipeline.json')
     return review
 
 

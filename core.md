@@ -34,8 +34,8 @@ Five rules that outrank every skill and come before every task.
   comment. A fix holding a call whose wrong pick costs more than redoing it asks
   the user that call, per *Consent*. A request for ideas stays read-only.
 
-  For every other bug fixed in the turn, this rule outranks the line of *Own
-  PR* in `skills/review-modes.md` holding back a
+  For every other bug fixed in the turn, this rule outranks the line of
+  `skills/review/own-pr.md` holding back a
   fix to a defect predating the branch, and the ask clause of step 5 of *Fix*
   in `skills/change.md`. It also outranks two phrases of the Automatic list:
   "only what that turn asked for" and "What that mode holds back still waits".
@@ -223,7 +223,7 @@ every skill file and the workspace's own files.
     any other is named, and a job its log shows flaking is rerun once. A review
     row another part of the same change answers gets its judge run again at the
     head the round read, shown the line that answers it, then `round assemble`
-    again, per *Own PR* in `skills/review-modes.md`; a row it leaves CONFIRMED
+    again, per `skills/review/own-pr.md`; a row it leaves CONFIRMED
     is a defect. A refusal by the harness, a gate, a hook or a script is never
     routed around by another tool or model. A condition gating a push, a post
     or a merge is met only by changing the code or rerunning the check its rule
@@ -384,7 +384,7 @@ the workspace `AGENTS.md` adds:
   for `push`. Every text and every upstream action
   still waits.
 - Applying a review round's findings to a pull request the reviewer authored, in
-  the round's own turn, per *Own PR* in `skills/review-modes.md`: to a worktree
+  the round's own turn, per `skills/review/own-pr.md`: to a worktree
   of the pull request's head repository, then committed and pushed there on
   `push` once the local CI is green; the revised body waits for `post`. What that
   mode holds back still waits, an observable behaviour change, a fix to a defect
@@ -392,7 +392,7 @@ the workspace `AGENTS.md` adds:
   a `## Not fixed` item step 5 of *Fix* in `skills/change.md` allows, which is
   applied within that step's limits.
 - Running a review through the workflow runner,
-  `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 4 of
+  `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
   `skills/review.md`. The stages are agents by design: a serial round holds
   every tool result in one thread and re-reads it on every later call. The
   harness asks for a word before a workflow; this is that word, standing. A

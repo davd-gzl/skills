@@ -255,7 +255,7 @@ mod tests {
         let dir = tmp("folder-skill");
         file(&dir, "core.md", "core\n");
         file(&dir, "review.md", "review\n");
-        file(&dir, "review-modes.md", "modes\n");
+        file(&dir, "review/modes.md", "modes\n");
         file(&dir, "judge/merge-verdicts.py", "\n");
         let skill = file(
             &dir,
@@ -268,7 +268,7 @@ mod tests {
              Then `skills/git.md` and `./scripts/post-review.sh`.\n\
              As [the master says](../review.md#launch).\n",
         );
-        let beside = file(&dir, "judge/calibration.md", "Per `review-modes.md`.\n");
+        let beside = file(&dir, "judge/calibration.md", "Per `review/modes.md`.\n");
         let outside = file(&dir, "plain.md", "Per `review.md`.\n");
         let (code, text) = run_to_string(&["--quiet".to_string(), skill.clone(), beside.clone(), outside.clone()]);
         assert_eq!(code, 1, "{text}");
@@ -286,7 +286,7 @@ mod tests {
                 at(&skill, 6, "skills/git.md"),
                 at(&skill, 6, "scripts/post-review.sh"),
                 at(&skill, 7, "../review.md"),
-                at(&beside, 1, "review-modes.md"),
+                at(&beside, 1, "review/modes.md"),
             ],
             "{text}"
         );

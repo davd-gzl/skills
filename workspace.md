@@ -38,7 +38,7 @@ Everything about one project lives under `projects/<repo>/`. Only `skills/`,
 - `projects/<repo>/context-log.md`: that file's history, one dated entry per
   change, newest first, so a session reads what the project looked like before.
 - `projects/<repo>/reviews/<slug>/<n>-<sha>/`: the problem.
-  `comment_<model>.md`, `claims.md` from the verifiers, `tests/`, and `issue.md`
+  `comment_<model>.md`, `claims.md` from the judges, `tests/`, and `issue.md`
   when no upstream issue covers it; `overview.md` beside the round at the slug
   root. An issue outlives its fix, so it lives here.
 - A draft's header puts the code one click away, on an `Open the code:` line: `github.dev` and `vscode.dev` at the head repository and
@@ -149,7 +149,7 @@ issue.
 A `finding` issue holds the workflow's own findings alone, a skill or a script. A
 project's finding never goes there, a defect, a missing catalog, a measured
 recipe: the session that finds it writes it into that project's tree in the
-same turn, an issue draft per *Calibration* in `skills/review/output.md`, a recipe or a
+same turn, an issue draft per *Disclosures and older defects* in `skills/review.md`, a recipe or a
 trap into `projects/<repo>/AGENTS.md` per *A project's file* in
 `skills/authoring.md`. `skills/TODO.md` is another file, the user's own skill backlog, public and read
 by no command: a finding never goes there, since a private target named in it

@@ -250,12 +250,17 @@ pub fn section_refs(path: &str, bare: &str, corpus: &Corpus) -> Vec<Finding> {
 /// The rule file named in a code span near `start..end`: the nearest one after the reference, to
 /// the end of the next line since a wrapped `in the workspace `AGENTS.md`` lands there, which
 /// `*A* and *B* in `file`` and `*A*, workspace `AGENTS.md`` both name; else the nearest one before
-/// it on its own line.
+/// it on its own line. The next line counts only where it carries on the same paragraph, never a
+/// blank line, a table row, a heading or a new list item.
 fn file_named_near(bare: &str, start: usize, end: usize) -> Option<String> {
     let from = bare[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line_end = |at: usize| bare[at..].find('\n').map(|i| i + at).unwrap_or(bare.len());
     let to = line_end(end);
-    let to = if to < bare.len() { line_end(to + 1) } else { to };
+    let to = if to < bare.len() && !LINE_START.is_match(&bare[to + 1..line_end(to + 1)]) {
+        line_end(to + 1)
+    } else {
+        to
+    };
     NAMED_FILE
         .captures(&bare[end..to])
         .or_else(|| NAMED_FILE.captures_iter(&bare[from..start]).last())

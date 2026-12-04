@@ -81,14 +81,6 @@ pattern! {
 // Cutting a file into prose lines and rule units.
 
 pattern! {
-    /// A fence line, which toggles the fenced state.
-    FENCE = r"^\s*```";
-}
-pattern! {
-    /// A whole fenced block, removed before a check reads the file as one text.
-    FENCE_BLOCK = r"(?ms)^```.*?^```";
-}
-pattern! {
     /// The front matter at the head of a skill file.
     FRONT_MATTER = r"(?s)^---\n.*?\n---\n";
 }
@@ -135,6 +127,11 @@ pattern! {
 pattern! {
     /// A rule file named in a code span on the same line as a section reference.
     NAMED_FILE = r"`((?:skills|projects)/[A-Za-z0-9_./<>-]+\.md|AGENTS\.md|workspace\.md)`";
+}
+pattern! {
+    /// A line that starts a new block rather than carrying on a paragraph: blank, a table row, a
+    /// heading or a list item.
+    LINE_START = r"^\s*(?:$|\||#{1,6}(?:\s|$)|[-*+]\s|\d+\.\s)";
 }
 pattern! {
     /// What follows a section reference that names its file in words, `in the project's delta`.

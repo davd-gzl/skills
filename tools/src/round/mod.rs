@@ -57,7 +57,9 @@ pub const USAGE: &str = "round <subcommand> ...
       and a comment-blanked twin. The table to --out, else to stdout; JSON to --json.
 
   assemble <round dir> [--repo <head worktree>] [--sha <sha>] [--base <merge base>] [--risk <risk.json>] [--url <blob url base>] [--own-pr yes]
-           [--title <text>] [--shape <text>]
+           [--title <text>] [--shape <text>] [--pr <owner/repo>#<n>]
+      With --pr, the pull request's head through gh pr view first: a head other than
+      --sha exits 1 naming both and writes nothing; gh failing is a warning.
       claims.md and findings.md from the round's verdicts as data: candidates/*.json, what
       each finder, the reflector and the critic returned, and verdicts/*.json, what each
       verifier returned. claims.md opens on the Findings table, a block per row and the

@@ -207,9 +207,9 @@ moved off a sha go up with `--drop`, each named in the reply.
 
 ## Before it goes up
 
-1. Run the Pass of `skills/writing-style.md` over the body, its check 11,
-   *Reader read*, once over the whole body, fixing only the stops in the parts
-   written this time.
+1. Run the Pass over the body, its check 11, *Reader read*, once over the
+   whole body, per `skills/writing-style.md`, fixing only the stops in the
+   parts written this time.
 2. Before the pull request opens, run
    `./scripts/post-fix.sh <change dir> --record-read`, which writes the body's
    hash on the `Reader passes:` line. Post-fix opens no body that line does not

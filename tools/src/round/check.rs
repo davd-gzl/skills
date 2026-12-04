@@ -22,6 +22,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{options, USAGE};
+use crate::lint::text::unfenced;
 
 /// Phrases that point at the page instead of the code; each is a reader sent elsewhere.
 const POINTERS: [&str; 6] = [
@@ -43,24 +44,7 @@ pub struct Hit {
 
 /// The lines of a file with fenced blocks blanked, so a dash or a question inside code never counts.
 fn prose_lines(text: &str) -> Vec<(usize, String)> {
-    let mut out = Vec::new();
-    let mut fenced = false;
-    for (i, line) in text.lines().enumerate() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            out.push((i + 1, String::new()));
-            continue;
-        }
-        out.push((
-            i + 1,
-            if fenced {
-                String::new()
-            } else {
-                line.to_string()
-            },
-        ));
-    }
-    out
+    unfenced(text).lines().enumerate().map(|(i, line)| (i + 1, line.to_string())).collect()
 }
 
 /// Every hit in one file: `draft` says whether it is the comment draft, whose finding headers must

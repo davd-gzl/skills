@@ -44,7 +44,7 @@ All good
 
 - `Left:` names what is not done or not checked, one line; `Decided:` above it names each default the agent took.
 - Anything held back, a finding left out or a step skipped, is explained unasked: what it is, why it is held, and whether a rule or the agent chose that.
-- A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked through the question tool, since its word is typed.
+- A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked through the question tool or offered as a reply button, since its word is typed and a button sends prose.
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.
 - Every word offered is its own line, word first, then an imperative naming every destination: `` `push`: push `fix-cache` to acme/app, updating #42 ``.
 - A pending action is named once and then carried silently, the closing block included: do everything it does not block, and raise it again only when asked what is pending or when new work makes it urgent.

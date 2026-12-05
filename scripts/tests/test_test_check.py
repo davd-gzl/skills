@@ -36,7 +36,7 @@ class TestCheck(unittest.TestCase):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix='test-check-test-'))
         self.addCleanup(shutil.rmtree, self.dir, True)
 
-    def run_check(self, head_files):
+    def run_check(self, head_files, *extra):
         repo, base, rnd = self.dir / 'repo', self.dir / 'base', self.dir / 'round'
         rnd.mkdir()
         repo.mkdir()
@@ -47,7 +47,7 @@ class TestCheck(unittest.TestCase):
                 (repo / p).write_text(text)
             git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'c')
         git(repo, 'worktree', 'add', '-q', '--detach', str(base), 'HEAD~1')
-        r = subprocess.run([str(SCRIPT), str(repo), str(base), str(rnd)], capture_output=True, text=True, env=ENV)
+        r = subprocess.run([str(SCRIPT), str(repo), str(base), str(rnd), *extra], capture_output=True, text=True, env=ENV)
         self.assertNotIn('test-check-pin-', git(repo, 'worktree', 'list'), 'the scratch worktree of the pin check stays behind')
         path = rnd / 'candidates' / 'tests.json'
         cands = json.loads(path.read_text())['candidates'] if path.exists() else None
@@ -74,6 +74,27 @@ class TestCheck(unittest.TestCase):
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(cands, [])
+
+    def test_a_warm_cache_is_built_first_and_named_to_every_sandboxed_run(self):
+        # A stand-in sandbox that logs the warm cache it is given to read and the directories it may write, and runs
+        # the command in place.
+        log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
+        sandbox.write_text(f'#!/bin/sh\necho "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        # Two packages sharing a last path element, which one go test -c -o refuses together.
+        util = 'package util\n\nfunc F() int {\n\treturn 1\n}\n'
+        util_test = 'package util\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n'
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST,
+                                   'a/util/u.go': util, 'a/util/u_test.go': util_test, 'b/util/u.go': util, 'b/util/u_test.go': util_test},
+                                  '--sandbox', str(sandbox), '--warm', str(warm))
+        self.assertEqual((r.returncode, cands), (0, []), r.stderr)
+        self.assertIn(':: warm: go test -c over 3 package(s)\n', r.stderr)
+        self.assertTrue(any(p.is_file() for p in warm.rglob('*-a')), 'the build left no action output in the cache')
+        runs = log.read_text().splitlines()
+        # The warm build writes the cache and reads none; every test run after it reads it.
+        self.assertEqual(runs[0], f'read= write={warm}')
+        self.assertEqual(set(runs[1:]), {f'read={warm} write='})
+        r = subprocess.run([str(SCRIPT), str(self.dir), str(self.dir), str(self.dir), '--warm', str(warm)], capture_output=True, text=True, env=ENV)
+        self.assertEqual(r.returncode, 2, 'a warm cache with no sandbox to read it')
 
     def test_no_go_change(self):
         r, cands = self.run_check({'README.md': 'x\n'})

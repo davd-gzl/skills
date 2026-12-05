@@ -55,16 +55,8 @@
 
 set -euo pipefail
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
-ROOT=""
-if [ -n "${WORKSPACE_ROOT:-}" ]; then ROOT=$(cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P) || { echo "no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
-elif [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
-else
-  d=$(pwd -P)
-  while [ "$d" != / ]; do
-    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && { ROOT=$d; break; }
-    d=$(dirname "$d")
-  done
-fi
+# No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
+ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
 
 DRAFT=""; DRY=0; AS_AI=0; NO_MODEL=0; EVENT_FLAG=""; BANDS=""; ONLY=""; LIST=0; LINKS=(); PREFACE=""; WORDS=""; ARGS_FILE=""
 while [ $# -gt 0 ]; do

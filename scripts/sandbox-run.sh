@@ -9,7 +9,11 @@
 # kernel keyring, and pipes rather than the caller's own descriptors.
 #
 #   [SANDBOX_BIN=<dir>[:<dir>...]] [GNOROOT=<gno source tree>] [SANDBOX_RO=<dir>[:<dir>...]] [SANDBOX_RW=<dir>[:<dir>...]]
-#     ./scripts/sandbox-run.sh <tree> -- <command> [args...]
+#     [SANDBOX_GOCACHE=<dir>] ./scripts/sandbox-run.sh <tree> -- <command> [args...]
+#
+# SANDBOX_GOCACHE names a warm Go build cache, built in this sandbox by a build that runs none of the
+# tree's code, test-check --warm's: under bwrap a tree's own cache that is missing or empty starts as
+# a copy of it, so what the warm build compiled is not compiled again. Docker does not use it.
 #
 # SANDBOX_RO shows each directory it names read-only beside the tree, and SANDBOX_RW each it names
 # writable, its writes staying; each is held to the tree's rule, never one holding the home, the
@@ -32,36 +36,23 @@
 # under Docker that download runs first, alone with the network.
 #
 # -h or --help prints this text and exits 0. Exit codes: the command's own status once it runs;
-# 2, nothing ran: no <tree> -- <command>, no workspace found, a tree or a SANDBOX_RO or SANDBOX_RW
-# directory that does not exist, holds the home, the workspace or a socket, or is no scratch, or
+# 2, nothing ran: no <tree> -- <command>, no workspace found, a tree or a SANDBOX_RO, SANDBOX_RW or
+# SANDBOX_GOCACHE directory that does not exist, holds the home, the workspace or a socket, or is no scratch, or
 # neither bwrap nor a rootless Docker engine answers; 125 to 127 and 1 are also bwrap's or Docker's
 # own, where the sandbox itself could not start the command.
 set -euo pipefail
 
-case "${1:-}" in -h|--help) sed -n '3,38p' "$0" | sed 's/^# \?//'; exit 0;; esac
+case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 tree=${1:-}
-[ -n "$tree" ] && [ "${2:-}" = -- ] && [ -n "${3:-}" ] || { sed -n '3,38p' "$0" | sed 's/^# \?//'; exit 2; }
+[ -n "$tree" ] && [ "${2:-}" = -- ] && [ -n "${3:-}" ] || { sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 2; }
 shift 2
 # Physical paths throughout: a link committed in the tree must not carry the sandbox onto the home.
 abs=$(cd "$tree" 2>/dev/null && pwd -P) || { echo "sandbox-run: no directory at $tree" >&2; exit 2; }
 tree=$abs
 # The workspace, never this file's own directory, and never a directory merely holding skills/scripts/: a tree
-# under review can plant one. WORKSPACE_ROOT; else the directory above the link this was called through, where
-# that link sits in a scripts/ directory; else the nearest directory at or above the current one whose
-# skills/scripts is this file's own directory.
+# under review can plant one.
 self=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
-if [ -n "${WORKSPACE_ROOT:-}" ]; then
-  root=$(cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P) || { echo "sandbox-run: no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
-elif [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then
-  root=$(cd "$(dirname "$0")/.." && pwd -P)
-else
-  root=""; d=$(pwd -P)
-  while [ "$d" != / ]; do
-    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$self" ] && { root=$d; break; }
-    d=$(dirname "$d")
-  done
-  [ -n "$root" ] || { echo "sandbox-run: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
-fi
+root=$("$self/workspace-root" "$0") || { echo "sandbox-run: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
 home=$(cd "$HOME" && pwd -P)
 # Whether $1 is $2 or a directory above it.
 holds() { [ "$1" = / ] || case "$2/" in "$1"/*) true;; *) false;; esac; }
@@ -82,6 +73,11 @@ top=$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null || true)
 head=""
 [ -n "$top" ] && [ "$top" != "$root" ] && head=$(git -C "$tree" rev-parse --verify -q HEAD || true)
 key=$(printf '%s\n%s' "$tree" "$head" | sha256sum | cut -c1-40)
+warm=""
+if [ -n "${SANDBOX_GOCACHE:-}" ]; then
+  warm=$(cd "$SANDBOX_GOCACHE" 2>/dev/null && pwd -P) || { echo "sandbox-run: no directory at SANDBOX_GOCACHE $SANDBOX_GOCACHE" >&2; exit 2; }
+  showable "$warm" || { echo "sandbox-run: $warm in SANDBOX_GOCACHE holds the home, the workspace or a socket" >&2; exit 2; }
+fi
 
 # The workspace's scratch for this run: a bin directory of named executables, a /tmp on the home
 # disk and the seccomp filter. Removed on exit, read-only directories a test left included.
@@ -159,27 +155,17 @@ for v in SANDBOX_RO SANDBOX_RW; do
   done
 done
 
-# A seccomp filter refusing add_key, request_key and keyctl, on x86_64 and its 32-bit ABI: the
-# sandbox shares the caller's uid, so without it a test reads and plants keys in the session and
-# user keyrings every process of that user sees. Classic BPF, one sock_filter per instruction.
-keyring_filter() {
-  python3 - "$1" <<'PY'
-import struct, sys
-LD, JEQ, AND, RET = 0x20, 0x15, 0x54, 0x06
-ALLOW, EPERM = 0x7fff0000, 0x00050001
-X86_64, I386 = 0xc000003e, 0x40000003
-p = [(LD, 0, 0, 4), (JEQ, 0, 6, X86_64),
-     (LD, 0, 0, 0), (AND, 0, 0, 0xBFFFFFFF), (JEQ, 9, 0, 248), (JEQ, 8, 0, 249), (JEQ, 7, 0, 250), (RET, 0, 0, ALLOW),
-     (JEQ, 0, 4, I386),
-     (LD, 0, 0, 0), (JEQ, 3, 0, 286), (JEQ, 2, 0, 287), (JEQ, 1, 0, 288), (RET, 0, 0, ALLOW),
-     (RET, 0, 0, EPERM)]
-open(sys.argv[1], 'wb').write(b''.join(struct.pack('<HBBI', *i) for i in p))
-PY
-}
-
 run_bwrap() {
-  local args d m e gomod fd lock rc=0
+  local args d m e gomod fd lock seed rc=0
   mkdir -p "$state/gocache"
+  # A warm cache seeds the key's while it is missing or empty, the warm build's own run leaving it empty, by a copy
+  # and never a link, so a test planting an object in its own cache reaches no other tree's. The copy lands whole or
+  # not at all: a second first run keeps the one that landed. Touched, since cp -a carries the warm cache's age, which
+  # the sweep below reads.
+  if [ -n "$warm" ] && [ -z "$(ls -A "$state/gocache/$key" 2>/dev/null)" ]; then
+    seed=$(mktemp -d "$state/gocache/.seed.XXXXXX")
+    { cp -a "$warm/." "$seed/" && touch -c "$seed" && mv -T "$seed" "$state/gocache/$key" 2>/dev/null; } || rm -rf "$seed"
+  fi
   # One run at a time sweeps and marks: find picks a cache before rm removes it, so a run marking
   # that cache in between would lose it, or find a plain file where its directory was.
   exec {lock}> "$state/gocache.lock"
@@ -192,7 +178,8 @@ run_bwrap() {
   mkdir -p "$state/gocache/$key"
   touch "$state/gocache/$key"
   exec {lock}>&-
-  keyring_filter "$tmp/keyring.bpf"
+  # The keyring calls refused: the sandbox shares the caller's uid and so the caller's keyrings.
+  "$self/keyring-filter.py" > "$tmp/keyring.bpf"
   args=(--unshare-all --die-with-parent --new-session --clearenv
     --ro-bind /usr /usr --ro-bind /etc /etc --proc /proc --dev /dev
     --bind "$tmp/tmp" /tmp --ro-bind "$tmp/bin" "$tmp/bin")

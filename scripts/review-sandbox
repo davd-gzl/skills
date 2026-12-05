@@ -30,22 +30,8 @@ scratch=${REVIEW_SCRATCH:-}
 [ -d "$round" ] || { echo "review-sandbox: no round directory at $round" >&2; exit 2; }
 # sandbox-run.sh sits beside this file, followed through a consumer's link to it.
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
-# The workspace, never a directory merely holding skills/scripts/, which a tree under review can plant:
-# WORKSPACE_ROOT; else the directory above the link this was called through, where that link sits in a
-# scripts/ directory; else the nearest directory at or above the current one whose skills/scripts is
-# this file's own directory.
-if [ -n "${WORKSPACE_ROOT:-}" ]; then
-  root=$(cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P) || { echo "review-sandbox: no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
-elif [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then
-  root=$(cd "$(dirname "$0")/.." && pwd -P)
-else
-  root=""; d=$(pwd -P)
-  while [ "$d" != / ]; do
-    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { root=$d; break; }
-    d=$(dirname "$d")
-  done
-  [ -n "$root" ] || { echo "review-sandbox: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
-fi
+# The workspace, never a directory merely holding skills/scripts/, which a tree under review can plant.
+root=$("$here/workspace-root" "$0") || { echo "review-sandbox: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
 home=$(cd "$HOME" && pwd -P)
 # The same rule sandbox-run.sh holds a writable directory to, checked before mkdir makes the path.
 holds() { [ "$1" = / ] || case "$2/" in "$1"/*) true;; *) false;; esac; }

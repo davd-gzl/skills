@@ -84,6 +84,9 @@ class Pass(unittest.TestCase):
         reached = git('--git-dir', repo, 'rev-list', '--objects', self.head, self.base).split('\n')
         self.assertEqual(len(held), len(reached))
         self.assertEqual(git('-C', str(self.setup / 'xf-2' / 'base'), 'rev-parse', 'HEAD'), self.base)
+        # One pack, no loose object: every object as a file of its own costs a large head seconds and its size again.
+        count = dict(l.split(': ') for l in git('--git-dir', repo, 'count-objects', '-v').splitlines())
+        self.assertEqual((count['count'], count['packs']), ('0', '1'))
 
     def test_a_shallow_source_still_walks(self):
         clone = self.tmp / 'shallow'

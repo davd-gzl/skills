@@ -36,20 +36,10 @@ import sys
 
 
 def workspace_root():
-    """The consumer's root: WORKSPACE_ROOT, else the directory above the scripts/ link this file was called through,
-    a link to this file in scripts/workflows/ or to the workflows directory itself, else the nearest directory at or
-    above the current one whose skills/scripts/workflows is this file's own directory; None with none, which refuses.
-    Never a directory merely holding skills/scripts/, which a nested worktree can hold."""
-    if os.environ.get('WORKSPACE_ROOT'): return os.path.realpath(os.environ['WORKSPACE_ROOT'])
-    called = os.path.abspath(sys.argv[0] if __name__ == '__main__' else __file__)
-    up = os.path.dirname(os.path.dirname(called))
-    if os.path.realpath(called) != called and os.path.basename(os.path.dirname(called)) == 'workflows' and os.path.basename(up) == 'scripts':
-        return os.path.realpath(os.path.dirname(up))
-    here, d = os.path.dirname(os.path.realpath(__file__)), os.path.realpath(os.getcwd())
-    while True:
-        if os.path.realpath(os.path.join(d, 'skills', 'scripts', 'workflows')) == here: return d
-        if os.path.dirname(d) == d: return None
-        d = os.path.dirname(d)
+    """The consumer's root, as ./scripts/workspace-root above this file prints it; None with none, which refuses."""
+    r = subprocess.run([os.path.join(os.path.dirname(HERE), 'workspace-root'), sys.argv[0] if __name__ == '__main__' else __file__],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 # realpath: called through a consumer's link to this file, the siblings still sit beside the file itself.
@@ -88,10 +78,9 @@ def build_trees(src, sha, base, out):
     """A bare repository holding exactly the objects sha and base reach, and a detached worktree of each."""
     repo = os.path.join(out, 'repo.git')
     git('init', '-q', '--bare', repo)
-    objects = git('-C', src, 'rev-list', '--objects', sha, base)
-    pack = subprocess.run(['git', '-C', src, 'pack-objects', '-q', '--stdout'], input=objects, check=True,
-                          capture_output=True).stdout
-    git('--git-dir', repo, 'unpack-objects', '-q', input=pack)
+    pack = git('-C', src, 'pack-objects', '-q', '--revs', '--stdout', input=f'{sha}\n{base}\n'.encode())
+    # Kept as one pack: unpacking it would write every object as a loose file of its own.
+    git('--git-dir', repo, 'index-pack', '--stdin', input=pack)
     # A shallow source's history stops at its grafts; without them git walks to parents the copy never received.
     shallow = os.path.join(src, git('-C', src, 'rev-parse', '--git-common-dir', text=True).strip(), 'shallow')
     if os.path.exists(shallow):

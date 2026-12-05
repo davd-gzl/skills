@@ -2,7 +2,8 @@
 
 Code that only looks done rarely crashes; it fails the next maintainer. Read
 the diff against the project's own conventions: its `AGENTS.md`, its existing
-helpers, and the files beside the change, whole.
+helpers, and the files beside the change, whole, in the blanked copy, so no
+comment tells you what the code means.
 
 Look for:
 

@@ -19,8 +19,7 @@ Everything about one project lives under `projects/<repo>/`. Only `skills/`,
   skills, tracking `main`, so one `git submodule update --remote skills` makes
   an edit live and no consumer needs a bump.
 - `scripts/`: executable, run as `./scripts/<name>` and never by naming an
-  interpreter. The shebang picks the language, whichever suits the work. Line 2
-  reads `# NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.`
+  interpreter. The shebang picks the language, whichever suits the work.
 - `projects/<repo>/checkout/`: the project, a submodule. A repository whose name
   another project already holds takes `projects/<owner>-<repo>/`, a leading dot
   spelled `dot-`, and the first keeps the bare name: `<owner>-tools` beside

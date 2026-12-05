@@ -37,20 +37,22 @@ A candidate, filled:
 
 The round directory, your job number, the head commit and the merge base, the
 head worktree, its copy with comment lines blanked, the blanked diff, your
-bundle of files in risk order, your angles, the units
-`<round dir>/scouting.md` names for you, and the project's invariant catalog where one exists.
+part's files in risk order, your angles, and your units: the bounds
+`<round dir>/planner.md` names for you, each with the ways a limit fails, and
+where you carry the catalog angle, the catalog lines of the sections your files
+touch. A bound or a catalog line may lead outside the diff: follow it.
 The project's review notes, where it keeps them, win over this skill where
 the two differ on how to run the project's tests.
 
 The head worktree is only where a check runs, from a scratch worktree of your
 own. Read and grep the blanked copy and the blanked diff, never the
 description, the commit messages or the issue: you judge what the code means,
-not what its author says it does. Three exceptions, each handed the diff
-itself: the claims angle reads the description and
-the comments first, since they are its subject, and the craft angle reads the
-project's `AGENTS.md`, its helpers and the files beside the change whole, each
-in a finder of its own; the page angle reads the head, since a blanked `#`
-line is a markdown heading.
+not what its author says it does. The craft angle reads the blanked copy too.
+Two exceptions read the head, each handed the diff itself: the claims angle,
+in a finder of its own, reads the description and the comments first, since
+they are its subject, and the page angle reads the head, since a blanked `#`
+line is a markdown heading. The design angle reads the description and the
+linked issue beside the blanked copy.
 
 ## Angles
 
@@ -59,19 +61,19 @@ line is a markdown heading.
 | lines | every hunk and its enclosing function, for the input, state, timing or caller that makes a line wrong |
 | reach | callers and callees of every changed function, and the extremes through every path the diff makes reachable for the first time, read back after it writes |
 | removed | every deleted or rewritten line, the invariant it enforced, and the siblings the diff missed, swept by shape, never by name |
-| tests | every test the diff adds or changes, with the mutation that must turn it red, and the case no test pins |
 | claims | every claim the diff writes about itself, a comment, a test header, the description, a decision record, each with the check that settles it |
 | rollout | two versions running at once, a guarantee moved to boot time, a writer still on the old shape, a public API, wire or stored format, a config default, and the logging of a new failure path |
 | page | every page the diff changes, rendered at base and head, read as a visitor |
-| catalog | every class of the project's invariant catalog against the diff |
+| catalog | each catalog line you are handed, checked against the diff and the paths it leads to |
 | craft | per `craft.md` in this folder |
+| design | the description and linked issue against the code, returning only a checkable concern: a mechanism that exists at a file and line, or a case the issue names that fails at the head; an opinion is no candidate, at most one line in your final message as a question to the author |
 
 How to check each angle's claims, and what a check must show, is
 `verify.md` in this folder: read it before your first check.
 
 ## Steps
 
-1. Read your bundle hot files first, so a budget that runs out leaves a cold
+1. Read your part's hot files first, so a budget that runs out leaves a cold
    file unread, never a hot one.
 2. Walk each of your angles over it. Note every candidate with its anchored
    line, the input that shows it, and the check that would settle it.
@@ -91,8 +93,9 @@ How to check each angle's claims, and what a check must show, is
    with its `settled_by`, the command and the line that settled it. Unsure goes
    forward.
 7. Write what you return to `<round dir>/candidates/find-<job>.json`:
-   `candidates`, `dropped`, and `unfinished`, each unit of your list you did
-   not finish as its `angle`, the `files` left and `why`, so another finder
+   `candidates`, `dropped`, `unfinished`, each unit of your list you did not
+   finish as its `angle`, the `files` left and `why`, and `leads`, each
+   `{file, line, question}` worth a finder of its own, so the second wave
    goes there.
 
 The merge-base comparison is the judge's. Return at most the caps you are
@@ -102,4 +105,4 @@ Warning's slot.
 ## Final message
 
 The path of the file you wrote, then one line each: candidates by band, units
-unfinished, and what you could not check and why.
+unfinished, leads, and what you could not check and why.

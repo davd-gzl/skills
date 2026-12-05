@@ -92,8 +92,9 @@ each candidate of your batch:
    the finder's artifact from its file at the head and at the merge base, once
    each, through `review-sandbox` where the master put it on your path, and
    read both outputs. Where no artifact exists or it does not reproduce the
-   claim, build the smallest check that would, under
-   `<round dir>/tests/judge-<index>-<slug>.<ext>`. Every artifact's header
+   claim, build the smallest check that would, a unit test where one reaches
+   the outcome the title claims, else an integration or end-to-end run of the
+   real program, under `<round dir>/tests/judge-<index>-<slug>.<ext>`. Every artifact's header
    carries the commands that run it from a plain clone. `review-sandbox`
    shows the round directory read-only, so copy the artifact there yourself,
    outside it.
@@ -122,9 +123,8 @@ each candidate of your batch:
    run's key output, `base` reading `file absent` where the merge base has no
    such file; and `fix`, per `fixes.md`. The runner joins them into the
    `evidence` line that `round assemble` writes under the finding's row.
-7. For a Critical or a Warning, whatever its state: give `mechanism`, a short
-   kebab-case slug naming the defect class, never its file or line, which
-   `round stop` reads across rounds; set `base_behaves_the_same`; and set
+7. For a Critical or a Warning, whatever its state: give `mechanism`, a short kebab-case slug naming how the defect works,
+   never its file or line, which `round stop` reads across rounds; set `base_behaves_the_same`; and set
    `disclosure` where the base shares it and the code is deployed.
 8. Once the batch has its verdicts, check the fixes and write the patches per
    `fixes.md` in this folder.

@@ -29,11 +29,12 @@ first check of a round.
   entry, a card, a link, with `git log -S` on its line at the merge base, and
   read the change that added it: one added at someone's request is a
   candidate naming that change.
-- tests: make every test the diff adds go red before crediting it. Revert the
-  fix, swap the configuration the test claims to pin, plant a sentinel panic in
-  a body a comment says runs. A test still green after that pins nothing: a
-  Missing test. So is a test body a runner never executes, and an assertion a
-  helper makes true by construction.
+- tests, where `scripts/test-check` did not run, on a change outside Go: make
+  every test the diff adds go red before crediting it. Revert the fix, swap the
+  configuration the test claims to pin, plant a sentinel panic in a body a
+  comment says runs. A test still green after that pins nothing: a Missing
+  test. So is a test body a runner never executes, and an assertion a helper
+  makes true by construction.
 - page: render every page the diff changes at the merge base and the head, at
   1280 and 1440 wide; a row of buttons or cards that wraps or misaligns at
   either width is a candidate. Check every statement the copy makes about a

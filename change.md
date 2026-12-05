@@ -153,7 +153,7 @@ gh repo fork <owner>/<repo> --remote-only --remote-name fork
 ## Fix
 
 A docs or test-only change runs every step below like a fix: a page's claims
-and examples meet step 10's claims angle, and each guard a test pins is
+and examples meet the claims angle, step 10's round run with `+claims`, and each guard a test pins is
 mutated in the code under test per step 7.
 
 Steps 1 to 3 run in this session, on its model, which the `plan` task in the

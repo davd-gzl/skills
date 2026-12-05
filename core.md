@@ -105,8 +105,7 @@ every skill file and the workspace's own files.
    The other exceptions are in *Consent*: artifacts published together are
    cross-referenced unasked in that turn, a `post` pushes what its draft links
    first, a `post` given with the request covers the draft
-   that request finishes, a `review merge` covers the merge of the pull request
-   its round approves on every condition that flag names, a `fix quick` covers
+   that request finishes, a `fix quick` covers
    the push, the pull request, its ready-marking and its merge for the fix it
    finishes on every condition its file names, a question asked while the
    request's work still runs ends no word, a reply sent on the user's own
@@ -404,10 +403,6 @@ the workspace `AGENTS.md` adds:
   opens, where nothing the user typed since ended its word. A corrected
   draft never goes back for a second word; the word still covers that one
   artifact and no other.
-- Merging the one pull request a `review merge` names, in the turn its round
-  and every pass after it end approving it, per that flag in
-  `skills/commands/ws/review.md`: another author's, at the head the round
-  read, and nothing else the word could reach.
 - Committing, pushing, opening, readying and merging the fix a `fix quick`
   finishes, on a repository the user's login owns that is no fork, in the
   turn its round approves it, per that argument in

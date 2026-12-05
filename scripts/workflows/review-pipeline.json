@@ -1,0 +1,154 @@
+{
+ "_doc": "The stages of scripts/workflows/review-pipeline.js, the runner of skills/review.md; ./scripts/review-setup.sh writes it as args.stages, the models.json review_<stage> tasks laid over it. Past the judges the runner returns the round assemble command, and the master runs it and writes the draft and the overview itself. model: never set here; the review_<stage> task of models.json names a stage's model, every stage no task names inheriting the session's. planner: one agent on standard and deep, before any finder, reading the blanked diff with the risk table and the material and handed the catalog's touched sections, args.sections from round sections, and writing planner.md and planner.json: the bounds the diff adds or changes, a cap, a gas charge, a deadline, a size check or a permission check, each where it is and what it guards, never a question or a guess about how it breaks; the files read together, the parts where the change splits into clearly unrelated ones, and whether it bears a design, deciding nothing else; called once more after the first wave where its finders left units unfinished or returned leads, it plans the second wave from them, the plan and the first wave's candidates; quick and critical skip it, the measured diff and the risk table, or the bounds, setting the work alone; its skills are cut to one file under args.rules_dir by setup. finder: each runs skills/review-finder/SKILL.md, the runner handing it what that skill's What you are handed lists and nothing of the author's words, the claims finder aside; the whole diff is one part, all, unless the planner splits it into clearly unrelated parts, its test files riding with the code they test; each part is read by a defects finder, carrying lines, reach, removed, catalog and rollout, and, where it changes code and the preset reads craft, a craft finder carrying craft and design, so the parts the planner names set the round's size; quick keeps one carrying them all; no line count and no load splits that first wave; the catalog angle runs only where the diff touches a section of the catalog, checking the diff against that section's lines, and the files no section maps stay read by the whole-diff finders; each part's bounds and attacks go to one bound finder of that part, a bound covered only by a run with its output quoted; where the planner flags the change design-bearing, the design angle goes to the craft finder of each part, which alone reads the description too; craft is a code angle, read on the blanked copy; there is no tests angle, since ./scripts/test-check runs a Go change's own tests in setup and its candidates reach the judges like an analyzer's; claims runs on no preset, only where the user names it at launch, +claims, which the master adds to args.stages.finder.angles, and then one claims finder reads the files whose comments, docs or test headers the diff adds or changes, and the description; page has a finder of its own; a part holding a critical bound or an attack, or one where a judge confirms a Critical or a Warning, goes on the round's return for the cross-family pass, which reruns its code finders on another model family; no key fixes a finder count. finder.angles is what a preset allows; every Critical and Warning a finder returns reaches a judge, uncapped; finder.cap_high caps a finder's Missing test candidates and finder.cap its Nits and Suggestions, finder.small_per_round sharing the round's Nit and Suggestion slots across its finders; finder.skip_classes off drops a Nit or Suggestion whose fix is a wording on code; finder.missing_test keeps Missing test candidates; finder.share is what the finders may spend of a token target. A finder's unfinished units and its leads go to the planner's second call, whose second wave runs before the judges; a shallow finder, no candidate, no settled row and nothing unfinished, has its units go once more to another finder in that wave; what that leaves goes on the result, the units still unfinished, the units shallow twice and the leads the wave did not take under thin, by section. verifier: each judge runs skills/review-judge/SKILL.md; a Critical, a Warning or a rewrite batches by the proof its judge builds, verifier.batch_proven where its finder ran the check and kept the artifact, verifier.batch_scratch where the judge proves it from scratch; a Missing test, a Suggestion and a Nit by verifier.read_batch under verifier.read_tools calls; critical takes one judge per candidate; the other bugs the judges report go to one more wave of judges. tools is a stage's tool-call budget; effort is xhigh for the finders and high for the planner and the judges. budget_total on a preset is its output ceiling, and budget_floor the output below which no judge runs but one holding a Critical or a Warning. _baseline is what ./scripts/review-plan.py projects from, measured on rounds of the earlier pipeline until a round of this runner is measured; planner_out and the planner turns and context are that pipeline's reflector's, a read-only agent over the same diff, since no planner agent has been measured; draft_min is its writer's minutes, the clock of the master's own draft.",
+ "planner": {
+  "effort": "high",
+  "tools": 20,
+  "skills": [
+   "skills/review.md#Planner",
+   "skills/review.md#Words"
+  ]
+ },
+ "finder": {
+  "effort": "xhigh",
+  "cap": 6,
+  "cap_high": 12,
+  "small_per_round": 36,
+  "skip_classes": false,
+  "missing_test": false,
+  "tools": 40,
+  "share": 0.35
+ },
+ "verifier": {
+  "effort": "high",
+  "batch_proven": 6,
+  "batch_scratch": 2,
+  "read_batch": 12,
+  "tools": 20,
+  "read_tools": 16
+ },
+ "_baseline": {
+  "_doc": "per-agent output tokens and minutes measured on the last round, scripts/review-plan.py projects a round from them; candidates is the merged count that round produced with `finders` finders at `cap`; verifier_min is the slowest verifier, before the tool-call budget; verifier_min and verifier_out were measured with no budget, and the projection scales both by tools over the baseline's tools, an estimate until a budgeted round measures it Every *_out is the stage's output per agent from ./scripts/review-retro.py over that round's workflow directory; the regex count it replaced read about double. stage_turns and stage_ctx are the API calls per agent and the mean context per call, per stage, from ./scripts/review-retro.py over the same round's transcripts, cache_write_share its cache write over its cache read: the projection multiplies agents by turns by context for cache read, which is most of what a round costs.",
+  "measured_on": "earlier rounds: a finder at xhigh, 41k output at 91k context per turn over 23 turns, a finder now running its own Warning checks; a judge, 23 turns at 57k, since no batch judge has been measured under the bundle shape; the rest per agent as the keys below carry them",
+  "finder_out": 41000,
+  "finder_out_high": 24285,
+  "judge_run_out": 25000,
+  "judge_read_out": 13500,
+  "run_share": 0.25,
+  "finder_run_out": 15000,
+  "finder_run_ctx": 1000000,
+  "verifier_out": 25307,
+  "finder_min": 9.5,
+  "verifier_min": 42,
+  "candidates": 19,
+  "cap": 3,
+  "price": {
+   "_doc": "output-token price relative to opus, for the projection",
+   "opus": 1.0,
+   "sonnet": 0.2,
+   "haiku": 0.07,
+   "fable": 1.0
+  },
+  "finders": 7,
+  "tools": 30,
+  "planner_out": 30000,
+  "draft_min": 16,
+  "stage_turns": {
+   "planner": 12,
+   "finder": 23,
+   "verifier": 24
+  },
+  "stage_ctx": {
+   "planner": 90000,
+   "finder": 91000,
+   "verifier": 60000
+  },
+  "cache_write_share": 0.035
+ },
+ "presets": {
+  "_doc": "The word picks the preset: review quick takes quick, review standard, review deep deep, and a security concern critical, per Presets in skills/review.md. A preset sets which angles may run and how deep, never a number of finders. quick: no planner, the angles lines, reach, removed, catalog, rollout and page, finders returning Criticals and Warnings alone, finder.cap and finder.cap_high 0, so no Nit, Suggestion or Missing test is found and no read judge runs, judges three to a batch with the finder's artifact, two from scratch. standard: planner, quick's angles plus craft and design, a defects finder and a craft finder per part. deep: planner, a defects finder and a craft finder per part, every angle but claims, finders at 60 calls, the Missing test cap 16, judges three to a batch where the finder's artifact exists. critical: no planner, no general angle, args.topics carrying the bounds, one judge per candidate at 20 calls.",
+  "quick": {
+   "planner": {
+    "skip": true
+   },
+   "finder": {
+    "angles": [
+     "lines",
+     "reach",
+     "removed",
+     "catalog",
+     "rollout",
+     "page"
+    ],
+    "cap": 0,
+    "cap_high": 0
+   },
+   "verifier": {
+    "batch_proven": 3,
+    "batch_scratch": 2,
+    "read_batch": 8,
+    "tools": 12
+   },
+   "budget_total": 500000
+  },
+  "standard": {
+   "finder": {
+    "angles": [
+     "lines",
+     "reach",
+     "removed",
+     "catalog",
+     "rollout",
+     "page",
+     "craft",
+     "design"
+    ],
+    "cap": 3,
+    "small_per_round": 24
+   },
+   "budget_total": 1000000
+  },
+  "deep": {
+   "finder": {
+    "cap_high": 16,
+    "tools": 60,
+    "missing_test": true,
+    "angles": [
+     "lines",
+     "reach",
+     "removed",
+     "catalog",
+     "rollout",
+     "page",
+     "craft",
+     "design"
+    ],
+    "cap": 3,
+    "small_per_round": 24
+   },
+   "verifier": {
+    "batch_proven": 3,
+    "batch_scratch": 2,
+    "read_batch": 6,
+    "tools": 30,
+    "read_tools": 24
+   },
+   "budget_total": 2500000
+  },
+  "critical": {
+   "planner": {
+    "skip": true
+   },
+   "finder": {
+    "angles": [],
+    "cap": 4
+   },
+   "verifier": {
+    "batch_proven": 1,
+    "batch_scratch": 1,
+    "read_batch": 1,
+    "tools": 20
+   }
+  }
+ },
+ "budget_floor": 150000
+}

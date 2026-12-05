@@ -69,5 +69,5 @@ becomes a topic, `args.topics`, one finder each with that topic as its angle,
 and the run launches once the user answers.
 
 A request to simplify a target: one agent reads the whole feature before the
-round and names the cuts that span more than one bundle. The round launches on
+round and names the cuts that span more than one part. The round launches on
 the diff once those cuts land.

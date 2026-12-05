@@ -4,6 +4,7 @@
 //! of a round, `prior` carries the earlier rounds' checks to the head.
 mod applied;
 mod assemble;
+pub mod catalog;
 mod check;
 mod dispatch;
 mod links;
@@ -44,11 +45,15 @@ pub const USAGE: &str = "round <subcommand> ...
       half, what an earlier round's ## Applied table says a commit already fixed, keyed
       at the head the same way, so a finder is not sent to re-find it.
 
-  risk <repo> <base> <head> [--prior <slug dir>] [--keywords <file>] [--out <file>] [--json <file>]
+  risk <repo> <base> <head> [--prior <slug dir>] [--keywords <file>] [--critical-paths <list>] [--out <file>] [--json <file>]
       Every changed file ranked hot, warm or cold from what git and the diff carry: a
       guard removed, a catalog keyword added, no test touched, fix commits in its
-      history, its size, a finding an earlier round confirmed in it. Docs, tests and
-      generated files are cold. The table to --out, else to stdout; JSON to --json.
+      history, its size, a finding an earlier round confirmed in it. A code file whose
+      path has a segment, a directory or its name without the extension, naming a
+      critical domain is hot on its own, as a removed guard is: consensus, crypto, auth,
+      keys, signer, bank, wallet, payment and fee, or the comma list --critical-paths
+      gives instead. Docs, tests and generated files are cold. The table to --out, else
+      to stdout; JSON to --json.
 
   dispatch <repo> <base> <head> [--risk <risk.json>] [--catalog 1] [--diff-dir <dir>] [--json <file>] [--out <file>]
       The changed files cut into bundles by category: code and tests by directory, small
@@ -93,6 +98,14 @@ pub const USAGE: &str = "round <subcommand> ...
       with its reason. A candidates/ or verdicts/ file carrying disclosure true anywhere
       writes nothing and exits 3, naming the file.
 
+  sections --catalog <file> --diff <repo> <base> <head>
+      The catalog sections the diff touches, as JSON on stdout, in the catalog's order:
+      each with its changed code and test files and its lines, what breaks there; the
+      files only the final ## Excluded section owns under excluded, with no line; and
+      every changed code file no section owns under unmapped. A test file
+      rides with its code and touches no section alone, and docs, config and
+      generated files belong to no section.
+
   applied <round dir> --repo <git dir> --commit <sha>:<rows> [--commit <sha>:<rows> ...]
       The ## Applied table of <round dir>/claims.md, the one prior --applied parses: one row
       per --commit in the order given, its short sha, the rows it closes, comma-separated, and
@@ -132,7 +145,7 @@ pub const USAGE: &str = "round <subcommand> ...
       header, a line is not '<Band> <file:line>' or 'none'.";
 
 /// The exit codes of each subcommand `--help` covers, one line per code.
-const EXIT_CODES: [(&str, &str); 5] = [
+const EXIT_CODES: [(&str, &str); 6] = [
     (
         "assemble",
         "  0  claims.md and findings.md written, nothing left to act on.
@@ -142,9 +155,18 @@ const EXIT_CODES: [(&str, &str); 5] = [
        unsettled: <row>     under --own-pr yes, a row still PLAUSIBLE or UNVERIFIED
        rejected: <verdict>  under --evidence yes, a verdict whose evidence lacks how: or where:
   2  usage: a bad argument, no candidates/*.json and no verdicts/*.json, a file that is not
-     JSON, an unreadable --risk, or git diff failing; nothing written.
+     JSON, an unreadable --risk, or git diff failing;
+     nothing written.
   3  a candidates/ or verdicts/ file carries disclosure true, named on stderr; nothing
      written, the finding goes to the user before any draft.",
+    ),
+    (
+        "sections",
+        "  0  every changed code file maps to a section or to ## Excluded; the JSON printed.
+  1  the JSON printed, and at least one changed code file maps to no section: listed under
+     unmapped, and on stderr as unmapped: <file>. Add it to a section or to ## Excluded.
+  2  usage: a bad argument, --catalog or --diff missing, an unreadable or malformed catalog,
+     each fault named with its line, or git diff failing.",
     ),
     (
         "applied",
@@ -203,6 +225,7 @@ pub fn dispatch(args: &[String]) -> i32 {
         Some("applied") if args.len() >= 2 => applied(&args[1..]),
         Some("check") if args.len() >= 2 => check_cmd(&args[1..]),
         Some("stop") if args.len() >= 2 => stop(&args[1..]),
+        Some("sections") if args.len() >= 2 => catalog::sections_cmd(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             2
@@ -338,10 +361,10 @@ mod tests {
 
     #[test]
     fn each_help_exits_zero_and_lists_its_arguments_and_exit_codes() {
-        for sub in ["assemble", "applied", "stop", "links", "check"] {
+        for sub in ["assemble", "applied", "stop", "links", "check", "sections"] {
             assert_eq!(dispatch(&args(&[sub, "--help"])), 0, "{sub}");
             let text = help(sub).unwrap();
-            assert!(text.starts_with(&format!("round {sub} <")), "{text}");
+            assert!(text.starts_with(&format!("round {sub} <")) || text.starts_with(&format!("round {sub} --")), "{text}");
             assert!(text.contains("\n\nExit codes:\n  0  "), "{text}");
             assert!(text.contains("\n  1  ") && text.contains("\n  2  usage"), "{text}");
         }

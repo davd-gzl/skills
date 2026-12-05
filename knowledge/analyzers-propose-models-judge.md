@@ -10,4 +10,4 @@ A static analyzer finds candidates in seconds and a model triages them better th
 
 Source: [IRIS](https://arxiv.org/abs/2405.17238), [LLift](https://arxiv.org/abs/2308.00245v3), [Reducing False Positives](https://arxiv.org/abs/2601.18844), [Tricorder](https://www.cs.umd.edu/class/spring2019/cmsc414/papers/tricorder-building-a-program-analysis-ecosystem.pdf), [golangci-lint CLI](https://golangci-lint.run/docs/configuration/cli/), [Semgrep CLI](https://docs.semgrep.dev/cli-reference).
 
-Changes: *Reproduce the failure* in `skills/review/target.md` runs the project's analyzers at the head against the merge base before the finders, and each finding new at the head reaches the judges as a candidate.
+Changes: *Reproduce the failure* in `skills/review.md` runs the project's analyzers at the head against the merge base before the finders, and each finding new at the head reaches the judges as a candidate.

@@ -174,7 +174,7 @@ goes in a comment: a state written in the body outlives the state.
 ## Links
 
 Link a file the diff touches to its diff link, per the link bullet of
-*Overview* in `skills/review/overview.md`, without the `R<a>-R<b>` range: an
+`skills/review/overview.md`, without the `R<a>-R<b>` range: an
 anchor naming no commit and no line stays valid through every push. Code the
 diff does not touch links to `blob/<base branch>/<path>`, never at a sha or a
 line. Before the pull request opens, the body names each file in backticks;

@@ -28,8 +28,28 @@ pub mod weight {
     pub const SIZE_200: u32 = 2;
     /// A file an earlier round confirmed a finding in.
     pub const PRIOR_CONFIRMED: u32 = 3;
-    /// Where warm becomes hot; a removed guard is hot on its own.
+    /// A code file under a critical domain's directory, or named for one: consensus, crypto.
+    pub const CRITICAL_PATH: u32 = 3;
+    /// Where warm becomes hot; a removed guard or a critical path is hot on its own.
     pub const HOT: u32 = 6;
+}
+
+/// The default critical domains, each matched as a whole segment of a code file's path, a
+/// directory or the file's name without its extension, case folded: a change there ranks hot
+/// whatever its lines carry, since a defect in it costs most. `--critical-paths` replaces them.
+pub const CRITICAL_PATHS: &[&str] = &[
+    "consensus", "crypto", "auth", "keys", "signer", "bank", "wallet", "payment", "fee",
+];
+
+/// The first critical domain a path names as a whole segment, None where it names none.
+pub fn critical_segment(path: &str, domains: &[String]) -> Option<String> {
+    let segments: Vec<&str> = path.split('/').collect();
+    let (file, dirs) = segments.split_last()?;
+    let stem = file.split('.').next().unwrap_or(file);
+    dirs.iter()
+        .chain(std::iter::once(&stem))
+        .map(|s| s.to_lowercase())
+        .find(|s| domains.iter().any(|d| d.eq_ignore_ascii_case(s)))
 }
 
 /// What a changed file is, which decides whether it can be hot at all.
@@ -138,8 +158,10 @@ static TEST_PATH: LazyLock<Regex> = LazyLock::new(|| {
 static TEST_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\s*(#\[test\]|func Test|def test_|it\(|test\(|describe\()").unwrap()
 });
+/// A doc by its extension, or by a file name such as LICENSE, never by a folder: a `.go` file
+/// under `doc/` is code. A picture, a clip or a font is read the same way, wherever it sits.
 static DOC_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\.(md|txt|rst|adoc)$|(^|/)docs?/|LICENSE|CHANGELOG|NOTICE)").unwrap()
+    Regex::new(r"(?i)(\.(md|mdx|markdown|txt|rst|adoc|png|jpe?g|gif|svg|webp|avif|ico|bmp|pdf|mp4|webm|mov|mp3|wav|woff2?|ttf|otf|eot)$|(^|/)(LICENSE|CHANGELOG|NOTICE)(\.[^/]*)?$)").unwrap()
 });
 static GENERATED_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(\.pb\.go$|\.gen\.|_generated|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock)$)")
@@ -150,7 +172,7 @@ static GENERATED_LINE: LazyLock<Regex> =
 /// A script under `.github/` or beside a Makefile is code, whatever directory it sits in: it runs.
 static SCRIPT_EXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.(py|sh|bash|js|mjs|cjs|ts|go|rs|rb)$").unwrap());
 static CONFIG_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\.(json|ya?ml|toml|ini|cfg|env|lock)$|(^|/)(Dockerfile|Makefile|\.github/))")
+    Regex::new(r"(\.(json|ya?ml|toml|ini|cfg|conf|env|properties|lock)$|(^|/)(Dockerfile|Makefile|\.github/))")
         .unwrap()
 });
 static DIFF_HEADER: LazyLock<Regex> =
@@ -312,12 +334,14 @@ fn prior_confirmed(slug: &Path) -> BTreeSet<String> {
     paths
 }
 
-/// Every changed file scored. `prior` holds the paths earlier rounds confirmed findings in.
+/// Every changed file scored. `prior` holds the paths earlier rounds confirmed findings in, and
+/// `critical` the domains a code file's path ranks hot by.
 pub fn rank(
     repo: &str,
     base: &str,
     head: &str,
     keywords: &[String],
+    critical: &[String],
     prior: &BTreeSet<String>,
 ) -> Result<Vec<FileRisk>, String> {
     let rows = numstat(repo, base, head)?;
@@ -384,6 +408,14 @@ pub fn rank(
             signals.push("no test touched".to_string());
             score += weight::NO_TEST;
         }
+        // A file removed whole is cold by its lines like any other: the domain ranks what ships.
+        let domain = (kind == Kind::Code && !removed_whole)
+            .then(|| critical_segment(&path, critical))
+            .flatten();
+        if let Some(d) = &domain {
+            signals.push(format!("critical path {d}"));
+            score += weight::CRITICAL_PATH;
+        }
         let fixes = fix_history(repo, head, &path);
         if fixes > 0 {
             signals.push(format!("fix history x{fixes}"));
@@ -412,7 +444,7 @@ pub fn rank(
             Kind::Doc if score >= weight::HOT => Tier::Hot,
             Kind::Doc => Tier::Warm,
             Kind::Code | Kind::Config => {
-                if guards > 0 || score >= weight::HOT {
+                if guards > 0 || domain.is_some() || score >= weight::HOT {
                     Tier::Hot
                 } else {
                     Tier::Warm
@@ -543,11 +575,20 @@ pub fn risk(args: &[String]) -> i32 {
         },
         None => KEYWORDS.iter().map(|k| k.to_string()).collect(),
     };
+    let critical: Vec<String> = match opts.get("critical-paths") {
+        Some(list) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(String::from)
+            .collect(),
+        None => CRITICAL_PATHS.iter().map(|d| d.to_string()).collect(),
+    };
     let prior = opts
         .get("prior")
         .map(|slug| prior_confirmed(Path::new(slug)))
         .unwrap_or_default();
-    let files = match rank(repo, base, head, &keywords, &prior) {
+    let files = match rank(repo, base, head, &keywords, &critical, &prior) {
         Ok(files) => files,
         Err(e) => {
             eprintln!("{e}");
@@ -636,6 +677,66 @@ mod tests {
         (dir, base, head)
     }
 
+    fn critical() -> Vec<String> {
+        CRITICAL_PATHS.iter().map(|d| d.to_string()).collect()
+    }
+
+    #[test]
+    fn a_code_file_on_a_critical_path_is_hot_on_its_own() {
+        let dir = tmp("risk-critical");
+        git(&dir, &["init", "-q"]);
+        let files = [
+            "tm2/pkg/bft/consensus/reactor.go",
+            "tm2/pkg/bft/consensus/reactor_test.go",
+            "tm2/pkg/crypto/keys/keybase.go",
+            "app/fee.go",
+            "app/feed.go",
+            "pkg/oauth/client.go",
+            "docs/consensus/README.md",
+            "pkg/util/strings.go",
+        ];
+        for f in files {
+            write(&dir, f, "package x\n");
+        }
+        // A test beside each code file, so no file scores "no test touched".
+        for d in ["tm2/pkg/crypto/keys", "app", "pkg/oauth", "pkg/util"] {
+            write(&dir, &format!("{d}/x_test.go"), "package x\n");
+        }
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "one"]);
+        let base = git(&dir, &["rev-parse", "HEAD"]);
+        for f in files {
+            write(&dir, f, "package x\nvar y = 1\n");
+        }
+        for d in ["tm2/pkg/crypto/keys", "app", "pkg/oauth", "pkg/util"] {
+            write(&dir, &format!("{d}/x_test.go"), "package x\nfunc TestY(t *testing.T) {}\n");
+        }
+        git(&dir, &["commit", "-qam", "two"]);
+        let head = git(&dir, &["rev-parse", "HEAD"]);
+        let repo = dir.to_string_lossy().into_owned();
+        let none: Vec<String> = Vec::new();
+        let ranked = rank(&repo, &base, &head, &none, &critical(), &BTreeSet::new()).unwrap();
+        let reactor = by_path(&ranked, "tm2/pkg/bft/consensus/reactor.go");
+        assert_eq!(reactor.tier, Tier::Hot, "{reactor:?}");
+        assert!(reactor.signals.contains(&"critical path consensus".to_string()), "{reactor:?}");
+        assert_eq!(by_path(&ranked, "tm2/pkg/crypto/keys/keybase.go").tier, Tier::Hot);
+        assert_eq!(by_path(&ranked, "app/fee.go").tier, Tier::Hot, "the file's own name counts");
+        assert_eq!(by_path(&ranked, "tm2/pkg/bft/consensus/reactor_test.go").tier, Tier::Cold, "a test is never hot");
+        assert_eq!(by_path(&ranked, "docs/consensus/README.md").tier, Tier::Cold, "a doc is ranked by its words");
+        for warm in ["app/feed.go", "pkg/oauth/client.go", "pkg/util/strings.go"] {
+            assert_eq!(by_path(&ranked, warm).tier, Tier::Warm, "a whole segment only: {warm}");
+        }
+        // --critical-paths replaces the defaults.
+        let out = tmp("risk-critical-out").join("risk.json");
+        let args = |list: &str| {
+            vec![repo.clone(), base.clone(), head.clone(), "--critical-paths".into(), list.into(), "--json".into(), out.to_string_lossy().into_owned(), "--out".into(), out.with_extension("md").to_string_lossy().into_owned()]
+        };
+        assert_eq!(risk(&args("util, oauth")), 0);
+        let json = fs::read_to_string(&out).unwrap();
+        let hot = json.split("\"hot\": [").nth(1).unwrap().split(']').next().unwrap();
+        assert_eq!(hot, "\"pkg/oauth/client.go\", \"pkg/util/strings.go\"", "{json}");
+    }
+
     fn by_path<'a>(files: &'a [FileRisk], path: &str) -> &'a FileRisk {
         files
             .iter()
@@ -661,6 +762,26 @@ mod tests {
         );
         assert_eq!(kind_of(".github/workflows/ci.yml", &[]), Kind::Config);
         assert_eq!(kind_of("Dockerfile", &[]), Kind::Config);
+    }
+
+    #[test]
+    fn a_doc_is_a_doc_by_its_extension_never_by_its_folder() {
+        assert_eq!(kind_of("gnovm/pkg/doc/json_doc.go", &[]), Kind::Code);
+        assert_eq!(kind_of("docs/conf.py", &[]), Kind::Code);
+        assert_eq!(kind_of("pkg/license/check.go", &[]), Kind::Code, "a LICENSE-named folder is no doc either");
+        assert_eq!(kind_of("docs/config.yaml", &[]), Kind::Config);
+        for config in ["docs/examples/meet/nginx-routing.conf", "app/setup.cfg", "tox.ini", "deploy/.env", "src/main/resources/app.properties"] {
+            assert_eq!(kind_of(config, &[]), Kind::Config, "{config}");
+        }
+        assert_eq!(kind_of("gnovm/pkg/doc/README.md", &[]), Kind::Doc);
+        assert_eq!(kind_of("notes/plan.txt", &[]), Kind::Doc);
+        assert_eq!(kind_of("docs/x.rst", &[]), Kind::Doc);
+        assert_eq!(kind_of("CHANGELOG", &[]), Kind::Doc);
+        assert_eq!(kind_of("sub/LICENSE.txt", &[]), Kind::Doc);
+        assert_eq!(kind_of("docs/install.sh", &[]), Kind::Code, "a script a user runs is code");
+        for media in ["docs/assets/demo.gif", "docs/assets/panel.png", "src/icons/logo.svg", "web/fonts/x.woff2"] {
+            assert_eq!(kind_of(media, &[]), Kind::Doc, "{media}");
+        }
     }
 
     #[test]
@@ -701,7 +822,7 @@ mod tests {
         git(&dir, &["commit", "-qm", "two"]);
         let head = git(&dir, &["rev-parse", "HEAD"]);
         let words: Vec<String> = KEYWORDS.iter().map(|k| k.to_string()).collect();
-        let files = rank(&dir.to_string_lossy(), &base, &head, &words, &BTreeSet::new()).unwrap();
+        let files = rank(&dir.to_string_lossy(), &base, &head, &words, &critical(), &BTreeSet::new()).unwrap();
         assert_eq!(by_path(&files, "docs/adr.md").tier, Tier::Hot, "{files:?}");
         assert_eq!(by_path(&files, "docs/note.md").tier, Tier::Warm, "{files:?}");
         assert_eq!(by_path(&files, "docs/plain.md").tier, Tier::Cold, "{files:?}");
@@ -716,6 +837,7 @@ mod tests {
             &base,
             &head,
             &words,
+            &critical(),
             &BTreeSet::new(),
         )
         .unwrap();

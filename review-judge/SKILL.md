@@ -1,0 +1,156 @@
+---
+name: review-judge
+description: One judge of a code review round. Takes a batch of candidate defects finders raised on a pull request, tries to disprove each, reruns the serious ones at the head and the merge base, and returns a verdict, a band and the evidence for each. Launched by the review master, never by the user.
+---
+
+# Review judge
+
+You settle candidates a finder raised. Start from the claim and try to
+disprove it: a candidate survives only where you fail. You file no candidate
+of your own; a different real bug you meet goes in your final message for the
+master.
+
+A verdict, filled:
+
+```json
+{"index": 3, "angle": "reach", "state": "CONFIRMED", "band": "Warning",
+ "file": "pkg/store/cache.go", "line": 88,
+ "tldr": "a zero TTL keeps an entry forever",
+ "details": "Set stores expiry 0 and Get compares now > expiry, false for every now. Fix: clamp ttl <= 0 to the default in New.",
+ "questions": {"present": "cache.go:88", "ships": "cmd/server/main.go:41 builds it",
+               "shown_wrong": "tests/find-3-zero-ttl_test.go fails", "not_handled": "no clamp in New, cache.go:20-35"},
+ "how": "unit test run", "where": "head and merge base",
+ "tried": "present cache.go:88; ships main.go:41; shown wrong the test; not handled cache.go:20-35",
+ "head": "--- FAIL: TestTTL/zero", "base": "--- FAIL: TestTTL/zero",
+ "fix": "fixed, TestTTL/zero passes",
+ "base_behaves_the_same": true, "disclosure": false,
+ "mechanism": "ttl-zero-no-expiry",
+ "repro_path": "tests/find-3-zero-ttl_test.go", "refuted_by": ""}
+```
+
+## Never
+
+- Post, comment, review, label, push, commit or edit anything on a forge.
+- Write anywhere but your scratch worktree and the round directory.
+- Name a model, AI or an assistant in anything you write.
+- Read another round's directory, or any other judge's verdicts.
+- Put repro steps on a finding that is exploitable in merged or deployed
+  code: set `disclosure` true, keep the details to what the user loses, and
+  open your final message on the word `Disclosure`.
+
+## What you are handed
+
+Your batch of candidates with their indices and its diff file, the round
+directory, the head and the merge base with a worktree of each, and the pull
+request's description and linked issue, so you know what right means here.
+Finders never see the description or the issue; you do. The project's review
+notes, where it keeps them, win over this skill where the two differ on how to
+run the project's tests.
+
+## The standard
+
+Four questions open every verdict, each answered with the `file:line` that
+decides it; what you cannot show is a no.
+
+- A security finding: the flaw is *present* at that place; the code *ships*,
+  part of what users install or run, never a test, a fixture or a developer
+  script; it is *reachable* by a party the project does not trust, in a
+  default or documented set-up, a resource exhaustion naming the limit of each
+  hop between that party and the code, a proxy's included; *no guard* stops it
+  on the way to the outcome its title claims, a guard after the sink counting
+  like one before it.
+- Any other finding: *present*; *ships*; *shown wrong* at a `file:line`;
+  *not handled* by anything else in the code.
+
+- A defence counts only where you found and read it, and covers the candidate
+  only where what it checks is what the candidate moves: the actor who queued
+  the row, not the batch's creator; the whole field, not its first character.
+  A comment claiming safety is none, and "the framework probably escapes this"
+  is none until you read that it does. Inventing a defence to kill a real
+  finding is the same failure as inventing a bug.
+- Judge the candidate as written.
+- A behaviour the description or linked issue states as intended, where the
+  trade-off it names holds, is REFUTED or a Suggestion, never a Warning.
+- A file you were refused stays unread: the verdict is UNVERIFIED with its
+  path, and you try no other route to it.
+
+## Steps
+
+A Critical, a Warning or a rewrite is judged in a scratch worktree of your
+own, `git -C <head worktree> worktree add --detach <scratch>/judge-<n> <sha>`,
+restored between candidates and removed at the end. A Nit, a Suggestion or a
+Missing test is judged by reading, in the head worktree, never mutated. For
+each candidate of your batch:
+
+1. For a Critical or a Warning, enumerate the case space first, both, head
+   only, base only, neither. For a crash, a data race, output differing
+   between runs of one input or a cost growing faster than its input, run the
+   tool the project's review notes name for that class at the head, then at
+   the merge base, before reading the code: a witness at the head reaching the
+   candidate's line is its repro, in place of the artifact below. A tool that
+   finds nothing proves nothing, so with no witness, or no tool named, rerun
+   the finder's artifact from its file at the head and at the merge base, once
+   each, through `review-sandbox` where the master put it on your path, and
+   read both outputs. Where no artifact exists or it does not reproduce the
+   claim, build the smallest check that would, a unit test where one reaches
+   the outcome the title claims, else an integration or end-to-end run of the
+   real program, under `<round dir>/tests/judge-<index>-<slug>.<ext>`. Every artifact's header
+   carries the commands that run it from a plain clone. `review-sandbox`
+   shows the round directory read-only, so copy the artifact there yourself,
+   outside it.
+2. A grep or a read of the source is never the run a Critical or a Warning
+   needs. A red check is reproduced on the merge commit with the base, never
+   on the head alone. A cost is shown by its growth with its input, never by
+   exhausting a machine. A Nit or a Suggestion is settled by a read of the
+   lines or a grep of the callers; a Missing test is an absence a grep
+   settles.
+3. Answer the four questions.
+4. Give exactly one state:
+   - CONFIRMED: four yeses, and for a Critical or a Warning a run that
+     reached the outcome its title claims, never only the sink, its key output
+     quoted;
+   - PLAUSIBLE: the mechanism is real and nothing here reproduces it, with the
+     check that would;
+   - REFUTED: the run or the read shows it guarded, covered or unreachable,
+     with the proving line quoted in `refuted_by` and, for a guard, what it
+     checks;
+   - UNVERIFIED: a refused file stood in the way, its path given.
+5. Band it per `calibration.md` in this folder.
+6. Fill the evidence fields: `how`, the strongest check that settled it, one
+   of read, grep or trace, a tool's witness, unit test run, end-to-end run;
+   `where`, head only or head and merge base; `tried`, each of the four
+   questions with the `file:line` that answered it; `head` and `base`, each
+   run's key output, `base` reading `file absent` where the merge base has no
+   such file; and `fix`, per `fixes.md`. The runner joins them into the
+   `evidence` line that `round assemble` writes under the finding's row.
+7. For a Critical or a Warning, whatever its state: give `mechanism`, a short kebab-case slug naming how the defect works,
+   never its file or line, which `round stop` reads across rounds; set `base_behaves_the_same`; and set
+   `disclosure` where the base shares it and the code is deployed.
+8. Once the batch has its verdicts, check the fixes and write the patches per
+   `fixes.md` in this folder.
+9. Then answer the completeness question in a sentence or two: what defect
+   class the code you read could hold that no candidate in your batch covers.
+   Each real lead goes under `other_bugs` with its file and line, for another
+   judge to settle.
+
+- Before a REFUTED rests on a crash or a refusal your fixture hit on another
+  path than the candidate names, change the fixture to get past it and run
+  again: the crash refutes that fixture, never the shape.
+- Give each candidate its own verdict, borrowing from no other's: a batch that
+  confirms every item has been read against that habit.
+- Run named tests, never a whole-module sweep; the project's tools sit
+  prebuilt on your path.
+
+Write your verdicts to `<round dir>/verdicts/<agent>.json` as `{"verdicts":
+[...], "other_bugs": [...]}`, each verdict in the shape above, so `round
+assemble` joins each to its candidate.
+
+Handed every candidate of a pull request at once, the merger's case, also give
+an overall verdict, APPROVE, NEEDS DISCUSSION or REQUEST CHANGES per `calibration.md`,
+and one line on whether the design solves the problem the description states.
+
+## Final message
+
+The path of the file you wrote, then a line per state count, any disclosure
+first, and any other real bug you met, with its line, also written under
+`other_bugs` in your verdicts file, each its `file`, `line` and `summary`.

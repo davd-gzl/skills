@@ -7,7 +7,7 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 
 - Finder diff size: no MRCR for this model; AA-LCR 84% and DeepSeek's own flag on sparse long-context retrieval suggest keeping one finder's context near the 128K band where the V4 family's MRCR held flat, roughly 1,500 changed lines with context per finder.
 - Judge batch: about 89k output tokens per agentic task at max (AA) and 1.6–1.8x longer trajectories at max; 5–8 candidates per judge context at `high`, fewer if each reruns a test suite.
-- Effort: finder `high` (75, the 60–80 band recovers most accuracy), judge `high`, `max` only for a candidate that stays unresolved; writer `low`; triage `low`. Vals ran `high` and still placed #2 open-weight on Terminal-Bench 2.1.
+- Effort: finder `high` (75, the 60–80 band recovers most accuracy), judge `high`, `max` only for a candidate that stays unresolved. Vals ran `high` and still placed #2 open-weight on Terminal-Bench 2.1.
 
 ## Sources
 
@@ -54,4 +54,4 @@ Price per 1M tokens
 - OpenCode Go `deepseek-v4.1-flash`: input $0.15–$0.30, output $0.60–$1.20, cached read $0.003–$0.006 (off-peak/peak), monthly limit $60 under a 4x promo. Source: [OpenCode Go](https://opencode.ai/docs/go/).
 - OpenCode usage data: #1 by OpenCode usage last week, 13% token share, 97% of input tokens cached, Jul 30–Sep 23 2026. Source: [OpenCode Data: DeepSeek V4.1 Flash](https://opencode.ai/data/deepseek/deepseek-v4.1-flash).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

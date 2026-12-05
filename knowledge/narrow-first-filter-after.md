@@ -14,4 +14,4 @@ Production reviewers narrow the work with code before any model reads, run one b
 
 Source: the [paper](https://arxiv.org/html/2608.09290v1), [Building a better Bugbot](https://cursor.com/blog/building-bugbot), the [CodeRabbit deep dive](https://www.coderabbit.ai/blog/coderabbit-deep-dive), the [review agents](https://tessl.io/blog/anthropic-launches-ai-code-review-agents-that-scan-pull-requests-for-bugs), the [cost survey](https://blog.codacy.com/ai-code-review-cost-per-pull-request-what-engineering-teams-actually-pay-in-2026).
 
-Changes: `round dispatch` narrows, one agent per bundle reads, a reflector filters; the run-per-claim verifier is the `deep` step, not the default.
+Changes: `round dispatch` narrows and the planner names the files read together before the finders read them.

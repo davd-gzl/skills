@@ -1,5 +1,5 @@
-//! `round check`: the mechanical half of the text pass over a round's draft and overview, so the
-//! pass keeps only the judgement. An em-dash outside a fence, a visible sentence ending in a
+//! `round check`: the mechanical checks over a round's draft and overview, so the master's final
+//! check keeps only the judgement. An em-dash outside a fence, a visible sentence ending in a
 //! question mark, a finding header without its `[gh]` link, a phrase that points at the page
 //! instead of the code, a `Full review:` line, a bullet above the draft's first section, which
 //! post-review.sh never sends, and, over the draft, `claims.md`, `findings.md`,
@@ -10,7 +10,7 @@
 //! event is not the verdict's default, or whose Body names an anchored `path:line`. A round with
 //! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` naming a defect
 //! older than the branch with no issue, no pull request and no disclosure beside it is a hit, since
-//! a row there is where such a finding dies, per *Calibration* in review/output.md. One row per hit
+//! a row there is where such a finding dies, per *Disclosures and older defects* in review.md. One row per hit
 //! into `<round dir>/check.md`,
 //! exit 1 when any hit.
 
@@ -435,7 +435,7 @@ fn older_defects(text: &str) -> Vec<Hit> {
 }
 
 static LOCAL_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(^|[^A-Za-z0-9_./-])((/home/|/Users/|/root/|/tmp/claude|/tmp/agent-workspace|(/[^\s"'`)]*)?/\.worktrees/)[^\s"'`)]*)"#).unwrap()
+    Regex::new(r#"(^|[^A-Za-z0-9_./-])((/home/|/Users/|/root/|/tmp/claude|(/[^\s"'`)]*)?/\.worktrees/)[^\s"'`)]*)"#).unwrap()
 });
 
 /// Every absolute path outside the reviewed repo over the round's record and the overview.
@@ -555,11 +555,11 @@ mod tests {
     fn a_scratch_path_in_a_test_artifact_is_a_hit_and_a_repro_path_is_not() {
         let round = round_with("check-tests", "# Review\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\nFine.\n", "# S\n\nOk.\n\n## TLDR\n");
         fs::create_dir_all(round.join("tests")).unwrap();
-        fs::write(round.join("tests").join("judge-1-x.patch"), "--- a/pkg/a.go\n+++ /tmp/agent-workspace/s/work/judge-1/pkg/a.go\n").unwrap();
+        fs::write(round.join("tests").join("judge-1-x.patch"), "--- a/pkg/a.go\n+++ /tmp/claude-1/s/work/judge-1/pkg/a.go\n").unwrap();
         fs::write(round.join("tests").join("find-2-y.sh"), "go build -o /tmp/gnopreview .\n").unwrap();
         assert_eq!(check_cmd(&[round.display().to_string()]), 1);
         let table = fs::read_to_string(round.join("check.md")).unwrap();
-        assert!(table.contains("tests/judge-1-x.patch | 2 | absolute path: /tmp/agent-workspace/s"), "{table}");
+        assert!(table.contains("tests/judge-1-x.patch | 2 | absolute path: /tmp/claude-1/s"), "{table}");
         assert!(!table.contains("find-2-y.sh"), "a repro's own /tmp output is not a hit: {table}");
     }
 

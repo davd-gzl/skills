@@ -169,8 +169,41 @@ for v in SANDBOX_RO SANDBOX_RW; do
   done
 done
 
+# While the disk holding <cache dir> has less than SANDBOX_MIN_FREE_GB GiB free, a whole number of at
+# most six digits, 20 by default, every other directory there marked over an hour ago goes, oldest
+# first, then the host's Go build cache: a day of new heads fills the disk before any cache reaches
+# three days. A cache a running bwrap holds, under the shared lock run_bwrap takes on it, is skipped
+# whatever its age, and so is one that will not go. The host's cache goes only by an absolute path,
+# where Go's own marker files are in it, it neither holds nor sits in the sandbox's state, holds
+# neither the home nor the workspace, and it is on the short disk's device. Each rebuilds on the next
+# build. A value that is no such number skips the sweep with a message.
+sweep_low_disk() {
+  local dir=$1 keep=$2 low old
+  case ${SANDBOX_MIN_FREE_GB:-20} in ''|*[!0-9]*|???????*) echo "sandbox-run: SANDBOX_MIN_FREE_GB is not a whole number of at most six digits" >&2; return 0;; esac
+  low=$(( 10#${SANDBOX_MIN_FREE_GB:-20} * 1024 * 1024 ))
+  short() { [ "$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $4}')" -lt "$low" ] 2>/dev/null; }
+  while IFS= read -r -d '' old; do
+    short || return 0
+    old=$dir/${old#* }
+    # Its age read again under the lock: a seed renamed onto the path since find listed it stays.
+    chmod u+rwx "$old" 2>/dev/null || true
+    flock -n -x "$old" sh -c '[ -n "$(find "$1" -maxdepth 0 -type d -mmin +60)" ] || exit 0
+      chmod -R u+rwx "$1"; rm -rf "$1"' _ "$old" 2>/dev/null || true
+  done < <(find -P "$dir" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -mmin +60 -printf '%T@ %f\0' 2>/dev/null | sort -zn)
+  short || return 0
+  old=${GOCACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/go-build}
+  case $old in /*) ;; *) return 0;; esac
+  old=$(cd "$old" 2>/dev/null && pwd -P) || return 0
+  [ -f "$old/README" ] && [ -f "$old/trim.txt" ] || return 0
+  ! holds "$old" "$home" && ! holds "$old" "$root" && ! holds "$old" "$state" && ! holds "$state" "$old" || return 0
+  [ "$(stat -c %d "$old" 2>/dev/null)" = "$(stat -c %d "$dir" 2>/dev/null)" ] || return 0
+  chmod -R u+rwx "$old" 2>/dev/null || true
+  rm -rf "$old" 2>/dev/null || true
+  return 0
+}
+
 run_bwrap() {
-  local args d m e gomod fd lock seed rc=0
+  local args d m e gomod fd lock held seed rc=0
   mkdir -p "$state/gocache"
   # A warm cache seeds the key's while it is missing or empty, the warm build's own run leaving it empty, by a copy
   # and never a link, so a test planting an object in its own cache reaches no other tree's. The copy lands whole or
@@ -189,6 +222,7 @@ run_bwrap() {
   # sandbox-gocache-* volumes are not swept. -P: a gocache that is a link leads the sweep nowhere.
   find -P "$state/gocache" -mindepth 1 -maxdepth 1 -type d ! -name "$key" -mmin +4320 \
     -exec chmod -R u+rwx {} + -exec rm -rf {} + 2>/dev/null || true
+  sweep_low_disk "$state/gocache" "$key"
   mkdir -p "$state/gocache/$key"
   touch "$state/gocache/$key"
   exec {lock}>&-
@@ -217,10 +251,17 @@ run_bwrap() {
   done
   # Pipes stand in for the caller's stdout and stderr, which /proc/self/fd would let a test reopen,
   # read and rewrite where they are files. No exec: the trap runs once bwrap returns, status kept.
+  # A shared lock on the key's cache, held here while bwrap runs and closed in bwrap alone, so
+  # sweep_low_disk in another run never removes a cache in use and bwrap's parent stays this shell.
+  # u+rwx first: a test that took its own cache's modes away would leave it unopenable.
+  chmod u+rwx "$state/gocache/$key"
+  exec {held}< "$state/gocache/$key"
+  flock -s "$held"
   bwrap "${args[@]}" --seccomp 9 --chdir "$cwd" \
     --setenv PATH "$path" --setenv HOME /tmp/home --setenv TMPDIR /tmp --setenv GNOHOME /tmp/home/gno \
     --setenv GOCACHE "$state/gocache/$key" --setenv GOPROXY off --setenv GOTOOLCHAIN local \
-    -- "$@" 9< "$tmp/keyring.bpf" < /dev/null > >(cat) 2> >(cat >&2) || rc=$?
+    -- "$@" {held}<&- 9< "$tmp/keyring.bpf" < /dev/null > >(cat) 2> >(cat >&2) || rc=$?
+  exec {held}<&-
   wait
   return $rc
 }

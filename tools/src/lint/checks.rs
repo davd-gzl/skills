@@ -198,7 +198,8 @@ pub fn file_refs(path: &str, bare: &str, kind: Kind) -> Vec<Finding> {
     out
 }
 
-/// The three files a folder skill may name outside its folder, since they bind every agent.
+/// The three files a folder skill may name outside its folder, since they bind every agent, or every one that
+/// publishes.
 const BINDS_EVERY_AGENT: [&str; 3] = ["core.md", "consent.md", "claims.md"];
 
 /// The folder skill a file belongs to: the nearest directory above it holding a `SKILL.md`, so

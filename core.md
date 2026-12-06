@@ -232,9 +232,9 @@ the workspace's own files.
     record the condition reads. This moves no word, hold, refusal or ceiling
     another rule sets.
 13. **A folder skill, `<name>/SKILL.md`, an agent's under `agents/`
-    included, holds everything its agent reads but this file,
-    `skills/consent.md` and `skills/claims.md`, which bind every agent, the
-    consumer's config, the work it acts on and the tools on the path.** Its
-    agent loads no other skill, rule file or script. A step another folder
-    skill holds is never copied: the skill launches a fresh agent on that
-    folder.
+    included, holds everything its agent reads but this file and
+    `skills/claims.md`, which bind every agent, `skills/consent.md`, which
+    binds every agent that publishes, the consumer's config, the work it
+    acts on and the tools on the path.** Its agent loads no other skill,
+    rule file or script. A step another folder skill holds is never copied:
+    the skill launches a fresh agent on that folder.

@@ -1,6 +1,8 @@
 # minimax-m3
 MiniMax's MiniMax M3, released 2026-06-01, open-weight under the MiniMax Community License, a natively multimodal MoE of about 428B parameters with about 23B active and MiniMax Sparse Attention; `opencode/minimax-m3` is the OpenCode Zen id, MiniMax's own API id is `MiniMax-M3`, and the Hugging Face card already points to MiniMax-M3.1-Flash as its newer version. Source: [MiniMax M3 launch post](https://minimax.io/blog/minimax-m3), [MiniMaxAI/MiniMax-M3 README](https://huggingface.co/MiniMaxAI/MiniMax-M3/raw/main/README.md).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: cheap agentic coding and browsing by MiniMax's own numbers, SWE-Bench Pro 59.0% and Terminal-Bench 2.1 66.0%, and BrowseComp 83.5 against Opus 4.7's 79.3, all vendor-reported. Source: [MiniMax M3 launch post](https://minimax.io/blog/minimax-m3), [MiniMax M3 product page](https://minimax.io/models/text/m3).
@@ -68,4 +70,4 @@ Price per 1M tokens
 - OpenCode Go `minimax-m3`: input $0.30, output $1.20, cache read $0.06, rising to $0.60, $2.40 and $0.12 above 512K context. Source: [models.dev api.json](https://models.dev/api.json).
 - Opus 5.5 on AA: input $4.00, output $20.00 per 1M tokens. Source: [AA: Opus 5.5 vs MiniMax-M3](https://artificialanalysis.ai/models/comparisons/claude-opus-5-5-vs-minimax-m3).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

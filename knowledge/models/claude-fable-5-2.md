@@ -1,6 +1,8 @@
 # claude-fable-5-2
 Claude Fable 5.2, Anthropic's Fable-tier model "for demanding reasoning and long-horizon agentic work", priced above the Opus tier, released 2026-11-09; API ID `claude-fable-5-2`, Bedrock `global.anthropic.claude-fable-5-2` on `bedrock-runtime` only. Source: [Claude Fable 5.2 overview](https://platform.claude.com/docs/en/models/fable-5-2/overview).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Ahead of Opus 5.5 on Anthropic's agentic benchmarks, each model at its highest effort with safeguards on: FrontierCode 2.0 49.1% against 45.5%, FrontierSWE v2 69.9% against 62.3%, Terminal-Bench-Science 74.6% against 58.7%, Remote Labor Index 41.3% against 21.3%. Source: [Claude Fable 5.2 and Claude Mythos 5.2](https://www.anthropic.com/news/claude-fable-and-mythos-5-2).
@@ -71,4 +73,4 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - Anthropic docs: removing a large token budget shown in the prompt lowered cost at equal performance on coding tasks at `high` and `xhigh`. Source: [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2).
 - SWE-bench Pro, SWE-bench Verified, SWE-bench Multilingual, Terminal-Bench 4.0, DeepSWE, ProgramBench, MRCR, GraphWalks, AA-Omniscience, prompt injection and reward hacking: no figure found; the launch post names none of them, and the system card PDF exceeded the 10 MB fetch limit and was not read. Source: [Claude Fable 5.2 and Claude Mythos 5.2 System Card](https://www.anthropic.com/document/claude-fable-5-2-mythos-5-2-system-card).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

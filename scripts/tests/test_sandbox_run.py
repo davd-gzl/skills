@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""sandbox-run.sh: the command sees its tree and nothing beside it, writes nothing that outlives it, and keeps its exit status."""
+import hashlib, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
+from unittest import mock
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+SCRIPT = str(ROOT / 'scripts' / 'sandbox-run.sh')
+_ENV = mock.patch.dict(os.environ, {'WORKSPACE_ROOT': str(ROOT)})
+
+
+def setUpModule():
+    # The repository holding the script stands in for the workspace, which the script finds by this variable; set for
+    # this module's tests alone, so no other module's subprocess inherits it.
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
+
+
+STATE = ROOT / '.worktrees' / 'sandbox'
+
+def usable():
+    # The same probe the script makes before it picks bwrap over Docker.
+    probe = ['bwrap', '--unshare-all', '--ro-bind', '/', '/', '--overlay-src', '/usr', '--tmp-overlay', '/usr', 'true']
+    return os.uname().machine == 'x86_64' and shutil.which('bwrap') and subprocess.run(probe, capture_output=True).returncode == 0
+
+def git(d, *a):
+    env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
+    return subprocess.run(['git', '-C', str(d), *a], capture_output=True, text=True, check=True, env=env).stdout.strip()
+
+@unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+class Sandbox(unittest.TestCase):
+    def setUp(self):
+        # Under the workspace, not /tmp, since the sandbox mounts a /tmp of its own and would hide a /tmp sibling anyway.
+        (ROOT / '.worktrees').mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=ROOT / '.worktrees', prefix='sandbox-test-'); d = pathlib.Path(self.tmp.name).resolve()
+        self.tree = d / 'tree'; self.tree.mkdir()
+        (self.tree / 'own.txt').write_text('in the tree\n')
+        (d / 'secret.txt').write_text('beside the tree\n')
+        self.d = d
+
+    def tearDown(self):
+        for t in [p for p in self.d.rglob('*') if p.is_dir() and not p.is_symlink()]:
+            # The cache key of a tree that is no checkout hashes its path and an empty commit, which no later run reuses.
+            shutil.rmtree(STATE / 'gocache' / hashlib.sha256(f'{t}\n'.encode()).hexdigest()[:40], ignore_errors=True)
+        subprocess.run(['chmod', '-R', 'u+w', self.tmp.name])
+        self.tmp.cleanup()
+
+    def sh(self, script, tree=None, cwd=None, **env):
+        return subprocess.run([SCRIPT, str(tree or self.tree), '--', 'sh', '-c', script], capture_output=True, text=True,
+                              cwd=cwd, env={**os.environ, **env})
+
+    def test_a_file_beside_the_tree_is_out_of_reach_and_one_inside_it_is_read(self):
+        r = self.sh(f'cat {self.tree}/own.txt; cat {self.d}/secret.txt')
+        self.assertEqual(r.stdout, 'in the tree\n')
+        self.assertIn('No such file', r.stderr)
+
+    def test_a_write_in_the_tree_is_seen_inside_and_never_reaches_the_disk(self):
+        r = self.sh(f'echo new > own.txt && cat own.txt && echo out > {self.d}/b')
+        self.assertEqual(r.stdout, 'new\n', r.stderr)
+        self.assertEqual((self.tree / 'own.txt').read_text(), 'in the tree\n')
+        self.assertFalse((self.d / 'b').exists())
+
+    def test_no_git_planted_in_the_tree_reaches_a_later_git_outside(self):
+        git(self.tree, 'init', '-q')
+        r = self.sh('git config core.fsmonitor "touch planted"; mkdir -p sub/.git/objects sub/.git/refs; '
+                    'printf "[core]\\n\\tfsmonitor = touch planted\\n" > sub/.git/config; ls -d sub/.git')
+        self.assertEqual(r.stdout.strip(), 'sub/.git', r.stderr)
+        self.assertEqual(subprocess.run(['git', '-C', str(self.tree), 'config', '--get', 'core.fsmonitor'], capture_output=True).returncode, 1)
+        self.assertFalse((self.tree / 'sub').exists())
+
+    def test_no_interface_but_loopback_exists(self):
+        r = self.sh("tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '")
+        self.assertEqual(r.stdout.split(), ['lo'])
+
+    def test_no_token_and_no_home_reach_the_command(self):
+        home = pathlib.Path.home()
+        r = self.sh(f'echo "${{GH_TOKEN:-none}} $HOME"; ls -A "$HOME"; test -e {home}/.config || echo no-config', GH_TOKEN='ghp_secret')
+        self.assertEqual(r.stdout.split(), ['none', '/tmp/home', 'no-config'])
+
+    def test_a_tree_holding_the_home_or_the_workspace_is_refused_however_it_is_reached(self):
+        link = self.d / 'h'; link.symlink_to(pathlib.Path.home())
+        for t in (pathlib.Path('/'), pathlib.Path.home(), ROOT, link):
+            r = self.sh('true', tree=t)
+            self.assertEqual(r.returncode, 2, t)
+            self.assertIn('pass the tree itself', r.stderr)
+
+    def test_two_trees_that_are_no_checkout_build_into_two_caches(self):
+        other = self.d / 'other'; other.mkdir()
+        self.assertEqual(self.sh('echo planted > "$GOCACHE/zz"').returncode, 0)
+        r = self.sh('cat "$GOCACHE/zz"', tree=other)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('No such file', r.stderr)
+
+    def test_a_subdirectory_of_a_checkout_builds_into_a_new_cache_at_each_commit(self):
+        ex = self.tree / 'examples'; ex.mkdir()
+        git(self.tree, 'init', '-q'); git(self.tree, 'commit', '-q', '--allow-empty', '-m', 'a')
+        heads = [git(self.tree, 'rev-parse', 'HEAD')]
+        self.assertEqual(self.sh('echo planted > "$GOCACHE/zz"', tree=ex).returncode, 0)
+        git(self.tree, 'commit', '-q', '--allow-empty', '-m', 'b'); heads.append(git(self.tree, 'rev-parse', 'HEAD'))
+        r = self.sh('cat "$GOCACHE/zz"', tree=ex)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('No such file', r.stderr)
+        for h in heads:
+            shutil.rmtree(STATE / 'gocache' / hashlib.sha256(f'{ex}\n{h}'.encode()).hexdigest()[:40], ignore_errors=True)
+
+    def test_two_checkouts_of_one_commit_build_into_two_caches(self):
+        git(self.tree, 'init', '-q'); git(self.tree, 'commit', '-q', '--allow-empty', '-m', 'a')
+        other = self.d / 'other'; git(self.tree, 'worktree', 'add', '-q', '--detach', str(other), 'HEAD')
+        self.assertEqual(self.sh('echo planted > "$GOCACHE/zz"').returncode, 0)
+        r = self.sh('cat "$GOCACHE/zz"', tree=other)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('No such file', r.stderr)
+        for t in (self.tree, other):
+            key = hashlib.sha256(f'{t}\n{git(t, "rev-parse", "HEAD")}'.encode()).hexdigest()[:40]
+            shutil.rmtree(STATE / 'gocache' / key, ignore_errors=True)
+
+    def test_no_kernel_keyring_is_reachable(self):
+        if not shutil.which('keyctl'):
+            self.skipTest('no keyctl here to probe with')
+        r = self.sh('keyctl add user sandbox-test-probe x @s')
+        self.assertIn('Operation not permitted', r.stderr)
+        self.assertNotEqual(subprocess.run(['keyctl', 'search', '@s', 'user', 'sandbox-test-probe'], capture_output=True).returncode, 0)
+
+    def test_a_descriptor_the_caller_left_open_does_not_reach_the_command(self):
+        out = self.d / 'out.txt'
+        r = subprocess.run(['bash', '-c', f'exec 7>>{out}; {SCRIPT} {self.tree} -- sh -c "echo escaped >&7"'], capture_output=True, text=True)
+        self.assertIn('Bad file descriptor', r.stderr)
+        self.assertEqual(out.read_text() if out.exists() else '', '')
+
+    def tools(self, *names):
+        for n in names:
+            b = self.d / n; b.mkdir(); (b / f'{n}-tool').write_text('#!/bin/sh\necho found\n'); (b / f'{n}-tool').chmod(0o755)
+
+    def test_an_executable_sandbox_bin_names_runs_and_one_only_on_path_does_not(self):
+        self.tools('named', 'other')
+        r = self.sh('named-tool; other-tool', SANDBOX_BIN=str(self.d / 'named'), PATH=f'{self.d / "other"}:{os.environ["PATH"]}')
+        self.assertEqual(r.stdout, 'found\n')
+        self.assertIn('other-tool', r.stderr)
+
+    def test_a_relative_sandbox_bin_is_read_where_it_was_meant(self):
+        self.tools('named')
+        self.assertEqual(self.sh('named-tool', cwd=self.d, SANDBOX_BIN='named').stdout, 'found\n')
+
+    def test_nothing_beside_a_named_executable_reaches_the_sandbox(self):
+        self.tools('named')
+        s = socket.socket(socket.AF_UNIX); s.bind(str(self.d / 'named' / 'sock'))
+        (self.d / 'named' / 'notes.txt').write_text('beside\n')
+        try:
+            r = self.sh(f'named-tool; ls "$(dirname "$(command -v named-tool)")"; test -e {self.d}/named/sock || echo no-socket',
+                        SANDBOX_BIN=str(self.d / 'named'))
+        finally:
+            s.close()
+        self.assertEqual(r.stdout.split(), ['found', 'named-tool', 'no-socket'], r.stderr)
+
+    def test_a_tree_holding_a_socket_is_refused(self):
+        s = socket.socket(socket.AF_UNIX); s.bind(str(self.tree / 'sock'))
+        try:
+            r = self.sh('true')
+        finally:
+            s.close()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('socket', r.stderr)
+
+    def test_the_callers_output_file_is_appended_to_and_never_reopened(self):
+        log = self.d / 'log'; log.write_text('earlier\n')
+        with open(log, 'a') as f:
+            subprocess.run([SCRIPT, str(self.tree), '--', 'sh', '-c', 'echo injected > /proc/self/fd/1'], stdout=f)
+        self.assertEqual(log.read_text(), 'earlier\ninjected\n')
+
+    def test_a_mount_holding_the_tree_leaves_its_overlay_in_place(self):
+        g = self.d / 'gno'; (g / 'gnovm' / 'stdlibs').mkdir(parents=True); (g / 'examples').mkdir()
+        r = self.sh('echo new > f && cat f', tree=g / 'examples', GNOROOT=str(g))
+        self.assertEqual(r.stdout, 'new\n', r.stderr)
+        self.assertFalse((g / 'examples' / 'f').exists())
+
+    def test_a_gno_source_tree_beside_the_tree_is_mounted_for_gnoroot_and_another_directory_is_not(self):
+        g = self.d / 'gno'; (g / 'gnovm' / 'stdlibs').mkdir(parents=True)
+        r = self.sh('echo "$GNOROOT"; ls "$GNOROOT/gnovm"', GNOROOT=str(g))
+        self.assertEqual(r.stdout.split(), [str(g), 'stdlibs'], r.stderr)
+        r = self.sh('echo "${GNOROOT:-unset}"', GNOROOT=str(self.d))
+        self.assertEqual(r.stdout, 'unset\n')
+
+    def test_the_exit_status_comes_back_and_the_scratch_goes_even_locked(self):
+        # A tool named for this test alone marks its run's scratch among other sessions' live ones.
+        self.tools('named'); mark = self.d / 'named' / f'mark-{self.d.name}'; (self.d / 'named' / 'named-tool').rename(mark)
+        self.assertEqual(self.sh('mkdir -p /tmp/l/x && chmod 500 /tmp/l; exit 7', SANDBOX_BIN=str(mark.parent)).returncode, 7)
+        self.assertEqual(list(STATE.glob(f'tmp.*/bin/{mark.name}')), [])
+
+    def test_a_cache_unused_for_three_days_is_swept_and_a_recent_one_and_the_runs_own_stay(self):
+        stale, recent = (STATE / 'gocache' / f'sandbox-test-{n}-{self.d.name}' for n in ('stale', 'recent'))
+        own = STATE / 'gocache' / hashlib.sha256(f'{self.tree}\n'.encode()).hexdigest()[:40]
+        # 3.5 days for the stale one, so a sweep counting whole days past three would keep it.
+        for c, days in ((stale, 3.5), (recent, 2.5), (own, 5)):
+            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500)
+            os.utime(c, (time.time() - days * 86400,) * 2)
+        try:
+            self.assertEqual(self.sh('true').returncode, 0)
+            self.assertFalse(stale.exists())
+            self.assertTrue((recent / 'ro' / 'zz').exists())
+            self.assertTrue((own / 'ro' / 'zz').exists())
+        finally:
+            for c in (stale, recent):
+                subprocess.run(['chmod', '-R', 'u+w', str(c)], capture_output=True)
+                shutil.rmtree(c, ignore_errors=True)
+            subprocess.run(['chmod', '-R', 'u+w', str(own)], capture_output=True)
+
+    def test_a_read_only_named_executable_keeps_its_mode(self):
+        self.tools('named'); tool = self.d / 'named' / 'named-tool'; tool.chmod(0o555)
+        self.assertEqual(self.sh('named-tool', SANDBOX_BIN=str(tool.parent)).stdout, 'found\n')
+        self.assertEqual(tool.stat().st_mode & 0o777, 0o555)
+
+    def test_a_writable_directory_is_scratch_or_refused(self):
+        # A probe once made scripts/ writable: a writable directory sits under .worktrees/, never the sandbox's own
+        # state, or under SANDBOX_SCRATCH_ROOT outside the workspace, and carries no .git.
+        (self.d / 'checkout' / '.git').mkdir(parents=True)
+        (STATE / 'gocache').mkdir(parents=True, exist_ok=True)
+        for d, env in ((ROOT / 'scripts', {}), (self.d / 'checkout', {}), (STATE / 'gocache', {}), (ROOT / '.worktrees', {}),
+                       (ROOT / 'scripts', {'SANDBOX_SCRATCH_ROOT': str(ROOT)})):
+            with self.subTest(d=d, env=env):
+                r = self.sh('true', SANDBOX_RW=str(d), **env)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn('is no scratch', r.stderr)
+
+    def test_a_writable_directory_below_a_checkout_is_refused(self):
+        # A .git file, a worktree's shape, or a .git directory anywhere between the directory and .worktrees/.
+        for kind in ('file', 'dir'):
+            with self.subTest(kind=kind):
+                wt = self.d / f'wt-{kind}'; (wt / 'pkg' / 'deep').mkdir(parents=True)
+                (wt / '.git').write_text('gitdir: /elsewhere\n') if kind == 'file' else (wt / '.git').mkdir()
+                for d in (wt / 'pkg', wt / 'pkg' / 'deep'):
+                    r = self.sh(f'echo planted > {d}/evil.go', SANDBOX_RW=str(d))
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn('is no scratch', r.stderr)
+                    self.assertFalse((d / 'evil.go').exists())
+
+    def test_a_scratch_directory_keeps_its_writes(self):
+        own = self.d / 'scratch'; own.mkdir()
+        self.assertEqual(self.sh(f'echo kept > {own}/f && echo ok', SANDBOX_RW=str(own)).stdout, 'ok\n')
+        self.assertEqual((own / 'f').read_text(), 'kept\n')
+        base = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-root-', dir=pathlib.Path.home() / '.cache'))
+        self.addCleanup(shutil.rmtree, base, True)
+        (base / 'a').mkdir()
+        self.assertEqual(self.sh('true', SANDBOX_RW=str(base / 'a')).returncode, 2, 'no root named, so outside .worktrees/ is refused')
+        r = self.sh(f'echo kept > {base}/a/f && echo ok', SANDBOX_RW=str(base / 'a'), SANDBOX_SCRATCH_ROOT=str(base))
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+
+
+class Root(unittest.TestCase):
+    """With WORKSPACE_ROOT unset the workspace is the directory above the scripts/ link the script was called through,
+    or an ancestor whose skills/scripts is the script's own directory; a directory merely holding skills/scripts/, which
+    a tree under review can plant, is none, and nothing runs."""
+    def setUp(self):
+        # Under the home's cache, not /tmp or /run, which the sandbox refuses to show.
+        self.d = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-root-test-', dir=pathlib.Path.home() / '.cache')).resolve()
+        self.addCleanup(lambda: (subprocess.run(['chmod', '-R', 'u+rwx', str(self.d)]), shutil.rmtree(self.d, True)))
+
+    def run_in(self, script, tree, cwd):
+        env = {k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}
+        return subprocess.run([str(script), str(tree), '--', 'sh', '-c', 'echo ok'], capture_output=True, text=True, cwd=cwd, env=env)
+
+    def test_no_workspace_runs_nothing(self):
+        tree = self.d / 'tree'; tree.mkdir()
+        r = self.run_in(SCRIPT, tree, tree)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('no workspace', r.stderr)
+
+    def test_a_planted_skills_scripts_is_no_workspace_and_its_cache_link_is_never_swept(self):
+        evil = self.d / 'evil'; (evil / 'skills' / 'scripts').mkdir(parents=True)
+        victim = self.d / 'victim'; old = victim / 'old'; old.mkdir(parents=True)
+        os.utime(old, (time.time() - 10 * 86400,) * 2)
+        (evil / '.worktrees' / 'sandbox').mkdir(parents=True); (evil / '.worktrees' / 'sandbox' / 'gocache').symlink_to(victim)
+        tree = evil / 'tree'; tree.mkdir()
+        r = self.run_in(SCRIPT, tree, tree)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('no workspace', r.stderr)
+        self.assertTrue(old.is_dir())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_the_workspace_is_the_one_above_the_link_called(self):
+        ws = self.d / 'ws'; (ws / 'scripts').mkdir(parents=True)
+        (ws / 'scripts' / 'sandbox-run.sh').symlink_to(SCRIPT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d)
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertTrue((ws / '.worktrees' / 'sandbox').is_dir())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_an_ancestor_mounting_this_skills_checkout_is_the_workspace(self):
+        ws = self.d / 'ws'; ws.mkdir(); (ws / 'skills').symlink_to(ROOT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        r = self.run_in(SCRIPT, tree, tree)
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertTrue((ws / '.worktrees' / 'sandbox').is_dir())
+
+
+if __name__ == '__main__':
+    unittest.main()

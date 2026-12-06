@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# round stop for a review round, naming each stage of the round's run that spent turns on a model
+# other than the session's, a harness move or a models.json task the user set, which finishes there, per
+# Launch in skills/review.md, so the retro names it.
+#
+#   ./scripts/round-stop --workflow <workflow dir> --model <session model> <round stop arguments...>
+#
+# Prints each moved stage, then runs ./scripts/round stop with the remaining arguments and takes its
+# exit.
+#
+# -h or --help prints this text and exits 0. Exit codes: round stop's own, per ./scripts/round stop's
+# usage, once it runs; 2, nothing ran: no --workflow or --model, or no agent transcript under the
+# workflow directory.
+set -euo pipefail
+case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
+# The siblings sit beside this file, followed through a consumer's link to it; every path argument stays the caller's.
+here=$(dirname "$(readlink -f "$0")")
+WF=""; MODEL=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --workflow) WF=$2; shift 2;;
+    --model) MODEL=$2; shift 2;;
+    *) break;;
+  esac
+done
+[ -n "$WF" ] && [ -n "$MODEL" ] || { echo "usage: $0 --workflow <dir> --model <id> <round stop arguments...>" >&2; exit 2; }
+[ -d "$WF" ] && ls "$WF"/agent-*.jsonl >/dev/null 2>&1 || { echo "round-stop: no agent transcripts under $WF" >&2; exit 2; }
+moved=$( { "$here/review-retro.py" "$WF" --model "$MODEL" 2>&1 >/dev/null || true; } | MODEL="$MODEL" python3 -c '
+import os, re, sys
+m = os.environ["MODEL"]
+for line in sys.stdin:
+    if line.startswith("review-retro:") and any(x != m for x in re.findall(r"turns on ([^\s,]+)", line)):
+        print(line.rstrip())
+' || true)
+if [ -n "$moved" ]; then
+  printf '%s\n' "$moved" >&2
+  echo "round-stop: a stage ran on a model other than $MODEL; name it in the retro" >&2
+fi
+exec "$here/round" stop "$@"

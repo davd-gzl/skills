@@ -1,6 +1,8 @@
 # qwen3.8-max
 Alibaba's Qwen3.8-Max, announced 2026-08-03, a sparse MoE with 2.4T total and 95B active parameters; the hosted API model is proprietary, and a text-only checkpoint, Qwen3.8-2.4T-A95B, followed on 2026-08-12 under the custom Qwen3.8-Max License; `opencode/qwen3.8-max` is the OpenCode Zen id, Alibaba's own id is `qwen3.8-max`, with a later snapshot `qwen3.8-max-0902`. Source: [Alibaba Unveils Qwen3.8-Max](https://www.alibabacloud.com/blog/alibaba-unveils-qwen3-8-max-its-largest-and-most-capable-flagship-model-to-date_603420), [QwenLM/Qwen3.8 README](https://github.com/QwenLM/Qwen3.8), [Qwen3.8-Max License](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/blob/main/LICENSE), [models.dev models/alibaba/qwen3.8-max](https://github.com/anomalyco/models.dev/blob/dev/models/alibaba/qwen3.8-max.toml).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: agentic coding in a Claude Code harness and long-context recall; Terminal-Bench 2.1 86.6 in Claude Code against Opus 4.8's 84.6 in Terminus 2, MRCR v2 256K 8-needle 92.9 and PaperBench 93.0, all vendor-reported, per *Sources* below. Source: [Qwen/Qwen3.8-2.4T-A95B](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B).
@@ -69,4 +71,4 @@ Price per 1M tokens
 - Model Studio, USD: Singapore and US input $2, output $6, implicit cache $0.25, explicit cache write $2.5, read $0.17; Frankfurt, Virginia global, Tokyo and Hong Kong input $1.65, output $4.951. Source: [Model Studio: Qwen3.8-Max](https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max).
 - Model Studio, CNY: global 12 input and 36 output, international 14.988 and 44.965, one price for thinking and non-thinking up to 1M tokens. Source: [Model inference pricing](https://help.aliyun.com/en/model-studio/model-pricing).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

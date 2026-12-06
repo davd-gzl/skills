@@ -1,6 +1,8 @@
 # glm-5.3
 Z.ai's GLM-5.3, released 2026-08-18 per Z.ai's release notes, open-weight under the GLM-5.3 License, an MIT-style licence adding a security review for model-as-a-service operators over US$10B revenue; a 753B-total, 40B-active MoE post-trained on the GLM-5.2 base; `opencode/glm-5.3` is the OpenCode Zen id, Z.ai's own API id is `glm-5.3`. Source: [Z.ai release notes](https://docs.z.ai/release-notes/new-released), [GLM-5.3 License](https://huggingface.co/zai-org/GLM-5.3/blob/main/LICENSE), [AA: GLM-5.3](https://artificialanalysis.ai/models/glm-5-3).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: agentic coding and vulnerability work at a low price; DeepSWE v1.1 66.9, Terminal Bench 2.1 88.2 and CyberGym 84.5, all vendor-reported at max effort, per *Sources* below. Source: [zai-org/GLM-5.3](https://huggingface.co/zai-org/GLM-5.3).
@@ -78,4 +80,4 @@ Price per 1M tokens
 - OpenCode Zen `glm-5.3`, labelled 60% off with no end date: input $0.56, output $1.76, cached read $0.104, from $1.40, $4.40 and $0.26. Source: [OpenCode Zen](https://opencode.ai/docs/zen/).
 - OpenCode Go `opencode-go/glm-5.3` on models.dev: input $1.4, output $4.4, cache read $0.26; the Go docs page lists no price for it. Source: [models.dev api.json](https://models.dev/api.json), [OpenCode Go](https://opencode.ai/docs/go/).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

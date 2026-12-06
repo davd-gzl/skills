@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+#
+# Runs a command a review's finder or judge sends into a tree the pull request's author wrote, through
+# ./scripts/sandbox-run.sh, showing it this round's directory and the agent's own scratch and nothing
+# else of the workspace, so the author's code reaches no other round's directory:
+#
+#   REVIEW_ROUND_DIR=<round dir> REVIEW_SCRATCH=<the agent's scratch> [REVIEW_SCRATCH_ROOT=<scratch root>]
+#     review-sandbox <tree> -- <command> [args...]
+#
+# The round directory, which setup made, is read-only inside; REVIEW_SCRATCH alone takes writes that
+# stay, created where missing, and it must sit under the workspace's .worktrees/ or under
+# REVIEW_SCRATCH_ROOT outside the workspace, with no .git in or above it. An artifact reaches the
+# round's tests/ by the agent's own copy, outside the sandbox. Everything else is sandbox-run.sh's:
+# the tree's writes vanish, no network, no home, no token, SANDBOX_BIN and GNOROOT passed through, and
+# its scope, a Go head's tests today. scripts/workflows/review-pipeline.js exports the three
+# variables in each finder's and judge's shell and puts this directory at the end of PATH. The
+# workspace is sandbox-run.sh's: WORKSPACE_ROOT, which setup's toolchain_env exports, else the
+# directory above the scripts/ link this was called through, else the nearest directory at or
+# above the current one whose skills/scripts is this file's own directory.
+#
+# -h or --help prints this text and exits 0. Exit codes: sandbox-run.sh's, the command's own status
+# once it runs; 2, nothing ran: no <tree> -- <command>, REVIEW_ROUND_DIR or REVIEW_SCRATCH unset, no
+# round directory, no workspace found, a scratch that is no scratch, or any refusal of sandbox-run.sh's.
+set -euo pipefail
+case "${1:-}" in -h|--help) sed -n '3,23p' "$0" | sed 's/^# \?//'; exit 0;; esac
+[ -n "${1:-}" ] && [ "${2:-}" = -- ] && [ -n "${3:-}" ] || { sed -n '3,23p' "$0" | sed 's/^# \?//'; exit 2; }
+round=${REVIEW_ROUND_DIR:-}
+scratch=${REVIEW_SCRATCH:-}
+[ -n "$round" ] && [ -n "$scratch" ] || { echo "review-sandbox: REVIEW_ROUND_DIR and REVIEW_SCRATCH name the round's directory and the agent's scratch; the runner exports both" >&2; exit 2; }
+[ -d "$round" ] || { echo "review-sandbox: no round directory at $round" >&2; exit 2; }
+# sandbox-run.sh sits beside this file, followed through a consumer's link to it.
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
+# The workspace, never a directory merely holding skills/scripts/, which a tree under review can plant:
+# WORKSPACE_ROOT; else the directory above the link this was called through, where that link sits in a
+# scripts/ directory; else the nearest directory at or above the current one whose skills/scripts is
+# this file's own directory.
+if [ -n "${WORKSPACE_ROOT:-}" ]; then
+  root=$(cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P) || { echo "review-sandbox: no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
+elif [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then
+  root=$(cd "$(dirname "$0")/.." && pwd -P)
+else
+  root=""; d=$(pwd -P)
+  while [ "$d" != / ]; do
+    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { root=$d; break; }
+    d=$(dirname "$d")
+  done
+  [ -n "$root" ] || { echo "review-sandbox: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
+fi
+home=$(cd "$HOME" && pwd -P)
+# The same rule sandbox-run.sh holds a writable directory to, checked before mkdir makes the path.
+holds() { [ "$1" = / ] || case "$2/" in "$1"/*) true;; *) false;; esac; }
+s=$(realpath -m "$scratch")
+ok=""; top=""
+case "$s/" in */.git/*) ;; *)
+  if holds "$root/.worktrees" "$s" && [ "$s" != "$root/.worktrees" ] && ! holds "$root/.worktrees/sandbox" "$s"; then top=$root/.worktrees
+  elif [ -n "${REVIEW_SCRATCH_ROOT:-}" ]; then
+    r=$(realpath -m "$REVIEW_SCRATCH_ROOT")
+    if ! holds "$root" "$r" && ! holds "$r" "$root" && ! holds "$r" "$home" && holds "$r" "$s" && [ "$s" != "$r" ]; then top=$r; fi
+  fi;;
+esac
+# Nothing from the scratch up to its root is a checkout: a .git file, a worktree's, or a .git directory on the way.
+if [ -n "$top" ]; then
+  ok=1; d=$s
+  while :; do
+    [ -e "$d/.git" ] && { ok=""; break; }
+    { [ "$d" = "$top" ] || [ "$d" = / ]; } && break
+    d=$(dirname "$d")
+  done
+fi
+[ -n "$ok" ] || { echo "review-sandbox: $scratch is no scratch: it is not under the workspace's .worktrees/ or REVIEW_SCRATCH_ROOT, or a .git sits in it or above it" >&2; exit 2; }
+mkdir -p "$s"
+WORKSPACE_ROOT=$root SANDBOX_RO=$round SANDBOX_RW=$s SANDBOX_SCRATCH_ROOT=${REVIEW_SCRATCH_ROOT:-} exec "$here/sandbox-run.sh" "$@"

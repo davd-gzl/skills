@@ -1,6 +1,8 @@
 # kimi-k3.1-pro
 Moonshot AI's Kimi K3.1 Pro, released 2026-10-23, open-weight under the Kimi K3.1-Pro License, an MIT-style grant with a separate agreement above $20M a year of model-as-a-service revenue, a 2.8T MoE with 104B active, the first model of the K3.1 series post-trained from Kimi K3; `opencode/kimi-k3.1-pro` is the OpenCode Zen id, Moonshot's own API id is `kimi-k3.1-pro`. Source: [moonshotai/Kimi-K3.1-Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro), [LICENSE](https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/main/LICENSE), [models.dev api.json](https://models.dev/api.json).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: long agentic terminal work at half Opus 5.5's output price; Terminal-Bench 4.1 68.2% against Opus 5.5 max's 59.1% on the same Artificial Analysis run, and Terminal-Bench 4.0 63.64% at #4 of 70 on Vals. Source: [AA: K3.1 Pro vs Opus 5.5](https://artificialanalysis.ai/models/comparisons/kimi-k3-1-pro-vs-claude-opus-5-5), [Vals AI: Kimi K3.1 Pro](https://www.vals.ai/models/kimi_kimi-k3.1-pro).
@@ -70,4 +72,4 @@ Price per 1M tokens
 - Moonshot: batch billed at 60% of the standard price; cache writes billed by 5-minute or 1-hour TTL; no long-context tier; the page's rate table did not load. Source: [Kimi pricing](https://platform.kimi.ai/docs/pricing/chat).
 - OpenCode Data: #17 by tokens last week, 1.2T tokens, 96.3% of input tokens cached, 2026-10-23 to 2026-11-30; it lists $4.00 input and $20.00 output, matching models.dev's Highspeed rate, against Zen's $2 and $10. Source: [OpenCode Data: Kimi K3.1 Pro](https://opencode.ai/data/moonshotai/kimi-k3-1-pro).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

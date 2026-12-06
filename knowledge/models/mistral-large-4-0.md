@@ -1,6 +1,8 @@
 # mistral-large-4-0
 Mistral Large 4, Mistral's open-weight flagship: a hybrid instruct-and-reasoning mixture-of-experts model with image input, version v26.10, public preview 2026-10-06 and open-weight release 2026-10-29; API ID `mistral-large-4-0`, also served as `mistral-large-4` and under the alias `mistral-large`; licence Mistral Ecosystem Open-Weight License. Source: [Mistral Large 4](https://docs.mistral.ai/models/mistral-large-4-0.md), [Mistral AI news](https://mistral.ai/news).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: agentic coding among open-weight models and defensive security work. Mistral ranks it first among open-weight models on Terminal-Bench 4.0 at 41%, and its preview's reproduce-and-patch score of 82% stands where Mistral says Claude Opus 5.5 scores near zero by refusing the task. Source: [Le Chonk: Built for Coders, Trusted by Defenders.](https://mistral.ai/news/mistral-large-4-oss/), [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4).
@@ -23,6 +25,36 @@ Mistral Large 4, Mistral's open-weight flagship: a hybrid instruct-and-reasoning
 - Benign security work: Mistral says it handles defensive tasks "without unnecessary refusals" and that its guardrails separate defensive from offensive requests. In live traffic Mistral saw it refuse black-box attacks against live targets and is tightening guardrails; penetration testing and red-teaming go to a separate vetted variant. No refusal rate on benign security prompts is published. Vals ran it on CyberOffense with no relaxed-safeguards mark, so it worked attack ranges there. Source: [Le Chonk: Built for Coders, Trusted by Defenders.](https://mistral.ai/news/mistral-large-4-oss/), [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4), [Vals AI: CyberOffense](https://www.vals.ai/benchmarks/cyber_offense).
 - No published figure found this run: CyberGym on its original harness, CVE-Bench, SEC-Bench, SEC-Bench Pro, ExploitGym, CyScenarioBench, CVE rediscovery, NYU CTF Bench, InterCode-CTF, Vals CyberBench v1.1, which lists no Mistral row, and CWE-Bench-AA or DeepsecBench-AA as separate components. Source: [Vals AI: CyberBench](https://www.vals.ai/benchmarks/cyber), [Mistral-Large-4-1T-A52B](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B).
 - Inference: it fits reproducing an exploit and writing the patch, the two steps CyberGym-E2E-AA and Cybench measure, and the steps a Claude stage refuses. Finding vulnerabilities in a review is weaker: cwe-bench 46.3 sits below DeepSeek V4.1 Flash 1017's 57 in `deepseek-v4.1-flash.md`, and Booz Allen's matched-recall claim carries no number. Threat modelling has no benchmark, so it is untested. Source: [Mistral-Large-4-1T-A52B](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B), [deepseek-ai/DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017), [Le Chonk: Built for Coders, Trusted by Defenders.](https://mistral.ai/news/mistral-large-4-oss/)
+
+## Measured here
+
+Measured as a review judge on 20 findings, 10 real and 10 not real, where
+"not real" means this workspace's Claude judges had REFUTED it: a wrong
+CONFIRM below disagrees with those judges, not with a ground truth. Each was
+judged blind at `high` effort, given `review-judge/SKILL.md` and
+`calibration.md`, the finder's candidate and a head and merge-base tree.
+
+| | |
+| --- | --- |
+| Real bugs wrongly REFUTED | 0 of 10 |
+| Not-real candidates wrongly CONFIRMED | 5 of 10 |
+| PLAUSIBLE or UNVERIFIED | none |
+| Agreement | 15 of 20 |
+| Cost | $2.35 in all, about $0.12 a case |
+| Wall time | median 339 s, max 825 s |
+
+All 20 ran `go test` or `go build`, 19 at head and merge base.
+
+Each wrong CONFIRM reran or rebuilt a check that reached the sink, then
+stopped before the reach or cause question the true refutation rested on.
+
+Limits:
+
+- Every real case shipped with the finder's working artifact, so 10 of 10
+  shows it reruns a repro and reads it, not that it builds one.
+- One run per case: run-to-run variance is unmeasured.
+- Four of the five wrong confirms came on candidates that shipped an artifact;
+  one of five on question-shaped hypotheses.
 
 ## Inference for review stages, not measured here
 
@@ -56,4 +88,7 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - Preview Surge AI blind human coding eval on a 1-5 scale 3.74, second of five, behind Claude Opus 5 at 4.22. Source: [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4).
 - Preview multimodal: Dense 200 visual grounding 42%, against 41% for GPT-6-Astra. Source: [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: the review runner runs the second family as one extra finder on a
+critical bundle, per *Sizing* in `skills/review.md`, and never as a judge,
+since it confirmed 5 of the 10 findings the Claude judges refuted, on one run
+each. Re-measure when a new second-family model is set.

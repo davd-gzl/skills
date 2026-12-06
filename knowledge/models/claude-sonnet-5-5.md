@@ -1,6 +1,8 @@
 # claude-sonnet-5-5
 Claude Sonnet 5.5, Anthropic's current Sonnet-tier model, which the docs call "the best combination of speed and intelligence", released 2026-09-28; API ID `claude-sonnet-5-5`, Bedrock `anthropic.claude-sonnet-5-5`. Source: [Claude Sonnet 5.5 overview](https://platform.claude.com/docs/en/models/sonnet-5-5/overview).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at everyday coding, agent and enterprise work, and best at well-scoped tasks, bug fixing and polished documents; on Terminal-Bench 4.0 it scores 70.6%, above Opus 5.5's 66.4% at xhigh. Source: [Claude Sonnet 5.5 overview](https://platform.claude.com/docs/en/models/sonnet-5-5/overview), [Introducing Claude Sonnet 5.5](https://www.anthropic.com/claude-sonnet-5-5).
@@ -59,4 +61,4 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - It occasionally calls a tool by a name differing only in letter case, or passes a parameter under a slightly different name. Source: [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5).
 - On dense charts, crop or zoom tools at `high` read more accurately than no tools at `max`, at a fraction of the cost. Source: [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

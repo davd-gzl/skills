@@ -126,12 +126,12 @@ def unpushed_gitlinks(top, cwd):
 
 # What the user typed this turn: the prompt that opened it and every message queued into it
 # while it ran. A publish, a push outside the standing list and a forced push each wait for
-# their word there, per Invariants 1, 2, 3 and 8 of the workspace AGENTS.md.
+# their word there, per Invariants 1, 2, 3 and 8 of skills/core.md.
 #
 # This is a net for an honest agent's slip, read from the command's text, and never a sandbox: a
 # shell can send a push in more forms than a reading can follow, a script generated at run time
 # for one. Where the reading cannot place a push it asks for the word; the words themselves, in
-# AGENTS.md, stay the control.
+# core.md and the workspace's standing words, stay the control.
 NOT_TYPED = ('<task-notification', '<command-', '<local-command-', '<system-reminder', '[SYSTEM NOTIFICATION',
              'Another Claude session sent a message:', '<cross-session-message', '<side-sessions-event',
              '<ci-monitor-event', 'Background (from the session that started this one)')
@@ -170,7 +170,7 @@ def turn_text(transcript):
         return ''
     # A turn the API killed never finished: a retry typed after it resumes that turn, so the
     # words given there still hold, however many retries it took. A question asked while the
-    # request's work still runs ends no word either, per Consent in the workspace AGENTS.md.
+    # request's work still runs ends no word either, per Consent in skills/core.md.
     k = len(starts) - 1
     while k > 0 and (RETRY.match(starts[k][1]) and _died(rows[starts[k - 1][0]:starts[k][0]])
                      or _status_question(starts[k][1]) and _still_running(rows, raws, starts[k][0])):
@@ -268,24 +268,22 @@ def _typed(e):
 # commands/<namespace>/ gives it; typed prose gives none. Each leading argument that is one of the command's FLAGS,
 # the arguments its file lists, gives its words too, and the first other word, a target, ends them:
 # `/ws:push delete` pushes and deletes, `/ws:review ai o/r#5` posts, `/ws:fix merge conflict` merges nothing.
-# `/ws:push` sends everything the closing block named.
+# `/ws:push` pushes what the closing block named and posts nothing; `/ws:post` pushes what its draft links, then posts.
 NAMESPACE = 'ws:'
 COMMANDS = {
-    'push': {'push'}, 'post': {'post'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
+    'push': {'push'}, 'post': {'post', 'push'}, 'upload': {'upload'}, 'merge': {'merge', 'ready'}, 'close': {'close'},
     'delete': {'delete'}, 'ready': {'ready'}, 'review': set(), 'fix': set(),
 }
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
-             **{w: {w} for w in ('delete', 'merge', 'close', 'ready')}},
+             **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': set()},
-    'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
-PUSH_COVERS = {'push', 'post', 'upload', 'ready'}
-# review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
-# no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
-# command's leading arguments listed here.
-PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}}
+# own-merge allows a plain `gh pr merge` on a repository the user's login owns and nothing else a merge word allows:
+# no push, no --auto, no --admin, no branch delete. It holds only beside the command's leading arguments listed here.
+PINNED_MERGE_BESIDE = {'fix': {'quick'}}
 
 
 def _command(word):
@@ -310,9 +308,9 @@ def command_words(text):
                     break
                 led.append(a)
                 words |= flag
-            # `/ws:review merge` merges one round's pull request: beside a scope, a dry run or a `set` it merges nothing.
+            # `/ws:fix quick` merges the fix it finishes: beside another argument or a `set` it merges nothing.
             if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[len(led):len(led) + 1] == ['set']:
-                words -= {'review-merge', 'own-merge'}
+                words -= {'own-merge'}
             given |= words
     return given
 
@@ -323,11 +321,8 @@ def gives_force(text):
 
 
 def gives(text, word):
-    """The turn gives the word: a slash command gives it, or `/ws:push`, which carries every word it covers."""
-    words = command_words(text)
-    if 'push' in words:
-        words |= PUSH_COVERS
-    return word in words
+    """The turn gives the word: one of its slash commands gives it."""
+    return word in command_words(text)
 
 
 # A Co-authored-by trailer is refused only where it names a model or a bot: a human reviewer whose
@@ -607,6 +602,41 @@ def own_login():
         return None
 
 
+def merges_off():
+    """Whether the consumer's workspace.json sets `merges` to anything but true: then this gate refuses every merge
+    command it sees, whatever word. With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
+    workspace.json that is not a valid JSON object, turns them off."""
+    try:
+        return json.loads((root() / 'workspace.json').read_text()).get('merges', True) is not True
+    except OSError:
+        return False
+    except (ValueError, AttributeError):
+        return True
+
+
+# Under merges off, a command reaching GitHub that names a merge by any route, or a GraphQL query the gate cannot read.
+MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
+                         r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
+UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
+
+
+def merge_refused(cmd, needs):
+    """The refusal under merges off, else None; turning auto-merge off is no merge and stays allowed."""
+    if UNMERGE_ONLY.match(cmd) or not merges_off():
+        return None
+    calls_out = re.search(r'(^|[|;&(]|&&|\|\|)\s*(\S+=\S*\s+)*(gh|curl|wget|http)\b', cmd)
+    if any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd)):
+        return ('a pull request merge, which workspace.json turns off with "merges": false, per Invariant 1 of '
+                'skills/core.md; the user merges it by hand or sets the key back.')
+    return None
+
+
+def _own_unforked(repo):
+    """Whether the user's login owns the repository and GitHub says it is no fork; a failed lookup says no."""
+    login = own_login()
+    return bool(login and repo) and repo.split('/')[0] == login and _gh_api(f'repos/{repo}', '.fork') == 'false\n'
+
+
 def _closes_own_quietly(t, cwd, line=''):
     """Whether a gh pr close targets only the user's own repositories and says nothing and deletes nothing."""
     login, repos = own_login(), _gh_repos(t, cwd, line)
@@ -715,7 +745,7 @@ def publish_words(cmd, cwd=None):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
             continue
         name = os.path.basename(t[0])
-        # A draft on a repository listed in standing_publish_draft waits for no word, per Consent in AGENTS.md.
+        # A draft on a repository listed in standing_publish_draft waits for no word, per the workspace's *Standing words*.
         pos = [x for x in t[1:] if not x.startswith('-')]
         if name == 'post-fix.sh' and _post_fix_opens_draft(t, cwd):
             continue
@@ -744,6 +774,11 @@ def publish_words(cmd, cwd=None):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= own:
                 continue
+        # A new issue on a repository the user's login owns, no fork, waits for no word, per Consent in core.md.
+        if verb == ('issue', 'create'):
+            repos = _gh_repos(t, cwd, cmd)
+            if repos and all(_own_unforked(r) for r in repos):
+                continue
         if verb == ('pr', 'create') and {'--draft', '-d'} & set(t):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= standing_publish_draft():
@@ -764,9 +799,9 @@ def publish_words(cmd, cwd=None):
             flags = [a.split('=')[0] for a in t]
             unwatched = any(a in ('--auto', '--admin', '--delete-branch', '--disable-auto') or re.fullmatch(r'-[a-zA-Z]*d[a-zA-Z]*', a)
                             for a in flags) or '--match-head-commit' not in flags
-            repos, login = _gh_repos(t, cwd, cmd), own_login()
-            owned = bool(login and repos) and all(r.split('/')[0] == login for r in repos)
-            needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
+            repos = _gh_repos(t, cwd, cmd)
+            owned = bool(repos) and all(_own_unforked(r) for r in repos)
+            needs.append({'merge'} if unwatched else {'merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
@@ -826,7 +861,7 @@ def publish_words(cmd, cwd=None):
             method = method or ('POST' if fields or has_input else 'GET')
             if method == 'GET':
                 continue
-            # An open pull request's own body or title edit goes up unasked, per Consent in AGENTS.md.
+            # An open pull request's own body or title edit goes up unasked, per Consent in skills/core.md.
             keys = {v.split('=', 1)[0] for v in fields}
             repo = norm_repo('/'.join(path.lstrip('/').split('/')[1:3])) if path.lstrip('/').startswith('repos/') else ''
             if '{owner}' in path or '{repo}' in path:
@@ -846,7 +881,8 @@ def publish_words(cmd, cwd=None):
             edit = re.search(r'/issues/[^/]+/(labels|assignees)(/|$)|/pulls/[^/]+/requested_reviewers/?$', path)
             if method == 'DELETE' and not edit:
                 needs.append({'delete'})
-            # A merge, a close and a new issue keep their own words on the user's repositories too.
+            # A merge and a close keep their own words on the user's repositories too, and so does a new
+            # issue on any repository the user's login does not own or that is a fork.
             elif re.search(r'/pulls/[^/]+/merge/?$', path):
                 needs.append({'merge'})
             elif 'state=closed' in fields or re.search(r'"state"\s*:\s*"closed"', body := (
@@ -856,7 +892,10 @@ def publish_words(cmd, cwd=None):
                 # an --input file the gate cannot read could carry anything
                 needs.append({'post'})
             elif method == 'POST' and re.search(r'/issues/?$', path):
-                needs.append({'post'})
+                # `{owner}/{repo}` may resolve to any remote, so every one must be the user's own.
+                targets = _remote_repos(cwd) if ('{owner}' in path or '{repo}' in path) and cwd else {repo}
+                if not (targets and all(_own_unforked(r) for r in targets)):
+                    needs.append({'post'})
             elif repo in own and re.search(r'/(pulls|issues)(/|$)', path):
                 continue
             elif repo in standing_publish_draft() and not keys & {'state', 'draft', 'base'} \
@@ -1088,16 +1127,19 @@ def refusal(cmd, payload):
     for msg in commit_messages(cmd):
         if MARKER.search(msg):
             return ('an AI-authorship marker in a commit or post message: no Co-Authored-By naming a model, no "Generated with", '
-                    'no "Assisted by AI", per Invariant 7 of the workspace AGENTS.md.')
+                    'no "Assisted by AI", per Invariant 7 of skills/core.md.')
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
-        return 'a forced sync resets a remote branch, which Invariant 8 of the workspace AGENTS.md never allows.'
+        return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'
+    if why := merge_refused(cmd, needs):
+        return why
     standing = {norm_repo(x) for x in standing_push()}
     draft_only, login = standing_push_draft(), own_login()
     pushes = []
     for r, f, d, branches in push_targets(cmd, payload.get('cwd')):
         # A draft pull request's branch goes up unasked on a repository the user owns, and a ready one's waits for
-        # push where the standing word covers drafts alone, per Consent; no pull request keeps the standing list's answer.
+        # push where the standing word covers drafts alone, per the workspace's standing words; no pull request keeps the
+        # standing list's answer.
         state = None
         if not (f or d) and r and branches and (r in draft_only or (r not in standing and r.split('/')[0] == login)):
             state = head_pr_state(r, branches)
@@ -1114,19 +1156,19 @@ def refusal(cmd, payload):
     for need in needs:
         if not any(gives(text, w) for w in need):
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
-                    'per Invariants 1 and 2 of the workspace AGENTS.md. Show the draft and name the word.')
+                    'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.')
     for repo, forced, deleted, ready, own_head in pushes:
         if deleted and not gives(text, 'delete'):
-            return 'a branch delete, which waits for its word, delete, per Invariant 1 of the workspace AGENTS.md.'
+            return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'
         if forced and not gives_force(text):
-            return 'a forced push, which waits for approval in the turn, per Invariant 8 of the workspace AGENTS.md.'
+            return 'a forced push, which waits for approval in the turn, per Invariant 8 of skills/core.md.'
         pushed = gives(text, 'push') or (own_head and not (forced or deleted) and gives(text, 'merge'))
         if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
-                    'covers a draft pull request\'s branch alone, per Consent in the workspace AGENTS.md.')
+                    'covers a draft pull request\'s branch alone, per the workspace\'s standing words.')
         if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
-                    'turn does not name with push, per Consent in the workspace AGENTS.md.')
+                    'turn does not name with push, per Consent in skills/core.md.')
     return None
 
 

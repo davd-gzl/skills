@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#
+# Refuse text bound for a public repository that carries a secret or a private name.
+# The scan is scrub.sh's, beside this file: its secret shapes, read from its own line, and the
+# private_names of the consumer's workspace.json, whole words, any case. scrub.sh reads commits
+# only, so a script that sends text, post-review.sh among them, pipes it here first. Exit 1 on a
+# hit, naming each, or when the visibility cannot be read; 2 when no workspace is found to read
+# the names from; 0 otherwise, a private repository unscanned.
+#
+#   ./scripts/scrub-text <owner/repo> [<file>]     the text on stdin, or in <file>
+#
+# SCRUB_NAMES names the json file, default workspace.json at the workspace's root: WORKSPACE_ROOT,
+# else the directory above the scripts/ link this was called through, else the nearest directory
+# at or above the current one whose skills/scripts is this file's own directory. Never one merely
+# holding skills/scripts/: a nested worktree or a tree under review holds its own.
+set -euo pipefail
+repo=${1:?usage: scrub-text <owner/repo> [<file>]}
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
+workspace_root() {
+  local d
+  if [ -n "${WORKSPACE_ROOT:-}" ]; then (cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P); return; fi
+  if [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then (cd "$(dirname "$0")/.." && pwd -P); return; fi
+  d=$(pwd -P)
+  while [ "$d" != / ]; do
+    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { echo "$d"; return; }
+    d=$(dirname "$d")
+  done
+  return 1
+}
+# Read whole before any exit, so a writer piping in never meets a closed pipe under pipefail.
+text=$(cat "${2:-/dev/stdin}")
+private=$(gh api "repos/$repo" --jq .private 2>/dev/null) || private=""
+case "$private" in
+  true) exit 0 ;;
+  false) ;;
+  *) echo "scrub-text: cannot read whether $repo is public, so nothing is sent" >&2; exit 1 ;;
+esac
+secrets=""
+eval "$(grep -m1 '^secrets=' "$here/scrub.sh")"
+[ -n "$secrets" ] || { echo "scrub-text: no secrets= line in $here/scrub.sh, so nothing is sent" >&2; exit 1; }
+file=${SCRUB_NAMES:-}
+if [ -z "$file" ]; then
+  root=$(workspace_root) || { echo "scrub-text: no workspace to read private_names from: set WORKSPACE_ROOT or SCRUB_NAMES, or call this through the workspace's scripts/ link; nothing is sent" >&2; exit 2; }
+  file=$root/workspace.json
+fi
+names=$(python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("private_names",[])))' "$file") \
+  || { echo "scrub-text: cannot read private_names from $file, so nothing is sent" >&2; exit 1; }
+# A secret is named by its line, never printed: the terminal is one more place it would land.
+hits=$(grep -nE "$secrets" <<<"$text" | sed 's/:.*/: a secret shape/' || true)
+# Fixed strings, one a line, so a name holding a regex character still matches and never breaks the scan.
+if [ -n "$names" ]; then hits+=$'\n'$(grep -noiwF -f <(printf '%s\n' "$names") <<<"$text" | sed 's/:/: private name /' || true); fi
+hits=$(sed '/^$/d' <<<"$hits")
+[ -z "$hits" ] && exit 0
+sed "s/^/scrub-text: $(printf '%s' "$repo" | sed 's/[\/&]/\\&/g') is public, line /" <<<"$hits" >&2
+echo "scrub-text: nothing is sent; take each out of the text" >&2
+exit 1

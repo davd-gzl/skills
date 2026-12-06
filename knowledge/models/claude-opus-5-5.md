@@ -1,6 +1,8 @@
 # claude-opus-5-5
 Claude Opus 5.5, Anthropic's current Opus-tier model (the docs' default recommendation "for most workloads"), released 2026-09-22; API ID `claude-opus-5-5`, Bedrock `anthropic.claude-opus-5-5`. Source: [Claude Opus 5.5 overview](https://platform.claude.com/docs/en/models/opus-5-5/overview).
 
+This note is the result of the author's own test and reading of the sources it cites, not absolute proof of how the model behaves.
+
 ## For picking
 
 - Good at: long agentic coding and code review; first on Vals' Terminal-Bench 4.0 and Vals Index when fetched on 2026-09-24, SWE-bench Pro 89.9% against Fable 5.1's 81.2%, and code review recall 72% against Opus 5's 56%, per *Sources* below.
@@ -31,7 +33,7 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 
 - Finder diff size: no measurement links recall to diff size. Inference: keep a finder at or below about 1,000 changed lines with context, so its input stays near the ~60k-token review size CodeRabbit measured on Opus 5 ([CodeRabbit Opus 5](https://www.coderabbit.ai/blog/opus-5-model-review)). ProgramBench at up to 1M says long context holds for coding, not for bug recall.
 - Judge batch: no data. Inference: 3-5 candidates per context, each tracked as a checklist item, because the model tends to end a turn with a text report while items are still open ([Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)).
-- Effort: finder `medium` (CodeRabbit's lower-effort pipeline had recall 63.8% against 62.5% for the higher one, and FrontierCode peaks at medium), with `high` for a second pass on hard code (Max caught 10/13 hard cases, Standard 8/13). Judge rerunning a check: `medium`, since the default already matches Opus 5 at `high`. Writer: `low`. Triage: `low`. Avoid `xhigh`/`max` without a measured gain: they think more per turn than Opus 5 did.
+- Effort: finder `medium` (CodeRabbit's lower-effort pipeline had recall 63.8% against 62.5% for the higher one, and FrontierCode peaks at medium), with `high` for a second pass on hard code (Max caught 10/13 hard cases, Standard 8/13). Judge rerunning a check: `medium`, since the default already matches Opus 5 at `high`. Avoid `xhigh`/`max` without a measured gain: they think more per turn than Opus 5 did.
 
 ## Sources
 
@@ -74,4 +76,4 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - Anthropic docs: "tends to get to work quickly" and can miss context the task did not point to, unless told to explore first. Source: [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5).
 - Hallucination: AA-Omniscience net score 0.58, ahead of every other Claude model. Source: [Claude Opus 5.5 System Card](https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf).
 
-Changes: the reading the triage plans for a round on this model, *Triage* in `skills/review/stages.md`: finder groups, judge batches and each stage's effort, read here through `./scripts/review-setup.sh --model`.
+Changes: none; no stage of the review reads this note.

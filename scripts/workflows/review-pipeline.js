@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on a critical bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
-    { title: 'Verify', detail: 'judges on skills/review-judge/SKILL.md start as each finder returns, a finder\'s candidates on one file sharing one up to verifier.batch; the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included, its additions judged the same way; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'judges on skills/review-judge/SKILL.md start as each finder returns, a finder\'s candidates on one file sharing one up to verifier.batch; the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included, its additions judged the same way, a line past its file\'s end left thin; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -192,6 +192,7 @@ const byRisk = files => files.slice().sort((x, y) => (TIER_RANK[tierOf(x)] ?? 2)
 const BUNDLE_LINES = Number(FCFG.bundle_lines) || 400
 const DIFF_FILES = Object.keys(A.file_lines || {}).filter(f => !isGenerated(f))
 const linesOfFile = f => Number((A.file_lines || {})[f]) || 0
+const lengthOf = f => Number((A.file_length || {})[f]) || 0
 function cutBundles() {
   const code = DIFF_FILES.filter(isCode).sort()
   const total = code.reduce((n, f) => n + linesOfFile(f), 0)
@@ -499,7 +500,8 @@ function unreadCells() {
     if (unread.length) THIN.push(thinCell({ angle: slotName(f), bundle: { files: unread } }, `no run of ${slotName(f)} read it`))
   }
 }
-// The bounds the critical bundles' B finders listed, so the reflector and the user see which ones were checked.
+// The bounds the critical bundles' B and cross-family finders listed, so the reflector and the user see which ones were
+// checked: the cross-family finder's reach the reflector where it returns first, and the result always.
 const BOUNDS = []
 const sectionOfFile = f => SECTIONS.find(s => (s.files || []).includes(f))
 const thinCell = (u, why) => {
@@ -521,7 +523,7 @@ function collect(finders, results) {
     }
     if (!r) { log(`${f.label} died; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`); THIN.push(...f.cells.map(u => thinCell(u, `${f.label} died`))); return }
     for (const l of Array.isArray(r.leads) ? r.leads : []) if (isLead(l)) THIN.push(leadCell(l, `a lead ${f.label} returned`))
-    if (f.bounds) for (const b of (Array.isArray(r.bounds) ? r.bounds : []).filter(b => b && b.file))
+    if (f.bounds || f.xf) for (const b of (Array.isArray(r.bounds) ? r.bounds : []).filter(b => b && b.file))
       if (!BOUNDS.some(x => x.file === b.file && x.line === b.line)) BOUNDS.push({ file: b.file, line: b.line, guards: b.guards || '' })
     if (r.dropped && r.dropped.length) dropped.push(...r.dropped.map(d => ({ ...d, angle: d.angle || f.kind })))
     for (const c of r.candidates.filter(c => c.disclosure === true)) DISCLOSED.push({ file: c.file, line: c.line, by: `${f.label}` })
@@ -678,7 +680,12 @@ const REFLECTED = await agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
 ${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, { label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') }).catch(() => null)
-const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+// A reflector line past its file's end at the head, per args.file_length, goes to a thin cell rather than to a judge at
+// a line that does not exist; a file with no length there, outside the diff or deleted, passes.
+const pastEnd = b => Object.hasOwn(A.file_length || {}, b.file) && b.line > lengthOf(b.file)
+const REFLECTED_BUGS = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+for (const b of REFLECTED_BUGS.filter(pastEnd)) { const why = `the reflector placed it at line ${b.line}, past the ${lengthOf(b.file)} lines of ${b.file} at the head`; log(`reflect: ${keyOf(b)} not judged, ${why}`); THIN.push(leadCell({ file: b.file, question: b.summary }, why)) }
+const ADDED = REFLECTED_BUGS.filter(b => !pastEnd(b))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
 judgeNow(ADDED)

@@ -90,7 +90,11 @@ against the diff, in this order, writing no verdict:
    check that settles it, and the catalog line it answers word for word under
    `catalog_line`, never a line already listed: another judge settles
    it, and nothing later in the round can add what this misses.
-Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...]}`.
+3. **Group the duplicates last.** Candidates naming the same defect,
+   whatever their wording or finder, go together under `groups`, each member
+   its `index`, `file` and `line` as listed; candidates differing in what
+   breaks or where stay apart, since a group is judged once.
+Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "groups": [[...]]}`.
 
 ## Steps
 

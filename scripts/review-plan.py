@@ -19,8 +19,8 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge per batch, a finder's candidates on one file sharing one up to
-verifier.batch. The master runs
+runner's label; a reflector, once every finder returns, grouping the candidates naming one defect; and a judge per
+batch, a file's candidates sharing one up to verifier.batch whichever finder raised them. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
 _baseline.draft_min. The judge's wave over the other bugs it reports is not priced, until a round of this runner
 measures it. A finder's turns, context and output are the baseline's whatever its bundle's lines, and the projection
@@ -593,7 +593,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # spends opening its context and reading its rules, about two fifths of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
-    # The chain is the finders with their runs, the judge, then the master's draft, none on an own pull request.
+    # The chain is the finders with their runs, the reflector, the judge, then the master's draft, none on an own pull
+    # request; the reflector's minutes are unmeasured and counted as none.
     minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * 0.5) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
     # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another.

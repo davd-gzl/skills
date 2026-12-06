@@ -97,6 +97,16 @@ class Setup(unittest.TestCase):
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
         self.assertNotIn('No target', r.stdout)
 
+    def test_the_agent_type_is_set_only_where_the_consumer_defines_it(self):
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('agent_type', json.load(open(self.scratch / 'args.json')))
+        (self.root / '.claude' / 'agents').mkdir(parents=True)
+        (self.root / '.claude' / 'agents' / 'review-reader.md').write_text('---\nname: review-reader\n---\n')
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.load(open(self.scratch / 'args.json'))['agent_type'], 'review-reader')
+
     def test_the_critical_path_and_the_round_tool_reach_the_args_and_the_trees_line_counts_the_cross_family_finders(self):
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
                                                             'tasks': {'review_cross_family': {'try': ['x']}}}))

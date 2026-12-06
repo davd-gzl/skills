@@ -79,9 +79,13 @@ if (A.preset && A.stages && A.stages.presets && A.stages.presets[A.preset]) {
   if (added.length && A.stages.finder && Array.isArray(A.stages.finder.angles)) A.stages.finder.angles = [...new Set([...A.stages.finder.angles, ...added])]
 }
 const DEFAULT_EFFORT = { planner: 'high', finder: 'xhigh', verifier: 'high' }
+// args.agent_type, set by setup where the consumer defines that agent, runs every stage as it: a type with a few tools
+// and no CLAUDE.md import opens far lighter than the session's own toolset, so each stage's prompt names core.md and
+// claims.md first, the rules every agent reads.
+const CORE = A.agent_type ? ['skills/core.md', 'skills/claims.md'] : []
 const stageOpts = stage => {
   const s = (A.stages && A.stages[stage]) || {}
-  return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage] }
+  return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage], ...(A.agent_type ? { agentType: A.agent_type } : {}) }
 }
 const RUNS_ON = stage => ((A.stages || {})[stage] || {}).model || A.model || 'the session model'
 const SKIP = s => !!(((A.stages || {})[s] || {}).skip)
@@ -144,7 +148,7 @@ Every shell starts with: ${PRELUDE(stage, who)}
 Never type a cd in front of a command, or put text you compose into a file from a Bash command line through inline python, node or perl, sed -i, or a heredoc or echo, since such a line stops the run until the user approves it. Write that text with the Write or Edit tool, and run a command in a directory with git -C, go -C, make -C or env -C <dir>. Everything else stays as it was: git, cp, ./scripts/ tools, a command's own output redirected to a file, and a script file run as bash <file>, whatever it holds.
 ${words}
 ${priv}
-${FOLDER[stage] ? `Your skill is ${FOLDER[stage]}: read it whole before anything else, and each side file of its folder when it sends you there. Read nothing else from the rule corpus.` : `Rules to read before anything else${A.rules_dir ? ', whole, the sections this stage needs and nothing else' : ', in order, each whole, or the named section only where a path carries #Heading'}: ${skillsFor(stage).join(', ')}. Read nothing else from the rule corpus.`}
+${FOLDER[stage] ? `Your skill is ${FOLDER[stage]}: read ${CORE.length ? `${CORE.join(', ')} and then it, each` : 'it'} whole before anything else, and each side file of its folder when it sends you there. Read nothing else from the rule corpus.` : `Rules to read before anything else${A.rules_dir ? ', whole, the sections this stage needs and nothing else' : ', in order, each whole, or the named section only where a path carries #Heading'}: ${[...CORE, ...skillsFor(stage)].join(', ')}. Read nothing else from the rule corpus.`}
 ${A.notes || ''}
 Issue every independent read in one message: a turn carrying one grep re-reads your whole context for the next one, so batch the greps, the file reads and the listings that do not depend on each other. Reads of at most 500 lines and searches of at most 100 hits: a wide read costs every later turn.
 ${BUDGET(stage, tools)}`

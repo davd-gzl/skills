@@ -139,6 +139,21 @@ test('only_finders runs the finders it names and no other', async () => {
   assert.deepEqual(finds(r).map(c => [c.opts.label, c.opts.model, c.opts.harness]), [['find:all:A', undefined, undefined], ['find:all:A:xf', 'mistral-large-4-0', 'vibe']])
 })
 
+test('args.agent_type runs every stage as that type, each prompt naming core.md and claims.md first; without it neither', async () => {
+  const answer = ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') })
+  const typed = await go(nargs({ agent_type: 'review-reader' }), answer)
+  assert.ok(typed.calls.some(c => c.opts.label.startsWith('judge')) && typed.calls.some(c => c.opts.label === 'reflect'))
+  for (const c of typed.calls) {
+    assert.equal(c.opts.agentType, 'review-reader', c.opts.label)
+    assert.match(c.prompt, /read skills\/core\.md, skills\/claims\.md and then it, each whole before anything else/, c.opts.label)
+  }
+  const plain = await go(nargs(), answer)
+  for (const c of plain.calls) {
+    assert.equal(c.opts.agentType, undefined, c.opts.label)
+    assert.doesNotMatch(c.prompt, /skills\/core\.md/, c.opts.label)
+  }
+})
+
 test('skip_judges runs the finders and the reflector, judges nothing, and returns every candidate unjudged', async () => {
   const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand()], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))

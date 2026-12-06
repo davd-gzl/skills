@@ -563,7 +563,7 @@ fn evidence_rank(r: &Row) -> (usize, usize) {
     (state, check)
 }
 
-/// How many craft Nits a round posts, per `review-finder/craft.md`.
+/// How many craft Nits a round posts, where a finder still returns one.
 const CRAFT_NITS: usize = 3;
 
 /// Every craft Nit past the third, ranked by its evidence and then by number, ships SKIP.

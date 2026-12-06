@@ -156,9 +156,9 @@ the code, and keeps it as a finding or refutes it.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review quick <target>` | code I know | no planner, one code finder, no craft finder, Criticals and Warnings alone |
+| `/ws:review quick <target>` | code I know | no planner, one finder per part, Criticals and Warnings alone |
 | `/ws:review <target>` | any change | the standard round |
-| `/ws:review deep <target>` | code that is complex or unknown | finders with more tool calls, smaller judge batches |
+| `/ws:review deep <target>` | code that is complex or unknown | Missing tests kept too |
 
 [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) defines each command, and `/ws:review cost`
 prints a round's stages and projected cost for a given diff before
@@ -177,7 +177,7 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
    one waits for a talk with me.
 3. **Reproduce.** The project's own suites, once per tree state.
 4. **Launch.** The plan prints, then the workflow runs the planner, the
-   finders and the judges. A change fixing a reported vulnerability gets a
+   finders and the judge. A change fixing a reported vulnerability gets a
    critical pass bounded to that fix.
 5. **Assemble and write.** `round assemble` turns the verdicts into the claims
    table, and the master writes the draft and the overview.
@@ -192,11 +192,9 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
 ```mermaid
 flowchart TD
   P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[planner: the bound questions,<br/>the parts split only where unrelated]
-  S --> F[finders: two per part, every changed line read,<br/>then a second wave the planner plans from their leads]
-  F -->|Critical, Warning, a rewrite| J[judges, each in its own worktree:<br/>the check rerun at head and merge base]
-  F -->|Missing test, Suggestion, Nit| K[judges by read]
+  S --> F[finders: two per part, every changed line read,<br/>what they leave kept for the next round]
+  F --> J[judges as each finder returns, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
-  K --> A
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]
 ```
@@ -239,16 +237,14 @@ on the corpus's own argument until the outcome table measures it.
 | Decision | Why | Evidence |
 | --- | --- | --- |
 | The finder runs its own Warning checks, and a judge reruns them | Reading is not verifying: a tool-running agent caught 95 % of the false positives in static-analysis warnings, against 36 % for a prompt alone. Over six rounds here, fresh verifiers rebuilding the finder's work refuted none of 52 Warnings | [Sifting the Noise 2026](https://arxiv.org/abs/2601.22952); *measured* |
-| One judge per claim, in a fresh context, filing no finding of its own | Refuters holding the claim and none of the finder's reasoning killed 79 % of candidates; nine same-family judges carried 2.2 independent votes, and the best single judge beat the panel | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049), [Nine Judges, Two Effective Votes 2026](https://arxiv.org/html/2605.29800) |
-| Six candidates per judge where each needs its check rerun, twelve where a read settles each | A scoring judge lost 45 % of human agreement at two items, an auditor held to seven and fabricated at eight, and plain answer extraction held to fifteen | [BatchGEM 2026](https://arxiv.org/abs/2603.11009) |
+| One judge for every candidate of a round, in a fresh context, never their finder | Refuters holding the claim and none of the finder's reasoning killed 79 % of candidates; nine same-family judges carried 2.2 independent votes, and the best single judge beat the panel | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049), [Nine Judges, Two Effective Votes 2026](https://arxiv.org/html/2605.29800) |
 | A Missing test or a Nit gets a read, never a rerun | A Missing test is an absence a grep settles; every Nit the verifiers refuted in two rounds was refuted by reading | *measured* |
 | Finders at `xhigh`, every other stage at `high` | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
 | Code before the description, and five angles read the code with its comments blanked | "Bug-free" framing on vulnerable code cut detection by 16.2 to 93.5 points across six models, and a doc comment calling something safe is the same framing inside the code | [Mitropoulos et al. 2026](https://arxiv.org/abs/2603.18740); *reason* for the comments |
 | An angle runs only where the diff has material for it | An angle with nothing to walk costs a full read and returns nothing | *reason* |
-| A tool-call budget per judge | One verifier ran 42 minutes and held four stages behind it; the budget ends it unsettled with the check named | *measured* |
 | A short catalog, a few lines of what breaks per area, scoped by path | Short review rules scoped to the changed files raised the required findings a reviewer surfaced from 58.3% to 98% on the vendor's own test set | [OpenAI, Custom Code Review rules for Codex](https://developers.openai.com/blog/custom-code-review-rules-for-codex); *vendor measurement* |
 | The re-review gate, by patch-id | Nobody re-reviews code that did not change | *reason* |
-| An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next batch size, cap and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
+| An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next round's shape and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
 | Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and judges here run one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
 
 ## What enforces it
@@ -315,7 +311,7 @@ since a missing link is no number.
 | [`scripts/site.py`](https://github.com/davd-gzl/skills/blob/main/scripts/site.py) | builds the site under `docs/` |
 | [`scripts/review-setup.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/review-setup.sh) | a review launch's fixed part: the comment-blanked head copy, the risk table, the bundles, the rules files and the `args.json` the workflow runs on |
 | [`scripts/review-plan.py`](https://github.com/davd-gzl/skills/blob/main/scripts/review-plan.py) | what a round will run and what it will cost, from the runner's config |
-| [`scripts/workflows/`](https://github.com/davd-gzl/skills/blob/main/scripts/workflows) | the round's runner, `review-pipeline.js`, its knobs in `review-pipeline.json`, `args-script.py` that hands it the args, `run-local.mjs` that runs it outside Claude Code, and `cross-family-pass.py` that reruns a critical pass on another model family |
+| [`scripts/workflows/`](https://github.com/davd-gzl/skills/blob/main/scripts/workflows) | the round's runner, `review-pipeline.js`, its knobs in `review-pipeline.json`, `args-script.py` that hands it the args, and `run-local.mjs` that runs it outside Claude Code |
 | [`scripts/blank-comments.py`](https://github.com/davd-gzl/skills/blob/main/scripts/blank-comments.py) | copies a worktree with its comments blanked and its line numbers kept, Go and TypeScript through the helpers beside it |
 | [`scripts/sandbox-run.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/sandbox-run.sh), [`scripts/review-sandbox`](https://github.com/davd-gzl/skills/blob/main/scripts/review-sandbox) | run code a pull request's author wrote where it reaches nothing else; `review-sandbox` also shows it the round's directory and the agent's scratch |
 | [`scripts/agent-sandbox.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/agent-sandbox.sh), [`scripts/keyring-filter.py`](https://github.com/davd-gzl/skills/blob/main/scripts/keyring-filter.py) | run a model's CLI with no credential to publish with, for `run-local.mjs` |

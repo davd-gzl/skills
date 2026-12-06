@@ -4,25 +4,24 @@
     ./scripts/review-plan.py [--preset quick|standard|deep|critical] [--own-pr] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--bundles file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
 
-Prints one table of the stages, model, effort, caps and what each reads, one row a finder the runner packs, then the
+Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs, then the
 projected round: agents, output tokens, cache read, cache write and minutes, from the _baseline the file carries. That
-projection is the ceiling, every finder returning its cap, and a second line gives the floor beneath it, one candidate
-per finder, which is where a diff with material for one bundle lands. --candidates N, a count from a prior round,
+projection is the ceiling, every finder returning what the measured round's did, and a second line gives the floor
+beneath it, one candidate per finder, which is where a diff with material for one bundle lands. --candidates N, a count from a prior round,
 collapses the two to one figure. --set applies a knob to this projection alone, and --write saves every --set to the
 file --config names, so `/ws:review set finder effort high` is `--config <copy> --set finder.effort=high --write`; a
 value that parses as a number or a bool is stored as one, a comma list as a list. --write is refused on the skills
 repository's own scripts/workflows/review-pipeline.json, a public file: it saves only to a consumer's copy.
 
-The shape is review-pipeline.js's: one planner agent where the word runs one; the whole diff one part, its tests
-riding with their code, read by a defects finder and, where it changes code and the preset reads craft, a craft finder; claims
-only on +claims, one finder over the files whose claims change; page in its own; one finder per topic group and per
-loose topic, each with the runner's label; and the judges batched by the proof they build, verifier.batch_proven,
-verifier.batch_scratch and verifier.read_batch, a read judge on a hot file on the judges' own model. The master runs
+The shape is review-pipeline.js's: no planner; the whole diff one part, its tests
+riding with their code, read by two finders with every code angle, one on quick; claims only on +claims, one finder
+over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
+runner's label; a reflector; and a judge per batch, a finder's candidates on one file sharing one up to
+verifier.batch. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
-_baseline.draft_min. What only the planner knows, its parts, its question finders, the design angle and the second
-wave it plans, the plan names and prices none of. The planner is priced
-from the earlier pipeline's reflector, a read-only agent over the same diff; the wave over unfinished units and the
-judges' wave over the other bugs they report are not priced, until a round of this runner measures them.
+_baseline.draft_min. What only the planner knows, its parts and the design angle, the plan names and prices none of. The planner is
+priced from nine measured plan-only runs; the judge's wave over the other bugs it reports is not priced, until a
+round of this runner measures it.
 
 --diff measures the diff's material and gates the angles on it: claims a comment, a doc or a
 decision record, removed a deleted line, page a file a visitor sees rendered, craft an added line; lines and reach
@@ -31,8 +30,7 @@ always run, and the catalog where --sections names a touched section, as the wor
 with twenty lines of context, which the workflow hands every stage as args.diff_file so no agent re-derives it, and a
 twin beside it, args.diff_file_blank, for the finders that read the blanked tree: the same diff taken between copies of
 both sides' changed files that blank-comments.py blanked, so every comment and docstring goes, no code does, and every
-line number is the original's. The finder cap is flat, finder.cap, whatever the diff's size: it is sized on yield, the
-confirm rate per candidate rank that ./scripts/review-retro.py --ranks prints. --rules-out writes one file per stage
+line number is the original's. --rules-out writes one file per stage
 whose config entry carries a skills list, the planner's today, rules-<stage>.md, holding the whole files and only the
 named sections of that list, plus every --extra stage=path#Heading the parent adds; the workflow takes the directory as
 args.rules_dir, since an agent told path#Heading reads the whole file. The finders and the judges read their folder
@@ -73,10 +71,11 @@ def workspace_root():
         if os.path.dirname(d) == d: return None
         d = os.path.dirname(d)
 
-# The runner's ALL_ANGLES, in its order.
-# The runner's ALL_ANGLES, in its order: no tests angle, since ./scripts/test-check runs a Go change's own tests in setup,
-# and design dealt only where the planner flags the change design-bearing, which the plan cannot know.
-ANGLES = ['lines', 'reach', 'removed', 'catalog', 'rollout', 'page', 'claims', 'craft', 'design']
+# The angles a preset may list, which the projection prices by count: no tests angle, since ./scripts/test-check runs
+# a Go change's own tests in setup. The runner no longer deals angles by name; this list only sizes the estimate.
+ANGLES = ['lines', 'reach', 'removed', 'catalog', 'rollout', 'security', 'page', 'claims', 'craft', 'design']
+# The angles that read changed code alone, for the estimate.
+CODE_ANGLES = ('craft', 'security')
 # The rollout angle's material: a file whose name says a guarantee may live at boot, in a sweep or in a one-shot job.
 ROLLOUT_FILE = re.compile(r'(migrat|boot|startup|ready|sweep|cron|command|manage|deploy|seed|init|upgrade|install)', re.I)
 # The page angle's material: a file a visitor sees rendered, a template, a stylesheet, or content under a pages or home path.
@@ -152,7 +151,7 @@ def material(worktree, base, head):
 def gate(m):
     """The angles the diff gives material to, the runner's HAS: lines and reach always, the catalog where one is named."""
     keep = {'design': False, 'claims': m['prose_lines'] > 0 or m.get('doc_files', 0) > 0, 'removed': m['deleted_lines'] > 0,
-            'rollout': m.get('rollout_files', 0) > 0, 'page': m.get('page_files', 0) > 0, 'craft': m.get('added_lines', 0) > 0}
+            'rollout': m.get('rollout_files', 0) > 0, 'page': m.get('page_files', 0) > 0, **{a: m.get('added_lines', 0) > 0 for a in CODE_ANGLES}}
     return [a for a in ANGLES if keep.get(a, True)]
 
 
@@ -329,11 +328,6 @@ def main():
         print(f'Angles the word runs: {", ".join(runs) or "none"}\n')
     packing = pack_of(cfg)
     n1 = len(packing)
-    # The read judges on a hot file read on the judges' own model rather than read_model: priced by the hot files' share.
-    tiers = {x.get('path'): x.get('tier') for x in (risk or {}).get('files', []) if isinstance(x, dict)}
-    files = sorted({x for p in packing for x in p['files']})
-    hot_files = [x for x in files if tiers.get(x) == 'hot']
-    cfg['_hot_share'] = len(hot_files) / len(files) if files else 0
     rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1)
     low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True)
     b = cfg.get('_baseline', {})
@@ -348,11 +342,9 @@ def main():
         units = ', '.join(a if bid is None else f'{a} over bundle {bid}' for a, bid in p['units'])
         print(f'| {k} | {p["label"]} | {p["kind"]} | {len(p["files"])} | {p["lines"]} | {units} |')
     if any(p['kind'] == 'code' for p in packing) and not cfg.get('planner', {}).get('skip'):
-        print('\nNot listed and not priced, since only the planner knows them: its parts, a defects finder and a craft finder each where it '
-              'splits the change; the bounds the diff adds or changes, and on a security fix its attack questions, one bound finder per '
-              'part holding any; the design angle where it flags the change '
-              'design-bearing; its second call and the second wave it plans; and, where models.json names review_cross_family, '
-              'the cross-family pass over each part holding a critical bound, an attack or a confirmed Critical or Warning.')
+        print('\nNot listed and not priced, since only the planner knows them: its parts, two finders each where it '
+              'splits the change; on a security fix, a bound finder for each part holding a bound; and the design angle where it '
+              'flags the change design-bearing.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
     print('\n| Stage | Rules read before anything else |')
     print('| --- | --- |')
@@ -366,13 +358,12 @@ def main():
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
         print('No target: this prices the preset on no diff, never a pull request. A target\'s price is --diff <worktree> <base> <head>.')
     if low and low[1] < agents:
-        print(f'That is the ceiling, every finder returning its cap. The floor, one candidate per finder, is {low[1]} agents, ~{low[2] // 1000}k output, ~{low[5] // 1000000}M cache read, {clock(low[4])} min: a diff with material for one bundle lands there, and the judge rows above are the count it cannot fill.')
+        print(f'That is the ceiling, every finder returning what the measured round\'s did. The floor, one candidate per finder, is {low[1]} agents, ~{low[2] // 1000}k output, ~{low[5] // 1000000}M cache read, {clock(low[4])} min: a diff with material for one bundle lands there, and the judge rows above are the count it cannot fill.')
     if minutes[1] > minutes[0]:
-        print(f"The clock is a range: the low end is model time alone, the high end adds {suite_min} min of suite per run-shaped judge. A round whose judges run no suite lands at the low end.")
-        print("verifier.batch_proven and verifier.batch_scratch are the levers on that half: the run-shaped judges are the candidates over each, so halving a batch doubles its agents and roughly halves the stage at the same tokens per candidate.")
+        print(f"The clock is a range: the low end is model time alone, the high end adds {suite_min} min of suite per run-shaped candidate the judge reruns. A round whose judge runs no suite lands at the low end.")
     elif not suite_min:
         print("The clock counts model time alone. Pass --suite-min <minutes>, the measured wall clock of one judge's checks in this project, for the range a round that reruns fixtures against a VM or an integration harness actually takes.")
-    print("Not priced: the second wave over the units the finders leave unfinished or come back shallow on and the leads they return, and the judges' wave over the other bugs they report, whose size no round has measured yet, and the master's own round assemble, draft, prose check and overview, which run in the session and its context; the clock counts the draft at _baseline.draft_min.")
+    print("Not priced: the judge's wave over the other bugs it reports, whose size no round has measured yet, and the master's own round assemble, draft, prose check and overview, which run in the session and its context; the clock counts the draft at _baseline.draft_min.")
     print(f'Baseline: {b.get("measured_on", "none")}. Every number here is a projection until the outcome table measures it.')
 
 
@@ -405,11 +396,11 @@ def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, se
     rows = {x['path']: x for x in (risk or {}).get('files', []) if isinstance(x, dict) and 'path' in x}
     is_test = lambda x: rows[x].get('kind') == 'test' if x in rows and rows[x].get('kind') else bool(TEST_FILE.search(x))
     is_doc = lambda x: bool(DOC_FILE.search(x))
-    is_code = lambda x: not is_test(x) and not is_doc(x)
+    is_code = lambda x: not is_test(x) and not is_doc(x) and (rows.get(x) or {}).get('kind') != 'generated'
     def code_lines(b):
         fs = b.get('files', [])
-        if fs and all(x in rows for x in fs): return sum(rows[x].get('added', 0) + rows[x].get('deleted', 0) for x in fs if not is_test(x))
-        return round((b.get('added', 0) + b.get('deleted', 0)) * sum(1 for x in fs if not is_test(x)) / max(1, len(fs)))
+        if fs and all(x in rows for x in fs): return sum(rows[x].get('added', 0) + rows[x].get('deleted', 0) for x in fs if is_code(x))
+        return round((b.get('added', 0) + b.get('deleted', 0)) * sum(1 for x in fs if is_code(x)) / max(1, len(fs)))
     # The tests ride with their code, as the runner's attachTests() does.
     def depth(a, b):
         n = 0
@@ -433,14 +424,14 @@ def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, se
         out_b.append({**b, 'sources': [b]})
     for g in out_b: g['code_lines'] = sum(code_lines(s) for s in g['sources'])
     has = lambda a: (a not in ('catalog', 'design') or (a == 'catalog' and catalog)) if not m else {'design': False, 'claims': m.get('prose_lines', 0) > 0 or m.get('doc_files', 0) > 0,
-        'removed': m.get('deleted_lines', 0) > 0, 'rollout': m.get('rollout_files', 0) > 0, 'page': m.get('page_files', 0) > 0, 'catalog': bool(catalog), 'craft': m.get('added_lines', 0) > 0}.get(a, True)
+        'removed': m.get('deleted_lines', 0) > 0, 'rollout': m.get('rollout_files', 0) > 0, 'page': m.get('page_files', 0) > 0, 'catalog': bool(catalog), **{c: m.get('added_lines', 0) > 0 for c in CODE_ANGLES}}.get(a, True)
     ok_angle = lambda a: (allowed is None or a in allowed) and has(a)
     kind = lambda a: a if a in ('claims', 'page') else 'code'
     # The catalog's touched sections, round sections' output: the catalog angle runs only where one has a line.
     touched = [s for s in (sections or []) if s.get('lines')]
     def angles(b):
         mat = {('craft' if a == 'refactor' else a) for a in b['angles']} if isinstance(b.get('angles'), list) else None
-        ok = lambda a: (bool(touched) if a == 'catalog' else any(is_code(x) for x in b.get('files', [])) if a == 'craft'
+        ok = lambda a: (bool(touched) if a == 'catalog' else any(is_code(x) for x in b.get('files', [])) if a in CODE_ANGLES
                         else mat is None or a in mat or a in ('lines', 'reach'))
         return [a for a in ANGLES if ok_angle(a) and kind(a) != 'claims' and ok(a)]
     units = [(a, g) for g in out_b for a in angles(g)]
@@ -450,30 +441,70 @@ def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, se
     claim_files = [x for x in (m or {}).get('claim_files', []) if x in diff_files] if m and isinstance(m.get('claim_files'), list) else [x for x in diff_files if is_doc(x) or is_test(x)]
     if (allowed is None or 'claims' in allowed) and claim_files:
         units.append(('claims', {'id': 'claims', 'files': claim_files, 'code_lines': 0}))
-    # The whole diff is one group, all: its code angles go to two finders by kind, defects and craft, the runner's
-    # CRAFT_ANGLES, each reading every file; claims and page one finder each. No line count and no load splits the first
-    # wave.
-    craft = ('craft', 'design')
+    units_k = units
+    # The units, as the runner's cutUnits() cuts them: the changed code files by directory, merged in path order up to
+    # finder.unit_lines, a change under it one unit and a directory over it split by file, tests and docs riding with
+    # the unit whose code shares the longest directory. Each unit takes framings A and B, and a critical one, holding a
+    # hot file, B checking its bounds and one more on the cross-family model, which only setup's config names; quick one
+    # finder a unit, on both framings. Claims and page one finder each.
+    second = (cfg.get('finder') or {}).get('second') is not False
+    cap = int(f.get('unit_lines') or 400); most = int(f.get('max_per_unit') or 5)
+    xf = (cfg.get('cross_family') or {}).get('model')
+    est = {x: (b.get('added', 0) + b.get('deleted', 0)) / max(1, len(b.get('files', []))) for b in bundles for x in b.get('files', [])}
+    lines_of = lambda x: rows[x].get('added', 0) + rows[x].get('deleted', 0) if x in rows else -(-est.get(x, 0) // 1)
+    files_all = list(dict.fromkeys(x for b in bundles for x in b.get('files', [])))
+    code = sorted(x for x in files_all if is_code(x))
+    if sum(lines_of(x) for x in code) <= cap: cut = [code]
+    else:
+        cut, cur, n = [], [], 0
+        def close():
+            nonlocal cur, n
+            if cur: cut.append(cur)
+            cur, n = [], 0
+        for d in dict.fromkeys(os.path.dirname(x) for x in code):
+            ds = [x for x in code if os.path.dirname(x) == d]; size = sum(lines_of(x) for x in ds)
+            if size > cap:
+                close()
+                for x in ds:
+                    if n + lines_of(x) > cap: close()
+                    cur.append(x); n += lines_of(x)
+                close(); continue
+            if n + size > cap: close()
+            cur += ds; n += size
+        close()
+    cut = cut or [[]]
+    units = [{'id': i + 1, 'code': g, 'files': list(g)} for i, g in enumerate(cut)]
+    for x in files_all:
+        if is_code(x): continue
+        anchor = tested(x) if is_test(x) else os.path.dirname(x)
+        max(units, key=lambda u: (max([depth(anchor, os.path.dirname(c)) for c in u['code']] or [-1]), -u['id']))['files'].append(x)
+    def group_name(files):
+        dirs = list(dict.fromkeys(os.path.dirname(x) for x in files))
+        if not dirs: return 'all'
+        parts = [d.split('/') if d else [] for d in dirs]
+        n = 0
+        while all(n < len(p) and p[n] == parts[0][n] for p in parts): n += 1
+        return re.sub(r'[^a-z0-9-]+', '-', ('-'.join(parts[0][:n][-2:]) or 'root').lower())
+    code_on = not isinstance(allowed, list) or len(allowed) > 0
     out = []
-    for k in ('code', 'claims', 'page'):
-        us = [(a, b) for a, b in units if kind(a) == k]
+    for u in units if code_on else []:
+        critical = bool(u['code']) and any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code'])
+        reps = max(1, int(f.get('repeats_critical') or 1)) if critical else 1
+        slots = (['A'] * reps + ['B'] * reps + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
+        name = group_name(u['code']) if len(units) > 1 else 'all'
+        for s in slots[:most]:
+            out.append({'kind': 'code', 'units': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s})
+    for k in ('claims', 'page'):
+        us = [(a, b) for a, b in units_k if kind(a) == k]
         if not us: continue
-        names = [a for a in ANGLES if any(u[0] == a for u in us)]
-        kinds = [g for g in ([[a for a in names if a not in craft], [a for a in names if a in craft]] if k == 'code' else [names]) if g]
-        for g in kinds:
-            mine = [(a, b) for a, b in us if a in g]
-            srcs = list({id(b): b for _, b in mine}.values())
-            files = [x for b in srcs for x in b.get('files', [])]
-            out.append({'kind': k, 'units': [(a, b.get('id')) for a, b in mine], 'files': list(dict.fromkeys(files)),
-                        'lines': sum(b['code_lines'] for b in srcs), 'group': 'all'})
-    code = [p for p in out if p['kind'] == 'code']
+        srcs = list({id(b): b for _, b in us}.values())
+        out.append({'kind': k, 'units': [(a, b.get('id')) for a, b in us], 'files': list(dict.fromkeys(x for b in srcs for x in b.get('files', []))),
+                    'lines': 0, 'group': 'all', 'slot': k})
     taken = {}
     def uniq(base):
         taken[base] = taken.get(base, 0) + 1
         return base if taken[base] == 1 else f'{base}-{taken[base]}'
-    for p in out:
-        names = list(dict.fromkeys(a for a, _ in p['units']))
-        p['label'] = uniq(f'find:all:{"+".join(names)}')
+    for p in out: p['label'] = uniq(f'find:{p["group"]}:{p["slot"]}')
     bound = [{'kind': 'bound', 'units': [(f'topic{i + 1}', None) for i in g['topics']], 'files': [], 'lines': 0,
               'label': uniq(f'find:bound-{k + 1}:' + '+'.join(f'topic{i + 1}' for i in g['topics']))} for k, g in enumerate(groups)]
     grouped = {i for g in groups for i in g['topics']}
@@ -512,79 +543,52 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
     f = cfg['finder']; v = cfg['verifier']; sk = cfg.get('planner', {}); plans = not sk.get('skip')
-    cap = f.get('cap', 6)
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
     walk = len(run) + topics
-    # The finder count is the runner's packing, which already holds a finder per topic and per topic group; with no
-    # bundles named it is one finder per angle walked.
+    # The finder count is the runner's packing, two finders a part and one per topic group; with no bundles named, one
+    # finder per angle walked.
     nf = nfinders if nfinders is not None else walk
-    # Every finder returned its cap on the last measured round, so candidates scale with the cap and the angles walked:
-    # that is the ceiling, and a diff with material for one bundle cannot fill it. The floor is one candidate per
-    # finder, what a stage that runs at all returns, which is what the judge rows are then sized from.
-    # A preset whose caps keep no band below Warning, quick's, returns Criticals and Warnings alone: the run-shaped share
-    # of what the baseline cap finds, and no read judge.
-    crit_only = cap == 0 and (not f.get('missing_test') or f.get('cap_high', 12) == 0)
-    n = cands or (nf if floor else round(b.get('candidates', 19) * (cap or b.get('cap', 3)) / b.get('cap', 3) * walk / b.get('finders', 7)))
+    crit_only = f.get('serious_only') is True
+    # The candidates: the measured round's, scaled by the angles walked, the ceiling; the floor is one per finder. A round
+    # keeping Criticals and Warnings alone keeps the run-shaped share of them.
+    n = cands or (nf if floor else round(b.get('candidates', 19) * walk / b.get('finders', 7)))
     if crit_only and not cands and not floor: n = round(n * b.get('run_share', 0.25))
-    # finder.small_per_round: the round's Nit and Suggestion slots shared across its finders, the finder's cap the ceiling.
-    if f.get('small_per_round') and nf: cap = min(cap, max(1, int(f['small_per_round']) // nf))
-    # The ceiling never exceeds what the finders can return: their Nit and Suggestion cap, their Missing test cap and the
-    # Criticals and Warnings, which no cap holds and the measured share bounds.
-    if not cands and not floor and not crit_only: n = min(n, nf * (cap + f.get('cap_high', 12)))
-    # The judges: run-shaped candidates, a Critical, a Warning, a rewrite, run_share of the candidates; the rest read,
-    # verifier.read_batch per agent. A finder runs its own Critical and Warning checks, so the projection counts every
-    # run-shaped candidate proven, verifier.batch_proven per agent, the floor on judges; each one a finder could not run
-    # moves to verifier.batch_scratch. The finders holding run-shaped candidates pay finder_run_out and finder_run_ctx
-    # each for the runs.
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
-    tools = v.get('tools', 20); vb = max(1, v.get('batch_proven', 6)); vs = max(1, v.get('batch_scratch', 2)); rb = max(1, v.get('read_batch', 12))
-    # verifier.max_agents caps the run-shaped judges; verifier.skip is 0; the rest ship unrun with their checks named.
-    vmax = 0 if v.get('skip') else v.get('max_agents', 10**9)
-    vrun = min(math.ceil(runs / vb) if runs else 0, vmax); vread = math.ceil(reads / rb) if reads else 0
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
-    running = min(nf, runs)  # finders that hold a run-shaped candidate, at most one per candidate
-    # verifier.read_model, the user's cheaper tier for the read judges; no round has measured how many PLAUSIBLEs go up.
-    rm = v.get('read_model')
+    running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
+    batch = int(v.get('batch') or 3)
+    judges = -(-n // batch) if n else 0  # the fewest judges, every candidate's file shared; one file per candidate is n
     rows = [
-        (f'finder x{nf}', run_on(f), f['effort'], ('Criticals and Warnings alone' if crit_only else f'cap {cap}, {f.get("cap_high", 12)} Missing test, every Critical and Warning') + (f', {", ".join(run)} only' if f.get('angles') is not None else '')
+        (f'finder x{nf}', run_on(f), f['effort'], ('Criticals and Warnings alone' if crit_only else 'every band kept') + (f', {", ".join(run)} only' if f.get('angles') is not None else '')
          + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], f'judges: {vb} with the finder\'s artifact or {vs} from scratch per agent at {tools} calls, {rb} reads per agent at {v.get("read_tools", 16)}'
-         + (f', reads on {rm} but on a hot file' +('' if rm in price else ', no price row for it, so priced as opus') + f', each PLAUSIBLE judged again on {run_on(v)} and not priced' if rm else ''),
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', vrun + vread),
+        ('verifier', run_on(v), v['effort'], f'a reflector, then a judge per batch of up to {batch} candidates of one file, each run on its own',
+         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
         ('planner', run_on(sk), sk.get('effort', 'high'), 'skipped' if not plans else budget('planner').strip(', '), 'the blanked diff, the risk table and the touched sections: the bounds the diff adds and the files read together', 1 if plans else 0),
     ]
     fo = b.get('finder_out_high', 40000) if f['effort'] in ('high', 'medium') else b.get('finder_out', 70000)
-    # A budgeted judge stops early: its tokens and minutes scale with tools over the unbudgeted baseline.
-    cut = min(1, tools / b.get('tools', 30))
+    # A finder's and the planner's tokens are not scaled by the diff: the measured round's finders spent more turns on a
+    # 308-line diff than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
+    # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
+    per = [round(nf * fo + running * b.get('finder_run_out', 15000)), runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500),
+           b.get('planner_out', 30000) if plans else 0]
+    out = sum(per)
+    eq = sum(int(t * price.get(r[1], 1.0)) for t, r in zip(per, rows))
+    agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
-    # A judge writes for the candidates it holds: a batch of one on a six-wide judge is a sixth of the measured agent, down to a floor.
-    fill_run = min(1.0, max(0.3, runs / (vrun * vb))) if vrun else 0; fill_read = min(1.0, max(0.3, reads / (vread * rb))) if vread else 0
-    vrun_out = round(vrun * b.get('judge_run_out', 25000) * cut * fill_run); vread_out = round(vread * b.get('judge_read_out', 13500) * fill_read)
-    per = [round(nf * fo * scale + running * b.get('finder_run_out', 15000) * max(0.5, scale)), vrun_out + vread_out,
-           round(b.get('planner_out', 30000) * max(0.4, scale)) if plans else 0]
-    out = sum(per)
-    eq = sum(int(t * price.get(r[1], 1.0)) for t, r in zip(per, rows))
-    # The read judges' share priced at read_model's rate instead of the judges' own, but those on a hot file, which
-    # read on the judges' own model, as the runner's hotRead() sends them.
-    if rm: eq += int(vread_out * (1 - cfg.get('_hot_share', 0)) * (price.get(rm, 1.0) - price.get(run_on(v), 1.0)))
-    agents = sum(r[5] for r in rows)
-    # The chain is the planner, the finders with their runs, one judge, then the master's draft, none on an own pull request.
-    minutes = round(((8 if plans else 0) + b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * cut * 0.5) * scale
+    # The chain is the planner, the finders with their runs, the judge, then the master's draft, none on an own pull request.
+    minutes = round(((8 if plans else 0) + b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * 0.5) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
-    # The clock's other half is the suite, which no per-agent figure carries: a judge that reruns a fixture against a VM
-    # or an integration harness spends minutes the model is not thinking in. suite_min is the measured wall clock of one
-    # run-shaped judge's checks for the project, and the projection is a range, the point above and the point plus what
-    # the run-shaped batches spend.
-    minutes_high = minutes + vrun * int(cfg.get('_suite_min') or b.get('suite_min', 0))
-    # Cache read is agents times calls times context per call, per stage; a finder's runs add finder_run_ctx each.
+    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another.
+    minutes_high = minutes + min(runs, batch) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
-    cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000) * scale
-          + (vrun + vread) * turns.get('verifier', 30) * ctx.get('verifier', 100000) * cut * fill_run
-          + (turns.get('planner', 12) * ctx.get('planner', 90000) * max(0.4, scale) if plans else 0)
+    cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)
+          + (max(1, runs) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
+          + (turns.get('planner', 12) * ctx.get('planner', 90000) if plans else 0)
           + running * b.get('finder_run_ctx', 1000000))
     cw = round(cr * b.get('cache_write_share', 0.035))
     return rows, agents, out, eq, (minutes, minutes_high), round(cr), cw

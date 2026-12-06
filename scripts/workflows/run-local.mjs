@@ -5,7 +5,7 @@
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
 //   node scripts/workflows/run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe]
-//        [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
+//        [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js] [--keep-transcripts]
 //        [--cache]
 //
 // A call's own opts.harness and opts.variants override --harness and --variants, so one run mixes CLIs;
@@ -78,7 +78,7 @@ const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', 'opencode')
 if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 'vibe'].includes(HARNESS)) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache]')
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache] [--keep-transcripts]')
   process.exit(2)
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -108,10 +108,11 @@ permission.external_directory = { ...asMap(permission.external_directory),
 const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
-const STAGE_MODELS = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
-  .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] }).model).filter(Boolean)
+// A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
+const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
+  .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
-const HARNESSES = new Set([harnessFor(MODEL), ...STAGE_MODELS.map(harnessFor), ...(A.harnesses || [])])
+const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])
 const CONFIG = path.join(ROUND, 'run-local.opencode.json')
 if (HARNESSES.has('opencode')) fs.writeFileSync(CONFIG, JSON.stringify({ $schema: 'https://opencode.ai/config.json',
   agent: { 'review-stage': { description: 'one stage of a review round; publishes nothing', mode: 'primary', permission } } }, null, 1))
@@ -285,6 +286,9 @@ function answerJson(text, schema) {
 // --cache keeps each finished call's answer under <round dir>/cache/, keyed by everything sent, so a rerun into the
 // same round dir replays it rather than running it again.
 const CACHE = argv.includes('--cache') ? path.join(ROUND, 'cache') : null
+// --keep-transcripts, for a measurement run: each claude stage keeps its session, so what a finder opened can be read
+// back from the session the round's models.json names; a review run keeps none.
+const KEEP = argv.includes('--keep-transcripts')
 const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24) + '.json')
 
 globalThis.agent = async (prompt, opts = {}) => {
@@ -312,7 +316,7 @@ async function call(h, model, variant, label, body, opts) {
   if (h === 'claude') {
     say(`start ${label} on ${model}${opts.effort ? ' at ' + opts.effort : ''}`)
     r = await run(h, ['-p', '--model', model, ...(opts.effort ? ['--effort', opts.effort] : []), '--output-format', 'json',
-      '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
+      ...(KEEP ? [] : ['--no-session-persistence']), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
       '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep', '--add-dir', ...DIRS, '--disallowedTools', ...DENIED], body)
     let e = {}; try { e = JSON.parse(r.out) } catch { errors.push(r.out.trim().slice(-300)) }
     session = e.session_id || ''; text = e.result || ''; cost = e.total_cost_usd

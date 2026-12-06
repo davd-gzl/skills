@@ -56,8 +56,9 @@ def first_model(name, models=None):
 
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
-    model, review_read the read judges' cheaper tier. ValueError on a model key in the review config itself, so a
-    model is set in one file. A stage no task names runs on the session's model, as before."""
+    model, review_read the read judges' cheaper tier, review_cross_family the model of each part's second finder, as
+    stages.cross_family. ValueError on a model key in the review config itself, so a model is set in one file. A stage
+    no task names runs on the session's model, as before."""
     models = models or load()
     # A preset lays its own stage keys over the config after this, so a model there would slip past too.
     presets = [(f'{p}.{st}', s) for p, stages in review.get('presets', {}).items() if isinstance(stages, dict)
@@ -67,7 +68,7 @@ def review_models(review, models=None):
             raise ValueError(f'review-pipeline.json sets a model on {stage}: set it as the review_{stage.split(".")[-1]} or '
                              'review_read task in models.json instead')
     for name in models.get('tasks', {}):
-        if not name.startswith('review_') or name == 'review_cross_family':
+        if not name.startswith('review_'):
             continue
         tries, _, _ = task(models, name)
         if not tries:
@@ -75,6 +76,8 @@ def review_models(review, models=None):
         stage = name[len('review_'):]
         if stage == 'read':
             review.setdefault('verifier', {})['read_model'] = tries[0]['model']
+        elif stage == 'cross_family':
+            review['cross_family'] = {'model': tries[0]['model'], **{k: tries[0][k] for k in ('harness', 'variants') if tries[0].get(k)}}
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
         else:

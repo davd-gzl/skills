@@ -352,8 +352,9 @@ file reads.
    buys, becomes a numbered open call carrying its numbers. Apply
    each, re-run the checks, read again. The
    first pass reads in this session; every later pass, one step 10's round reopens
-   included, runs in a fresh agent given only the diff and this file's
-   path, told to return findings and edit nothing. Where the consumer's config
+   included, runs in a fresh agent given only the user's own words for the
+   change, the diff and this file's path, told to return findings and edit
+   nothing. Where the consumer's config
    names another model family, a later pass carrying the plan's bounds runs as
    a critical pass, its bounds grouped per *The critical pass* in
    `skills/review/critical-pass.md`, which also runs them through that

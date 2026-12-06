@@ -3,9 +3,12 @@
 What a finder's check must show before a candidate goes back. Read before the
 first check of a round.
 
-## Per angle
+## Per framing
 
-- lines and reach: feed a path the diff makes reachable for the first time its
+A finder that runs no check writes each check below under `verify_by`, a
+`git log -S` trace and a render included, and a judge runs it.
+
+- A and B: feed a path the diff makes reachable for the first time its
   extremes, and its own read-back. When a setter, a decoder or a write path
   starts working, send the type's maximum, zero, empty and a foreign unit
   through it and follow each to the reader that consumes it; then read the
@@ -21,11 +24,11 @@ first check of a round.
   a person belongs in the return, a flag beside it or an error. A lookup into a
   fixed list, `list.index(value)` and friends, raises on a value the list lost
   and takes every read of that record down with it.
-- removed: sweep again, by shape, any class the diff removes or rewrites one
+- A, on removed code: sweep again, by shape, any class the diff removes or rewrites one
   member of. Grep the package for the return type, the signature, the sentence
   or the pattern that member had, never its name. In a doc the stale sibling
   repeats the name: grep every doc for each symbol the diff rewrites.
-- removed: trace every item a visitor saw that the diff removes, a listed
+- A, on removed code: trace every item a visitor saw that the diff removes, a listed
   entry, a card, a link, with `git log -S` on its line at the merge base, and
   read the change that added it: one added at someone's request is a
   candidate naming that change.
@@ -54,8 +57,9 @@ first check of a round.
 
 - Run the read-shaped half of `verify_by` for every candidate: the grep, the
   count, the read.
-- For a Critical, a Warning or a rewrite, run the check itself in your own
-  scratch worktree, `git -C <head worktree> worktree add --detach
+- A finder on a framing runs no check: it names it under `verify_by`, and a
+  judge runs it. A bound finder runs the check of each bound it carries in its
+  own scratch worktree, `git -C <head worktree> worktree add --detach
   <scratch>/find-<job> <sha>`, removed at the end, through `review-sandbox`
   where the master put it on your path. Write the artifact per *An artifact*
   below, and return the candidate with `run` true, the key output quoted in
@@ -69,6 +73,8 @@ first check of a round.
   its `settled_by`.
 
 ## Every check
+
+What a finder that runs checks, a bound finder, does on each.
 
 - **Save the tree before the first mutation, `git diff > <scratch>/fixes.patch`,
   and restore with `git checkout -- <dir> && git apply <scratch>/fixes.patch`.**

@@ -356,9 +356,23 @@ rm -rf "$SCRATCH/head-nocomments"
 blanked=$("$HERE/blank-comments.py" "$HEAD_WT" "$SCRATCH/head-nocomments" 2>&1) \
   || { printf '%s\n' "$blanked" >&2; echo "review-setup: blank-comments.py failed" >&2; exit 1; }
 printf '%s\n' "$blanked"
+# The slice pack every finder and judge reads first: each changed function at the head and the merge base, with its
+# callers and callees, written once for the round.
+"$HERE/review-slices.py" "$HEAD_WT" "$BASE_SHA" "$HEAD_SHA" "$SCRATCH/slices.md" \
+  || { echo "review-setup: review-slices.py failed" >&2; exit 1; }
+echo ":: slices: $(grep -c '^## ' "$SCRATCH/slices.md") changed functions and removed-line blocks in $SCRATCH/slices.md"
 step "$HERE/round" risk "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${ROUND_DIR:+--prior "$(dirname "$ROUND_DIR")"} --out "$SCRATCH/risk.md" --json "$SCRATCH/risk.json"
 step "$HERE/round" dispatch "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" --risk "$SCRATCH/risk.json" ${CATALOG:+--catalog 1} \
   --diff-dir "$SCRATCH/bundles" --json "$SCRATCH/bundles.json" --out "$SCRATCH/bundles.md" > /dev/null
+# Each changed file's own diff with its enclosing functions, so a judge reads its candidates' hunks, never the whole change:
+# a rename keeps its old path beside the new, each path taken literally, and a re-run starts from an empty directory.
+rm -rf "$SCRATCH/diffs"
+git -C "$HEAD_WT" diff -M --name-status -z "$DIFF_BASE" "$DIFF_HEAD" | while IFS= read -r -d '' st && IFS= read -r -d '' f; do
+  old=$f
+  case $st in R*|C*) IFS= read -r -d '' f;; esac
+  mkdir -p "$SCRATCH/diffs/$(dirname "$f")"
+  GIT_LITERAL_PATHSPECS=1 git -C "$HEAD_WT" diff -W -M "$DIFF_BASE" "$DIFF_HEAD" -- "$old" "$f" > "$SCRATCH/diffs/$f.diff"
+done
 # The catalog's sections this diff touches, each with its files and its lines, and the files no section maps:
 # round sections writes them, args.sections carries them, and the catalog angle checks the diff against the lines.
 # No catalog, or no section touched, leaves args.sections empty and no catalog angle runs.
@@ -436,7 +450,7 @@ args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
     'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
-    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md',
+    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
     'head_nocomments': f'{S}/head-nocomments', 'bundles': cut['bundles'], 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))
@@ -444,6 +458,28 @@ args = {
     'risk': {k: risk.get(k, []) for k in ('hot', 'warm', 'cold')}, 'risk_file': f'{S}/risk.md', 'risk_json': f'{S}/risk.json',
     'free_mb': free, 'stages': cfg, 'preset': preset, 'rules_dir': f'{S}/rules',
 }
+# A second finder on another provider's model reads whatever tree it is shown, so the round's trees come from a bare
+# repository holding exactly the head and the merge base, which run-local.mjs requires before such a stage reads one.
+xf = (cfg.get('cross_family') or {}).get('model') or ''
+if xf and not xf.startswith('claude-'):
+    import subprocess
+    git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
+    out = os.path.abspath(f'{S}/trees')
+    shutil.rmtree(out, ignore_errors=True)
+    bare = os.path.join(out, 'repo.git')
+    git('init', '-q', '--bare', bare)
+    pack = subprocess.run(['git', '-C', head_wt, 'pack-objects', '-q', '--stdout'], input=git('-C', head_wt, 'rev-list', '--objects', head, base),
+                          check=True, capture_output=True).stdout
+    git('--git-dir', bare, 'unpack-objects', '-q', input=pack)
+    # A shallow source's history stops at its grafts; without them git walks to parents the copy never received.
+    shallow = os.path.join(head_wt, git('-C', head_wt, 'rev-parse', '--git-common-dir', text=True).strip(), 'shallow')
+    if os.path.exists(shallow):
+        shutil.copy(shallow, os.path.join(bare, 'shallow'))
+    for name, rev in (('head', head), ('base', base)):
+        git('--git-dir', bare, 'update-ref', f'refs/heads/{name}', rev)
+        git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
+        args[f'{name}_worktree'] = os.path.join(out, name)
+    print(f':: trees: a second finder runs on {xf}, so the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review
 # notes reach them as a file of their own, cut from the --delta file alone and never from an --extra:
 # args.project_rules names one per stage where the delta carries any of its sections.

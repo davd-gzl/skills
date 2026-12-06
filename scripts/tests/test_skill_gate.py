@@ -110,6 +110,13 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(post, prompt='/ws:post ai')[0], 0, 'a flag keeps the command')
         self.assertEqual(self.hook(post, queued=['/ws:post'])[0], 0, 'a command queued into the turn carries it')
         self.assertEqual(self.hook(post, queued=['post'])[0], 2, 'a queued word without its slash gives nothing')
+        self.assertEqual(self.hook(post, queued=['then /ws:post'])[0], 0, 'a command queued behind the work carries it')
+        self.assertEqual(self.hook(post, prompt='Then  /ws:post')[0], 0, 'typed to open a turn too')
+        self.assertEqual(self.hook(post, queued=['then /ws:merge\nand /ws:post'])[0], 2, 'its first line alone')
+        self.assertEqual(self.hook('git push origin --delete old', queued=['then /ws:push\rdelete'])[0], 2,
+                         'whatever ends the line')
+        for other in ('then post', 'and then /ws:post', 'then\n/ws:post', 'then /ws:try post', 'thenx /ws:post'):
+            self.assertEqual(self.hook(post, queued=[other])[0], 2, f'{other!r} gives nothing')
         self.assertEqual(self.hook(post, prompt='ok go')[0], 2, 'a vague yes authorises nothing')
 
     def test_typed_prose_gives_nothing(self):
@@ -414,6 +421,7 @@ class PublishWordsEdges(PublishWords):
             for row in (typed(said), relayed(reminder + said), typed(reminder + said)):
                 self.assertFalse(gate.gives(turn(row), 'post'), row)
         self.assertFalse(gate.gives(turn(relayed(reminder + 'post')), 'post'), 'only the human origin opens a reminder')
+        self.assertFalse(gate.gives(turn(relayed('then /ws:post')), 'post'), 'nor a then command')
 
     def test_a_pull_request_on_an_own_repository_goes_up_without_post(self):
         (self.root / 'workspace.json').write_text(json.dumps({'standing_publish': ['me/fork']}))

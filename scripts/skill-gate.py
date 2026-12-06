@@ -140,6 +140,17 @@ COMMAND = '\x1f'  # opens the line turn_text writes for a typed slash command, a
 COMMAND_NAME = re.compile(r'<command-name>(/[\w:-]+)</command-name>')
 COMMAND_ARGS = re.compile(r'<command-args>(.*?)</command-args>', re.S)
 COMMAND_TAGS = re.compile(r'(?:\s*<command-(message|name|args)>.*?</command-\1>)+\s*', re.S)
+# The harness records a message opening on `then` and a slash command as prose, so its first line is marked here.
+THEN = re.compile(r'\s*then[ \t]+(?=/)', re.I)
+
+
+def _then(text):
+    """text, its first line a COMMAND line where it opens on `then /<command>`."""
+    m = THEN.match(text)
+    if not m:
+        return text
+    first, *rest = text[m.end():].splitlines(True)
+    return COMMAND + ' '.join(first.split()) + ('\n' if rest else '') + ''.join(rest)
 
 
 def turn_text(transcript):
@@ -184,7 +195,7 @@ def turn_text(transcript):
             if e.get('type') == 'attachment' and a.get('type') == 'queued_command' \
                     and (a.get('origin') or {}).get('kind') == 'human':
                 queued = str(a.get('prompt', '')).replace(COMMAND, '')
-                parts.append(COMMAND + ' '.join(queued.split()) if queued.startswith('/') else queued)
+                parts.append(COMMAND + ' '.join(queued.split()) if queued.startswith('/') else _then(queued))
     return '\n'.join(parts)
 
 
@@ -251,7 +262,11 @@ def _said(e):
             return ''
         args = COMMAND_ARGS.search(text)
         return COMMAND + name.group(1) + ' ' + ' '.join((args.group(1) if args else '').split())
-    return None if text.lstrip().startswith(NOT_TYPED) else text.replace(COMMAND, '')
+    if text.lstrip().startswith(NOT_TYPED):
+        return None
+    text = text.replace(COMMAND, '')
+    # Only the human origin: a session prompt another agent wrote, or a scheduled task's, carries none.
+    return _then(text) if (e.get('origin') or {}).get('kind') == 'human' else text
 
 
 def _typed(e):

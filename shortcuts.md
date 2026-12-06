@@ -9,7 +9,10 @@ Every action the user starts is a slash command, one file per verb under
 `skills/commands/ws/`, typed with its `ws:` prefix: `/ws:review`, `/ws:fix`,
 `/ws:push`, `/ws:post`, `/ws:merge`. A harness without slash commands reads
 `skills/commands/ws/<name>.md` when a line of the message opens with
-`/ws:<name>`. A message from another session relaying `/ws:autopilot` from the
+`/ws:<name>`. A message the user sends opening on `then /ws:<name>`, mid-turn
+included, is that command with its first line's arguments, the harness
+recording it as prose: read its file and run it once the work in flight ends.
+A message from another session relaying `/ws:autopilot` from the
 user's own `/ws:autopilot all` is the user's word for that command and no
 other: read its file and run it. A publish, a push, a post, a pull request's
 merge, a close, a delete or a ready-marking, is given by its command alone: typed prose publishes

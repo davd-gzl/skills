@@ -540,8 +540,9 @@ if catalog: args['catalog'] = os.path.abspath(catalog)
 args['sections'] = json.load(open(f'{S}/sections.json'))
 if prebuilt: args['prebuilt'] = prebuilt
 if model: args['model'] = model
-# A consumer defining .claude/agents/review-reader.md runs every stage as that agent type, per agent_type in
-# workflows/review-pipeline.js; one that does not keeps the default agent, since an unknown type fails every stage.
+# A consumer defining .claude/agents/review-reader.md, a link to scripts/workflows/review-reader.md here or its own,
+# runs every stage as that agent type, per agent_type in workflows/review-pipeline.js; one that does not keeps the
+# default agent, since an unknown type fails every stage.
 if os.path.isfile(os.path.join(os.environ['ROOT'], '.claude', 'agents', 'review-reader.md')): args['agent_type'] = 'review-reader'
 if topics: args['topics'] = topics
 # Each --group with the topics after it, a bound finder of its own; OWNER names each topic's group, -1 for none.

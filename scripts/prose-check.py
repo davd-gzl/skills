@@ -330,17 +330,29 @@ def main():
 
 
 def check_one(path):
-    hits = 0
-    for problem in structure(path):
+    # A row the draft acknowledges, a '<!-- prose-check: <row's last line> -->' line above its first ## section,
+    # is counted apart and not printed, as post-review.sh reads it: one inside a section would post with it.
+    with open(path) as f:
+        head = re.split(r'^## ', f.read(), maxsplit=1, flags=re.M)[0]
+    acks = {m[1].strip() for m in re.finditer(r'^\s*<!--\s*prose-check:\s*(.*?)\s*-->\s*$', head, re.M)}
+    hits = acked = 0
+
+    def row(text):
+        nonlocal hits, acked
+        if text.strip().split('\n')[-1].strip() in acks:
+            acked += 1
+            return
         hits += 1
-        print(f'  {problem}\n')
+        print(f'  {text}\n')
+
+    for problem in structure(path):
+        row(problem)
 
     if os.path.basename(path).startswith('comment_'):
         m = re.search(r'^Verdict:(.*)$', open(path).read(), re.M)
         if m and len(sentences_of(m.group(1))) > VERDICT_SENTENCES:
-            hits += 1
-            print(f'  Verdict: line runs past {VERDICT_SENTENCES} sentences: the user reads it first\n'
-                  f'    {m.group(1).strip()[:88]}\n')
+            row(f'Verdict: line runs past {VERDICT_SENTENCES} sentences: the user reads it first\n'
+                f'    {m.group(1).strip()[:88]}')
 
     lines, is_comment, per_section = findings(path)
     checks = CHECKS if is_comment else [c for c in CHECKS if c[0] in MECHANICAL]
@@ -348,13 +360,11 @@ def check_one(path):
         raw = re.sub(r'```.*?```', '', open(path).read(), flags=re.S)
         raw = re.sub(r'<details>.*?</details>', '', raw, flags=re.S)
         for problem in counts(per_section, raw):
-            hits += 1
-            print(f'  {problem}\n')
+            row(problem)
         for line in [l for l in raw.split('\n') if l.strip() and not l.startswith(('#', '<', '```', '>'))]:
             m = PROCESS.search(line)
             if m:
-                hits += 1
-                print(f'  process words in visible text, "{m.group(0)}"\n    {line.strip()[:88]}\n')
+                row(f'process words in visible text, "{m.group(0)}"\n    {line.strip()[:88]}')
     mechanical = [c for c in CHECKS if c[0] in MECHANICAL]
     for line in lines:
         # A markdown link's text is prose; its URL is not, and it skews every count.
@@ -364,9 +374,10 @@ def check_one(path):
         for sentence in re.split(r'(?<=[.!?])\s+', prose):
             failed = [name for name, check in line_checks if check(sentence)]
             if failed:
-                hits += 1
-                print(f"  {', '.join(failed)}\n    {sentence[:110]}\n")
+                row(f"{', '.join(failed)}\n    {sentence[:110]}")
 
+    if acked:
+        print(f'{acked} acknowledged in the draft')
     print(f'{hits} to fix' if hits else 'clean')
     return hits
 

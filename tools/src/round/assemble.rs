@@ -95,7 +95,8 @@ pub struct Row {
     /// Why the row ships SKIP whatever its state, empty where nothing holds it back: the craft Nit
     /// cap or a combined pull request.
     pub held: String,
-    /// Why a judge's CONFIRMED reads PLAUSIBLE here, empty where it was not downgraded.
+    /// Why a judge's CONFIRMED reads PLAUSIBLE, or its REFUTED UNVERIFIED, here; empty where it was
+    /// not downgraded.
     pub downgraded: String,
 }
 
@@ -246,22 +247,26 @@ fn verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
 /// order the line carries them.
 const EVIDENCE_FIELDS: [&str; 6] = ["how", "where", "tried", "head", "base", "fix"];
 
-/// A verdict's evidence line: its `evidence` string where it carries one, else the line composed
-/// from its `how`, `where`, `tried`, `head`, `base` and `fix` fields, the present ones in that
-/// order, a `;` inside a value turned into `,` so no value splits into a false part.
+/// A verdict's evidence line, as the runner's `evidenceOf` reads it: where it carries a `how`
+/// field, the line composed from its `how`, `where`, `tried`, `head`, `base` and `fix` fields, the
+/// present ones in that order, a `;` inside a value turned into `,` so no value splits into a false
+/// part, so a judge's own wording in `evidence` never fails the parse its fields pass; else its
+/// `evidence` string, else the fields it has.
 fn evidence_of(v: &Value) -> String {
-    let given = text(v, "evidence");
-    if !given.is_empty() {
-        return given;
-    }
-    EVIDENCE_FIELDS
+    let composed = EVIDENCE_FIELDS
         .iter()
         .filter_map(|key| {
             let value = text(v, key);
             (!value.is_empty()).then(|| format!("{key}: {}", value.replace(';', ",")))
         })
         .collect::<Vec<_>>()
-        .join("; ")
+        .join("; ");
+    let given = text(v, "evidence");
+    if text(v, "how").is_empty() && !given.is_empty() {
+        given
+    } else {
+        composed
+    }
 }
 
 /// Every verdict of every file, in file order, none replaced.
@@ -432,6 +437,9 @@ fn rows(
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| v.angle.clone());
         let refuted = v.state == "REFUTED";
+        // A REFUTED quoting neither a disproving line nor a run's head output is no refutation, as
+        // in the runner.
+        let bare = refuted && v.refuted_by.is_empty() && !has_part(&v.evidence, "head");
         let observed = if refuted && !v.refuted_by.is_empty() {
             v.refuted_by.clone()
         } else {
@@ -444,7 +452,7 @@ fn rows(
         };
         out.push(Row {
             index: v.index.unwrap_or(0),
-            state: v.state.clone(),
+            state: if bare { "UNVERIFIED".to_string() } else { v.state.clone() },
             band,
             file: v.file.clone(),
             line: v.line,
@@ -459,7 +467,11 @@ fn rows(
             mechanism: v.mechanism.clone(),
             base: v.base,
             held: String::new(),
-            downgraded: String::new(),
+            downgraded: if bare {
+                "its judge read REFUTED, but quoted neither a disproving line nor a run's head output".to_string()
+            } else {
+                String::new()
+            },
         });
     }
     for (i, c) in cands.iter().enumerate() {
@@ -563,7 +575,7 @@ fn evidence_rank(r: &Row) -> (usize, usize) {
     (state, check)
 }
 
-/// How many craft Nits a round posts, per `review-finder/craft.md`.
+/// How many craft Nits a round posts, where a finder still returns one.
 const CRAFT_NITS: usize = 3;
 
 /// Every craft Nit past the third, ranked by its evidence and then by number, ships SKIP.
@@ -1063,16 +1075,6 @@ fn findings_md(
     let blocks = blocks(rows);
     let skipped = blocks.iter().filter(|b| block_skips(b)).count();
     let refuted = rows.iter().filter(|r| r.state == "REFUTED").count();
-    let mut out = format!(
-        "# Findings in posting order, from round assemble: {} to post, {skipped} SKIP, {refuted} refuted kept out\n",
-        blocks.len() - skipped
-    );
-    if !misses.is_empty() {
-        out.push_str("\n## Anchors that miss at the head\n\n");
-        for m in misses {
-            out.push_str(&format!("- {m}\n"));
-        }
-    }
     let in_diff = |b: &&Vec<&Row>| {
         let r = b[0];
         if hunks.is_empty() {
@@ -1096,6 +1098,27 @@ fn findings_md(
         }
     };
     let outside: Vec<&Vec<&Row>> = blocks.iter().filter(|b| !section(b)).collect();
+    // Two findings on one line share one section, so the header counts findings, the anchors
+    // they sit under and the Body bullets, which anchor on no line.
+    let findings = rows.len() - refuted;
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let bullets = if outside.is_empty() {
+        String::new()
+    } else {
+        format!(" and {}", plural(outside.len(), "body bullet"))
+    };
+    let mut out = format!(
+        "# Findings in posting order, from round assemble: {} under {}{bullets}, of which {} to post, {skipped} SKIP; {refuted} refuted kept out\n",
+        plural(findings, "finding"),
+        plural(blocks.len() - outside.len(), "anchor"),
+        blocks.len() - skipped
+    );
+    if !misses.is_empty() {
+        out.push_str("\n## Anchors that miss at the head\n\n");
+        for m in misses {
+            out.push_str(&format!("- {m}\n"));
+        }
+    }
     if !outside.is_empty() {
         out.push_str("\n## Body\n\n");
         for block in outside {
@@ -1485,7 +1508,7 @@ fn summary(
     let blocks = blocks(rows);
     let skipped = blocks.iter().filter(|b| block_skips(b)).count();
     format!(
-        "assemble: {} rows from {} verdict files and {} candidate files: {} CONFIRMED, {} PLAUSIBLE, {} REFUTED, {} UNVERIFIED, {} settled by a finder; {} to post, {} SKIP; claims.md and findings.md written",
+        "assemble: {} rows from {} verdict files and {} candidate files: {} CONFIRMED, {} PLAUSIBLE, {} REFUTED, {} UNVERIFIED, {} settled by a finder; anchors {} to post, {} SKIP; claims.md and findings.md written",
         rows.len(),
         verdict_files.len(),
         cand_files.len(),
@@ -1717,7 +1740,7 @@ mod tests {
             "{findings}"
         );
         assert!(
-            findings.contains("1 to post, 2 SKIP, 1 refuted kept out"),
+            findings.contains("3 findings under 3 anchors, of which 1 to post, 2 SKIP; 1 refuted kept out"),
             "{findings}"
         );
     }
@@ -1878,7 +1901,7 @@ mod tests {
         let (_, claims, findings) = run_on(&round, &[]);
         assert!(claims.contains("| UNVERIFIED | Nit | pkg/b.go:4 |"), "{claims}");
         assert!(findings.contains("## SKIP pkg/b.go:4 · Nit\n"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 1 to post, 2 SKIP,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 3 findings under 3 anchors, of which 1 to post, 2 SKIP;"), "{findings}");
     }
 
     #[test]
@@ -1918,7 +1941,7 @@ mod tests {
         assert_eq!(claims.matches("| pkg/team.go:87 |").count(), 2, "{claims}");
         assert_eq!(findings.matches("## pkg/team.go:87").count(), 1, "{findings}");
         assert!(findings.contains("## pkg/team.go:87 · Warning\nState: CONFIRMED, band: Warning, angle: lines\nTL;DR: accepted\nCheck: go test -run TestUpper\nEvidence: TestUpper: FAIL\nState: CONFIRMED, band: Nit, angle: reach\nTL;DR: locked\n"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 2 to post, 0 SKIP,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 3 findings under 2 anchors, of which 2 to post, 0 SKIP;"), "two findings share pkg/team.go:87: {findings}");
     }
 
     #[test]
@@ -1935,7 +1958,7 @@ mod tests {
         assert!(!findings.contains("## locales/en/settings.json"), "{findings}");
         assert!(findings.contains("\n## Body\n\n- Warning: locales/en/settings.json:25 [gh](https://x/blob/abc/locales/en/settings.json#L25), outside the diff, so no anchor\n  State: CONFIRMED, band: Warning, angle: \n  TL;DR: the label still names the old setting\n"), "{findings}");
         assert!(findings.contains("\n## pkg/a.go:12 [gh]"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 2 to post,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 4 findings under 3 anchors and 1 body bullet, of which 2 to post,"), "{findings}");
     }
 
     #[test]
@@ -1958,6 +1981,7 @@ mod tests {
         assert!(findings.contains("\n## pkg/a.go:12"), "{findings}");
         assert!(findings.contains("- Nit: pkg/a.go:40, outside the diff, so no anchor"), "{findings}");
         assert!(!findings.contains("\n## pkg/a.go:40"), "{findings}");
+        assert!(findings.lines().next().unwrap().contains(" anchors and 1 body bullet, of which "), "{findings}");
     }
 
     /// The fixture's head made a git repository whose one commit after the base changes
@@ -2213,6 +2237,23 @@ mod tests {
     }
 
     #[test]
+    fn a_refuted_verdict_quoting_nothing_ships_unverified_and_blocks_approve() {
+        let round = round_of(
+            "bare-refuted",
+            &[],
+            &[("a.json", r#"{"verdicts": [
+                {"index": 1, "state": "REFUTED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "lost write", "how": "read", "where": "head only"},
+                {"index": 2, "state": "REFUTED", "band": "Warning", "file": "pkg/a.go", "line": 20, "tldr": "overflow", "how": "read", "where": "head only", "refuted_by": "a.go:18 caps it"}
+              ]}"#)],
+        );
+        let (_, claims, _) = run_on(&round, &["--evidence", "yes"]);
+        assert!(claims.contains("| 1 | UNVERIFIED | Warning | pkg/a.go:10 |"), "{claims}");
+        assert!(claims.contains("- Downgraded: its judge read REFUTED"), "the reason is on the row: {claims}");
+        assert!(claims.contains("| 2 | REFUTED | Warning | pkg/a.go:20 |"), "{claims}");
+        assert!(!claims.contains("Verdict: APPROVE"), "{claims}");
+    }
+
+    #[test]
     fn evidence_is_composed_from_separate_fields_and_a_string_keeps_its_path() {
         let fields = serde_json::json!({"how": "unit test run", "where": "head and merge base", "tried": "present a.go:3; ships main.go:9", "head": "--- FAIL: T", "fix": "fixed"});
         assert_eq!(
@@ -2220,7 +2261,9 @@ mod tests {
             "how: unit test run; where: head and merge base; tried: present a.go:3, ships main.go:9; head: --- FAIL: T; fix: fixed"
         );
         let both = serde_json::json!({"evidence": "TestTTL: FAIL; x", "how": "read"});
-        assert_eq!(evidence_of(&both), "TestTTL: FAIL; x", "a verdict carrying evidence keeps it");
+        assert_eq!(evidence_of(&both), "how: read", "a how field wins over the string, as in the runner");
+        let string = serde_json::json!({"evidence": "how: grep; where: head only"});
+        assert_eq!(evidence_of(&string), "how: grep; where: head only", "with no how field the string stands");
         assert_eq!(evidence_of(&serde_json::json!({"state": "CONFIRMED"})), "");
         let round = round_of(
             "evidence-fields",
@@ -2229,7 +2272,7 @@ mod tests {
                 {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "zero ttl", "how": "unit test run", "where": "head only", "head": "--- FAIL: TestTTL"},
                 {"index": 2, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 20, "tldr": "overflow", "how": "end-to-end run", "where": "head and merge base", "tried": "present a.go:20; ships main.go:4", "head": "panic", "base": "ok", "base_behaves_the_same": false},
                 {"index": 3, "state": "CONFIRMED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "name", "how": "read"},
-                {"index": 4, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 40, "tldr": "lost write", "evidence": "how: unit test run; where: head and merge base; head: FAIL; base: FAIL", "how": "read", "base_behaves_the_same": true}
+                {"index": 4, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 40, "tldr": "lost write", "evidence": "TestLost FAILs at both", "how": "unit test run", "where": "head and merge base", "head": "FAIL", "base": "FAIL", "base_behaves_the_same": true}
               ]}"#)],
         );
         let (code, claims, _) = run_on(&round, &["--evidence", "yes"]);
@@ -2243,7 +2286,7 @@ mod tests {
         );
         assert!(claims.contains("| 3 | UNVERIFIED | Nit | pkg/a.go:30 |"), "fields without where are rejected like a string: {claims}");
         assert!(claims.contains("| 4 | CONFIRMED | Warning | pkg/a.go:40 |"), "{claims}");
-        assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; who: 1 of 1 judges; head: FAIL; base: FAIL\n"), "the string wins over a field beside it: {claims}");
+        assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; who: 1 of 1 judges; head: FAIL; base: FAIL\n"), "the fields win over a hand-written string that would fail the parse: {claims}");
         assert!(claims.contains("Verdict: REQUEST CHANGES. Blocking: row 1, Warning"), "{claims}");
     }
 

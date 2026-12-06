@@ -77,7 +77,6 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: sections: 1 touched, 1 lines for the catalog angle, 0 unmapped files', r.stdout)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['sections'], sections)
-        self.assertIn('catalog', r.stdout[r.stdout.index('| Finder | Label'):])
 
     def test_the_launch_writes_its_stages_its_rules_and_its_finder_table(self):
         r = self.setup('--topic', 'A never returns zero')
@@ -88,18 +87,43 @@ class Setup(unittest.TestCase):
             self.assertNotIn(gone, args['stages']); self.assertNotIn(gone, args)
         self.assertNotIn('model_notes', args)
         self.assertEqual(args['topics'], ['A never returns zero'])
-        self.assertTrue((pathlib.Path(args['rules_dir']) / 'rules-planner.md').read_text().count('## Planner'))
+        diffs = sorted(p.relative_to(args['diff_dir']).as_posix() for p in pathlib.Path(args['diff_dir']).rglob('*.diff'))
+        self.assertTrue(diffs, 'each changed file gets a diff of its own')
+        self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
         launch = r.stdout[r.stdout.index('| Stage | Model'):]
-        self.assertIn('| Finder | Label | Kind | Files | Code lines | Units |', launch)
-        self.assertIn('| planner |', launch)
+        self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
+        self.assertNotIn('| planner |', launch)
+        self.assertNotIn('Angles the word runs', r.stdout)
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
         self.assertNotIn('No target', r.stdout)
+
+    def test_the_critical_path_and_the_round_tool_reach_the_args_and_the_trees_line_counts_the_cross_family_finders(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
+                                                            'tasks': {'review_cross_family': {'try': ['x']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        args = json.load(open(self.scratch / 'args.json'))
+        self.assertEqual(args['round_bin'], os.path.realpath(self.root / 'skills' / 'scripts' / 'round'), 'the round setup checked')
+        self.assertNotIn('critical_path', args)
+        self.assertIn(':: trees: no finder runs on other-large: only a critical bundle\'s extra finder takes it, and this round packs none', r.stdout)
+        r = self.setup('--critical-path')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['critical_path'], True)
+        self.assertIn(':: trees: 1 more finder runs on other-large, one over each critical bundle, under run-local.mjs alone', r.stdout)
+        self.assertIn('| B, bound angle |', r.stdout)
+        self.assertIn('| A, on other-large |', r.stdout)
+        # light packs one finder a bundle and no cross-family one, critical or not.
+        r = self.setup('--critical-path', '--preset', 'light')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: trees: no finder runs on other-large', r.stdout)
+        self.assertNotIn('on other-large, one over each critical bundle', r.stdout)
+        self.assertNotIn('| A, on other-large |', r.stdout)
 
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'
         delta.write_text('# Delta\n\n## Run tests\nRUN-TESTS-MARK\n\n### A step\nSTEP-MARK\n\n## Review the diff\nREVIEW-MARK\n\n'
                          '## Output\nOUTPUT-MARK\n')
-        r = self.setup('--delta', str(delta), '--extra', 'planner=skills/review.md#Words')
+        r = self.setup('--delta', str(delta))
         self.assertEqual(r.returncode, 0, r.stderr)
         rules = json.load(open(self.scratch / 'args.json'))['project_rules']
         finder, verifier = (pathlib.Path(self.root / rules[s]).read_text() for s in ('finder', 'verifier'))
@@ -116,10 +140,11 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn('project_rules', json.load(open(self.scratch / 'args.json')))
 
-    def test_rules_files_go_to_the_planner_alone_and_an_extra_for_a_finder_is_refused(self):
+    def test_no_stage_gets_a_rules_file_and_an_extra_for_one_is_refused(self):
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(sorted(p.name for p in (self.scratch / 'rules').iterdir()), ['rules-planner.md'])
+        rules = self.scratch / 'rules'
+        self.assertEqual(sorted(p.name for p in rules.iterdir()) if rules.exists() else [], [], 'a finder and a judge read their folder skill, and no planner runs')
         r = self.setup('--extra', 'finder=skills/review.md#Words')
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('--extra finder: no rules file for that stage', r.stderr)
@@ -184,7 +209,7 @@ class Setup(unittest.TestCase):
 
     @staticmethod
     def finder_rows(out):
-        # The finder table runs from its header to the first blank line; the bundles table below it has numbered rows too.
+        # The finder table runs from its header to the first blank line; a table below it may have numbered rows too.
         table = out[out.index('| Finder | Label | Kind'):].split('\n\n', 1)[0]
         return [l for l in table.splitlines() if re.match(r'\| \d+ \| ', l)]
 
@@ -193,7 +218,7 @@ class Setup(unittest.TestCase):
         # The catalog angle runs only where a catalog is named, so the plan's finder rows and the runner's finders agree
         # with and without one, on every general preset.
         catalog = self.dir / 'catalog.md'; catalog.write_text('# Catalog\n\n## Bounds\nEvery bound is proven.\n')
-        for extra in ((*p, *c) for p in (('--preset', 'quick'), ('--preset', 'standard'), ('--preset', 'deep')) for c in ((), ('--catalog', str(catalog)))):
+        for extra in ((*p, *c) for p in (('--preset', 'light'), ('--preset', 'standard'), ('--preset', 'heavy')) for c in ((), ('--catalog', str(catalog)))):
             r = self.setup(*extra)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual([l.split('|')[2].strip() for l in self.finder_rows(r.stdout)], [label for label, _ in self.runner_finders()], f'{extra}: {r.stdout}')
@@ -377,7 +402,7 @@ class Setup(unittest.TestCase):
         self.assertFalse(log.exists())
 
     def test_the_launch_words_name_their_presets(self):
-        for word, preset in (('review', 'standard'), ('quick review', 'quick'), ('deep', 'deep')):
+        for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy')):
             r = self.setup('--preset', word)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.load(open(self.scratch / 'args.json'))['preset'], preset)
@@ -607,7 +632,7 @@ esac
         self.assertFalse(self.scratch.exists())
 
     def test_suite_min_reaches_the_plan(self):
-        r = self.setup('--preset', 'deep', '--suite-min', '45')
+        r = self.setup('--preset', 'heavy', '--suite-min', '45')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('45', r.stdout + r.stderr)
 
@@ -635,6 +660,20 @@ esac
         js = 'WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,5,3,1,0,1])).then(()=>console.log("wasm ok"),e=>console.log(e.message))'
         r = subprocess.run(['bash', '-c', f'{env}; node -e "$0"', js], capture_output=True, text=True)
         self.assertIn('wasm ok', r.stdout)
+
+    def test_a_second_finder_on_another_provider_reads_trees_from_a_bare_repository_of_the_two_commits(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'other-large', 'harness': 'vibe'}},
+                                                            'tasks': {'review_cross_family': {'try': ['second']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        a = json.load(open(self.scratch / 'args.json'))
+        self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe'})
+        self.assertEqual(a['head_worktree'], str(self.scratch / 'trees' / 'head'))
+        self.assertEqual(git(a['head_worktree'], 'rev-list', '--all', '--count'), '2')
+        self.assertEqual(git(a['base_worktree'], 'rev-parse', 'HEAD'), git(self.head, 'rev-parse', 'HEAD~1'))
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'claude-x'}}, 'tasks': {'review_cross_family': {'try': ['second']}}}))
+        self.setup()
+        self.assertEqual(json.load(open(self.scratch / 'args.json'))['head_worktree'], str(self.head), 'a Claude second finder reads the trees as they are')
 
 
 if __name__ == '__main__': unittest.main()

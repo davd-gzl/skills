@@ -352,15 +352,16 @@ file reads.
    buys, becomes a numbered open call carrying its numbers. Apply
    each, re-run the checks, read again. The
    first pass reads in this session; every later pass, one step 10's round reopens
-   included, runs in a fresh agent given only the diff and this file's
-   path, told to return findings and edit nothing. Where the consumer's config
-   names another model family, a later pass carrying the plan's bounds runs as
-   a critical pass, its bounds grouped per *The critical pass* in
-   `skills/review/critical-pass.md`, which also runs them through that
-   family's finders. This session judges every finding a pass
-   returns before anything is applied, refuting what the code contradicts, and
-   the builder applies only what it confirmed, each fix landing with a test
-   that turns from red to green.
+   included, runs in a fresh agent given only the user's own words for the
+   change, the diff and this file's path, told to return findings and edit
+   nothing. A later pass carrying the plan's bounds runs as a critical pass,
+   its bounds grouped per *The critical pass* in
+   `skills/review/critical-pass.md`. Another model family the consumer's
+   config names reads the change only as a critical bundle's extra framing-A
+   finder, under `run-local.mjs`, per *Sizing* in `skills/review.md`. This
+   session judges every finding a pass returns before anything is applied,
+   refuting what the code contradicts, and the builder applies only what it
+   confirmed, each fix landing with a test that turns from red to green.
    Each pass starts by snapshotting the worktree, `./scripts/snapshot
    <worktree>`, whose sha is that pass's head. `round stop <list> --repo
    <worktree> --prev <the pass before's head> --head <this pass's head>`
@@ -410,15 +411,15 @@ file reads.
    not only a change's end: a turn reporting a behaviour change done runs it
    before reporting. Step 10's round reads the diff it leaves, so what the pass
    changed reopens step 8 only through a finding of that round.
-10. **After the simplify pass, run a `review quick` round over the fix's own
+10. **After the simplify pass, run a `review light` round over the fix's own
     diff, unasked, never over the branch's or the feature's.** The base
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
-    quick` and the review runner by `scriptPath`, in Own PR mode per
+    light` and the review runner by `scriptPath`, in Own PR mode per
     `skills/review/own-pr.md`, whose author check is the branch itself where no
     pull request exists yet. A finding reopens step 8. On `push review` the round
-    reads the whole branch diff instead, at the `quick` or `critical` preset,
+    reads the whole branch diff instead, at the `light` or `critical` preset,
     before the push; `push` with no argument runs no further round. A review round's fixes take
     the loop of `skills/review/own-pr.md` instead, whose rounds
     already read the fixes alone. Its verdict goes on a `Verdict: <verdict> at

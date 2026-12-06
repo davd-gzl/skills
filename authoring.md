@@ -53,7 +53,10 @@ never moves.
 One home each. A rule worth stating in two files is one rule stated in the
 broader file and linked from the narrower, and the lint reports the copy. A
 prompt delegating a task to an agent names the skill file and never restates
-its steps.
+its steps. It opens on the user's own words for that task, quoted verbatim,
+before any instruction of the delegator's, since a paraphrase loses what the
+user meant: a subagent prompt, a workflow agent's prompt and a session brief
+alike.
 
 ## The shape
 

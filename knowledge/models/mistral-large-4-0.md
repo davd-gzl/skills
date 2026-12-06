@@ -3,8 +3,10 @@ Mistral Large, run here through Mistral's `vibe` CLI as a second model family be
 
 ## Measured here
 
-Measured as a review judge on 20 findings with a known answer, 10 real and 10
-not real. Each was judged blind at `high` effort, given `review-judge/SKILL.md` and
+Measured as a review judge on 20 findings, 10 real and 10 not real, where
+"not real" means this workspace's Claude judges had REFUTED it: a wrong
+CONFIRM below disagrees with those judges, not with a ground truth. Each was
+judged blind at `high` effort, given `review-judge/SKILL.md` and
 `calibration.md`, the finder's candidate and a head and merge-base tree.
 
 | | |
@@ -29,7 +31,7 @@ Limits:
 - Four of the five wrong confirms came on candidates that shipped an artifact;
   one of five on question-shaped hypotheses.
 
-Changes: the cross-family pass of `review/critical-pass.md` reruns finders on
-the second family and never its judges; an approver that confirms half the
-false findings fails the job. Earlier runs found confirmed Warnings there that
-the Claude rounds had missed. Re-measure when a new second-family model is set.
+Changes: the review runner runs the second family as one extra finder on a
+critical unit, per *Sizing* in `skills/review.md`, and never as a judge,
+since it confirmed 5 of the 10 findings the Claude judges refuted, on one run
+each. Re-measure when a new second-family model is set.

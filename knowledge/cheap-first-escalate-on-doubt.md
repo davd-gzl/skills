@@ -13,4 +13,4 @@ A cheaper model takes the bulk of the calls and a stronger one the decisions, an
 
 Source: [The advisor strategy](https://claude.com/resources/articles/the-advisor-strategy), [Specialize Roles, Mix Deployments](https://arxiv.org/abs/2606.20629), [Timeout Cascades](https://arxiv.org/abs/2611.24324), [JEV-as-a-Judge](https://arxiv.org/abs/2609.26550), [Self-Preference Bias in Rubric-Based Evaluation](https://arxiv.org/abs/2604.06996), [Claude Code subagents](https://code.claude.com/docs/en/sub-agents).
 
-Changes: *Fix* in `skills/change.md` plans and judges on the session's model and builds on a cheaper one, and the review runner judges the low bands on the cheaper tier the consumer's `review_read` task names, escalating a PLAUSIBLE to the judges' own model.
+Changes: *Fix* in `skills/change.md` plans and judges on the session's model and builds on a cheaper one. The review runner has no cheaper tier: each stage runs on the model its `review_<stage>` task names.

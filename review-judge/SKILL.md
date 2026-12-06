@@ -23,7 +23,7 @@ A verdict, filled:
  "details": "Set stores expiry 0 and Get compares now > expiry, false for every now. Fix: clamp ttl <= 0 to the default in New.",
  "questions": {"present": "cache.go:88", "ships": "cmd/server/main.go:41 builds it",
                "shown_wrong": "tests/find-3-zero-ttl_test.go fails", "not_handled": "no clamp in New, cache.go:20-35"},
- "how": "unit test run", "where": "head and merge base",
+ "how": "unit test", "where": "head and merge base",
  "tried": "present cache.go:88; ships main.go:41; shown wrong the test; not handled cache.go:20-35",
  "head": "--- FAIL: TestTTL/zero", "base": "--- FAIL: TestTTL/zero",
  "fix": "fixed, TestTTL/zero passes",
@@ -83,9 +83,10 @@ decides it; what you cannot show is a no.
 The reflector's job: one read over every candidate the finders raised
 against the diff, in this order, writing no verdict:
 
-1. **Read the leads and the unfinished cells first**: each one a finder walked
-   and did not report becomes a candidate under `other_bugs`, with the check
-   that settles it, where you read it as a real defect.
+1. **Read the leads and the unfinished and unread cells first**: each one a
+   finder flagged, left unfinished or never read becomes a candidate under
+   `other_bugs`, with the check that settles it, where you read it as a real
+   defect.
 2. **Answer the completeness question next.** What defect could the
    changed code hold that no candidate covers: an angle that came back thin,
    each catalog line you are handed that no candidate covers, a changed test
@@ -140,12 +141,13 @@ each of your candidates:
    - UNVERIFIED: a refused file stood in the way, its path given.
 5. Band it per `calibration.md` in this folder.
 6. Fill the evidence fields: `how`, the strongest check that settled it, one
-   of read, grep or trace, a tool's witness, unit test run, end-to-end run;
-   `where`, head only or head and merge base; `tried`, each of the four
+   of `read`, `grep`, `trace`, `witness`, `unit test`, `end-to-end`;
+   `where`, `head only` or `head and merge base`; `tried`, each of the four
    questions with the `file:line` that answered it; `head` and `base`, each
    run's key output, `base` reading `file absent` where the merge base has no
-   such file; and `fix`, per `fixes.md`. The runner joins them into the
-   `evidence` line that `round assemble` writes under the finding's row.
+   such file; and `fix`, per `fixes.md`. `round assemble` composes the
+   evidence line it writes under the finding's row from these fields, ahead
+   of any `evidence` string.
 7. For a Critical or a Warning, whatever its state: give `mechanism`, a short kebab-case slug naming how the defect works,
    never its file or line, which `round stop` reads across rounds; set `base_behaves_the_same`; and set
    `disclosure` where the base shares it and the code is deployed.
@@ -161,8 +163,9 @@ each of your candidates:
   that confirm every candidate have been read against that habit. Candidates
   handed to you together share a file and nothing else: each takes its own
   run, and a run for one never settles another, even where they look alike.
-- Run named tests, never a whole-module sweep; the project's tools sit
-  prebuilt on your path.
+- Run named tests, never a whole-module sweep. Where your prompt names a
+  prebuilt tool on your path, run it and never rebuild it; else build the
+  project's own tool from the tree you run in.
 
 Write your verdicts to `<round dir>/verdicts/<agent>.json` as `{"verdicts":
 [...], "other_bugs": [...]}`, each verdict in the shape above, so `round

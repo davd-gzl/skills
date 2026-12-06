@@ -88,8 +88,10 @@ pub const USAGE: &str = "round <subcommand> ...
       APPROVE, which reads NEEDS DISCUSSION instead, and a round where no judge settled any
       reads UNVERIFIED. Every craft Nit past the third, ranked by
       its state and the how: part of its evidence, ships SKIP with its reason. A verdict with
-      no evidence string has its line composed from its how, where, tried, head, base and fix
-      fields, in that order, before any check reads it. --evidence yes
+      a how field has its line composed from its how, where, tried, head, base and fix
+      fields, in that order, over any evidence string, as the runner does, before any check
+      reads it. A REFUTED verdict with no refuted_by and no head: part reads UNVERIFIED,
+      downgraded with its reason. --evidence yes
       reads each verdict's evidence line per review-judge/SKILL.md: a verdict lacking how: or
       where: is rejected, its candidate left unjudged, or, where it joins none, an UNVERIFIED
       row at its own file:line, and the exit is 1; the who: part is

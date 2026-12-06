@@ -172,8 +172,10 @@ const tierOf = f => ['hot', 'warm', 'cold'].find(t => ((A.risk || {})[t] || []).
 // setup passed args.file_kinds. A test file never gets a finder of its own: it rides with the code it tests.
 const TEST_PATH = /(_test\.(go|rs|gno)$|_filetest\.gno$|(^|\/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)tests?\/|(^|\/)testdata\/)/
 const isTest = f => (A.file_kinds && A.file_kinds[f]) ? A.file_kinds[f] === 'test' : TEST_PATH.test(f)
-// A generated or lock file, by the risk table's kind, is read by no finder and counts toward no unit.
-const isGenerated = f => !!(A.file_kinds && A.file_kinds[f] === 'generated')
+// A generated or lock file, by the risk table's kind, and a file only the catalog's ## Excluded owns, per round
+// sections, are read by no finder and count toward no unit.
+const EXCLUDED = new Set((A.sections && Array.isArray(A.sections.excluded) ? A.sections.excluded : []).map(String))
+const isGenerated = f => !!(A.file_kinds && A.file_kinds[f] === 'generated') || EXCLUDED.has(f)
 const isCode = f => !isTest(f) && !isDoc(f) && !isGenerated(f)
 const dirOf = f => f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : ''
 // The directory a test exercises: its own, or the package above the tests/ or testdata/ directory it sits in.
@@ -235,11 +237,7 @@ const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
 const TWO = FCFG.second !== false
 const MAX_PER_UNIT = Number(FCFG.max_per_unit) || 5
 const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
-// A critical unit runs each framing finder.repeats_critical times: one run catches about half of what several do, and a
-// finder costs a fraction of a judge.
-const REPEATS = Math.max(1, Number(FCFG.repeats_critical) || 1)
-const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || (u.critical && XF))
-  .flatMap(s => (s === 'A' || s === 'B') && u.critical ? Array(REPEATS).fill(s) : [s]).slice(0, MAX_PER_UNIT)
+const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || (u.critical && XF)).slice(0, MAX_PER_UNIT)
 // The finder that checks a critical unit's bounds: B, or the one finder on quick.
 const checksBounds = (u, slot) => u.critical && (slot === 'B' || slot === 'AB')
 // The catalog's reader, one per unit: the bound checker on a critical unit, else framing A.
@@ -262,8 +260,8 @@ function groupName(files) {
   return (parts[0].slice(0, n).slice(-2).join('-') || 'root').toLowerCase().replace(/[^a-z0-9-]+/g, '-')
 }
 const unitName = u => UNITS.length > 1 ? groupName(u.code) : 'all'
-// A preset allowing no angle, critical's, runs its bound finders alone.
-const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.length > 0
+// A preset allowing no code angle, critical's, runs its bound finders alone, +claims or page added to it included.
+const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.some(a => a !== 'claims' && a !== 'page')
 const PACKED = UNITS.filter(() => CODE_ON).flatMap(u => slotsOf(u).map(slot => ({ kind: 'code', slot, unit: u, group: unitName(u), xf: slot === 'xf', bounds: checksBounds(u, slot),
   framing: `${FRAMING[slot === 'xf' ? 'A' : slot]}${checksBounds(u, slot) ? ` ${BOUND_JOB}` : ''}`,
   units: [{ angle: slot === 'xf' ? 'A' : slot, files: u.files }], lines: u.code_lines })))
@@ -344,6 +342,7 @@ const CANDIDATES = {
       settled_by: { type: 'string', description: 'the command you ran and the line it returned that settles it' },
       output: { type: 'string', description: 'a bound held: the line your run printed that shows it holding, quoted verbatim' } }, required: ['file', 'line', 'angle', 'summary', 'settled_by'] } },
     unfinished: UNFINISHED,
+    walked: { type: 'array', items: { type: 'string' }, description: 'every file of yours you read, as its path in the change' },
     leads: { type: 'array', description: 'places your walk met that no unit of yours covers and that need a question of their own', items: { type: 'object', properties: {
       file: { type: 'string' }, line: { type: 'integer' }, question: { type: 'string' } }, required: ['file', 'question'] } },
     bounds: { type: 'array', description: 'where your framing asks for it: every bound the change adds, changes or relies on in your files', items: { type: 'object', properties: {
@@ -442,7 +441,7 @@ You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another fin
 ${handed}
 Return Criticals and Warnings alone, likeliest first: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
-Under leads, return each place your walk met that needs a question of its own and that your framing does not cover, its file, line and question: the round note carries them to the next round.
+Under leads, return each place your walk met that needs a question of its own and that your framing does not cover, its file, line and question: the round note carries them to the next round. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
 ${body}
 ${SAVE('candidates', `find-${f.job}`, shareOf(f) ? `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}` : '')}`
 }
@@ -484,6 +483,20 @@ const OTHER_BUGS = []
 // unfinished, a dead finder's units, a bound no run covered, a shallow finder's units, and each lead a finder
 // returned; no second wave runs, per the size of a round in skills/review.md. Section none where no section owns the file.
 const THIN = []
+// What each code finder read, its walked list, null where it returned none, and the files its unfinished list names.
+const WALKS = []
+const covers = (paths, p) => paths.some(w => w === p || w.endsWith(`/${p}`))
+// A unit's code file that no run of a framing read, nor named unfinished, is an unread cell; a framing with any run
+// that returned no walked list is skipped, since what that run read is unknown.
+function unreadCells() {
+  for (const key of new Set(WALKS.map(w => `${w.f.unit.id}:${w.f.slot}`))) {
+    const runs = WALKS.filter(w => `${w.f.unit.id}:${w.f.slot}` === key)
+    if (runs.some(w => !w.walked)) continue
+    const f = runs[0].f
+    const unread = f.unit.code.filter(p => !runs.some(w => covers(w.walked, p) || covers(w.named, p)))
+    if (unread.length) THIN.push(thinCell({ angle: slotName(f), bundle: { files: unread } }, `no run of ${slotName(f)} read it`))
+  }
+}
 // The bounds the critical units' B finders listed, so the reflector and the user see which ones were checked.
 const BOUNDS = []
 const sectionOfFile = f => SECTIONS.find(s => (s.files || []).includes(f))
@@ -519,6 +532,7 @@ function collect(finders, results) {
       const files = (u.files || []).filter(Boolean)
       THIN.push(f.kind === 'topic' ? thinCell(f.topic, u.why || 'unfinished') : thinCell({ angle, bundle: { files: files.length ? files : filesOf(f) } }, u.why || 'unfinished'))
     }
+    if (f.kind === 'code') WALKS.push({ f, walked: Array.isArray(r.walked) ? r.walked.map(String) : null, named: (r.unfinished || []).flatMap(u => u.files || []).map(String) })
     // Shallow: no candidate, no dropped row a check settled and nothing unfinished. Its units go to the round note; a
     // bound finder's or a topic finder's are judged by their bounds instead.
     const settled = (r.dropped || []).some(d => String((d && d.settled_by) || '').trim())
@@ -537,7 +551,9 @@ function collect(finders, results) {
 // that disprove it ships UNVERIFIED. A call that throws runs once more; one that fails twice keeps its candidate,
 // unrun.
 const DISK_MB = 1024
-const DISK = what => `Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
+// args.disk_retry changes each judge's prompt alone, so a resume after a low disk misses the judges' cached disk
+// answer and keeps every finder's.
+const DISK = what => `${A.disk_retry ? `Disk retry ${A.disk_retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
 let DISK_LOW = ''
 const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a file and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
@@ -647,12 +663,13 @@ const REFLECT = { type: 'object', properties: {
   other_bugs: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'integer' }, summary: { type: 'string' },
     check: { type: 'string', description: 'the check that settles it' }, mechanism: { type: 'string', description: 'how the defect works, in one sentence' },
     catalog_line: { type: 'string', description: 'the catalog line it answers, word for word; empty when none' } }, required: ['file', 'line', 'summary', 'check'] } } }, required: ['other_bugs'] }
-const listed = cands.map(c => `#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.band}: ${c.summary}${c.mechanism ? ` Mechanism: ${c.mechanism}` : ''}`).join('\n')
+unreadCells()
+const listed = cands.map(c =>`#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.band}: ${c.summary}${c.mechanism ? ` Mechanism: ${c.mechanism}` : ''}`).join('\n')
 const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).some(f => DIFF_FILES.includes(f))) : []
 const REFLECTED = await agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished and the leads they returned, each a place walked and not reported:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, { label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') }).catch(() => null)
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, { label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') }).catch(() => null)
 const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)

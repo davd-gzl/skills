@@ -19,7 +19,7 @@ Reason: …
 - Sections are ordered highest stakes first, each on one subsystem, covering the files its `Paths` match.
 - A line names the outcome that breaks, in the reader's words: "a peer makes a read grow without bound", never a function name a rename would stale, and only as many lines as the area has distinct ways to break.
 - The final `## Excluded` section names the files no finder reads, and why.
-- **A project with no catalog, or one `round sections` refuses as malformed, an older format included, gets one proposed before its next round**, built from its bug history and its past reviews; the round waits for the user's word on the draft. Under `review ai` the draft runs the round and the handover names it.
+- **A project with no catalog, or one `round sections` refuses as malformed, an older format included, gets one proposed before its next round**, built from its bug history and its past reviews. Setup prints `:: sections: no catalog` or `:: sections: round sections failed` and carries on with no sections, so the master holds the round on that line until the user's word on the draft. Under `review ai` the draft runs the round and the handover names it.
 
 **Every line has an entry in the sources file beside it, `<catalog stem>.sources.json`**: the findings it was written
 from under `from`, and what it led to under `led_to`. `./scripts/catalog-sources.py` names the shape.

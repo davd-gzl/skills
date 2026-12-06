@@ -244,7 +244,7 @@ def main():
     for kv in sets:
         k, v = kv.split('=', 1); stage, key = k.split('.', 1)
         if key in ('model', 'read_model'):
-            sys.exit(f'review-plan: a model is set in models.json, as the review_{stage} or review_read task, never here')
+            sys.exit(f'review-plan: a model is set in models.json, as the review_{stage} task, never here')
         cfg.setdefault(stage, {})[key] = parse(v)
     # The default config is the skills repository's own, public file: --write saves only to a consumer's copy.
     if write and os.path.realpath(path) == os.path.realpath(os.path.join(HERE, 'workflows', 'review-pipeline.json')):
@@ -296,8 +296,10 @@ def main():
             open(blank_out, 'w').write(f'{head}```diff\n{blank_diff(*diff, "-U20", "--function-context")}```\n')
             print(f'diff written to {diff_out}, {len(body)} chars, its comment-blanked twin to {blank_out}\n')
     risk = json.load(open(risk_file)) if risk_file and os.path.exists(risk_file) else None
-    sections = (json.load(open(sections_file)).get('sections') or []) if sections_file and os.path.exists(sections_file) else []
-    pack_of = lambda c: finders(bundles_file, c, m, catalog, topics, groups, risk, sections)
+    sections_json = json.load(open(sections_file)) if sections_file and os.path.exists(sections_file) else {}
+    sections = sections_json.get('sections') or []
+    excluded = set(sections_json.get('excluded') or [])
+    pack_of = lambda c: finders(bundles_file, c, m, catalog, topics, groups, risk, sections, excluded)
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
@@ -382,7 +384,7 @@ def apply(cfg, preset):
 
 
 
-def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=()):
+def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=()):
     """The finders review-pipeline.js packs before its planner speaks, mirrored here so the plan and the runner count
     the same. The whole diff is one part, all, a bundle of tests alone joining the bundle whose code shares the longest
     directory with it: a defects finder and, where the preset reads craft, a craft finder take its code angles by kind,
@@ -396,7 +398,8 @@ def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, se
     rows = {x['path']: x for x in (risk or {}).get('files', []) if isinstance(x, dict) and 'path' in x}
     is_test = lambda x: rows[x].get('kind') == 'test' if x in rows and rows[x].get('kind') else bool(TEST_FILE.search(x))
     is_doc = lambda x: bool(DOC_FILE.search(x))
-    is_code = lambda x: not is_test(x) and not is_doc(x) and (rows.get(x) or {}).get('kind') != 'generated'
+    # A file only the catalog's ## Excluded owns is read by no finder, like a generated one, as in the runner.
+    is_code = lambda x: not is_test(x) and not is_doc(x) and (rows.get(x) or {}).get('kind') != 'generated' and x not in excluded
     def code_lines(b):
         fs = b.get('files', [])
         if fs and all(x in rows for x in fs): return sum(rows[x].get('added', 0) + rows[x].get('deleted', 0) for x in fs if is_code(x))
@@ -485,12 +488,11 @@ def finders(path, cfg, m=None, catalog=False, topics=0, groups=(), risk=None, se
         n = 0
         while all(n < len(p) and p[n] == parts[0][n] for p in parts): n += 1
         return re.sub(r'[^a-z0-9-]+', '-', ('-'.join(parts[0][:n][-2:]) or 'root').lower())
-    code_on = not isinstance(allowed, list) or len(allowed) > 0
+    code_on = not isinstance(allowed, list) or any(a not in ('claims', 'page') for a in allowed)
     out = []
     for u in units if code_on else []:
         critical = bool(u['code']) and any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code'])
-        reps = max(1, int(f.get('repeats_critical') or 1)) if critical else 1
-        slots = (['A'] * reps + ['B'] * reps + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
+        slots = (['A', 'B'] + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
         name = group_name(u['code']) if len(units) > 1 else 'all'
         for s in slots[:most]:
             out.append({'kind': 'code', 'units': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s})

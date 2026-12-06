@@ -34,8 +34,8 @@ class Packing(unittest.TestCase):
     def test_a_critical_unit_adds_the_cross_family_finder(self):
         path, m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
         xf = self.cfg('deep'); xf['cross_family'] = {'model': 'other-large'}
-        self.assertEqual([p['label'] for p in rp.finders(path, xf, m, risk=risk)], ['find:all:A', 'find:all:A-2', 'find:all:B', 'find:all:B-2', 'find:all:A:xf'])
-        self.assertEqual([p['label'] for p in rp.finders(path, self.cfg('deep'), m, risk=risk)], ['find:all:A', 'find:all:A-2', 'find:all:B', 'find:all:B-2'])
+        self.assertEqual([p['label'] for p in rp.finders(path, xf, m, risk=risk)], ['find:all:A', 'find:all:B', 'find:all:A:xf'])
+        self.assertEqual([p['label'] for p in rp.finders(path, self.cfg('deep'), m, risk=risk)], ['find:all:A', 'find:all:B'])
 
     def shape_conn(self, tiers=None):
         """A connection package's shape: a group of two code files and the bundle of their two tests, nothing hot unless tiers say."""
@@ -56,6 +56,13 @@ class Packing(unittest.TestCase):
             self.assertEqual(sorted(p['files']), ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b.go', 'pkg/conn/b_test.go'])
             self.assertEqual(p['lines'], 200, 'the tests\' 840 lines count toward no finder')
         self.assertEqual([p['label'] for p in rp.finders(path, self.cfg('quick'), m, risk=risk)], ['find:all:AB'])
+
+    def test_an_excluded_file_and_a_claims_only_list_project_no_code_finder_as_in_the_runner(self):
+        path, m, risk = self.shape_conn()
+        excl = rp.finders(path, self.cfg('deep'), m, risk=risk, excluded={'pkg/conn/b.go'})
+        self.assertEqual([p['lines'] for p in excl], [100, 100], 'the excluded file counts toward no unit')
+        claims_only = rp.finders(path, self.cfg('critical', angles=['claims']), m, risk=risk)
+        self.assertEqual([p['label'] for p in claims_only if p.get('kind') == 'code'], [], 'the claims finder alone')
 
     def test_the_catalog_angle_runs_only_where_the_diff_touches_a_section(self):
         path, m, risk = self.shape_conn()

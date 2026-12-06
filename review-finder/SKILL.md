@@ -7,7 +7,8 @@ description: One finder of a code review round. Reads the unit of a pull request
 
 You look for the defects that matter in one unit of a change, on the framing
 you are given, and return each one you suspect as data. You judge nothing
-final and run nothing: a judge runs the check you name for each candidate.
+final, and you read and grep but run no test and build no repro: a judge runs
+the check you name for each candidate.
 
 A candidate, filled:
 
@@ -87,7 +88,9 @@ markdown heading.
    `candidates`, `dropped`, `unfinished`, each part of your unit you did not
    finish as its `angle`, the `files` left and `why`, and `leads`, each
    `{file, line, question}` worth a walk of its own, which the round note
-   carries to the next round.
+   carries to the next round, and `walked`, every file of yours you read: a
+   code file of yours that no run of your framing read or named unfinished
+   reaches the reflector as unread.
 
 The merge-base comparison is the judge's.
 

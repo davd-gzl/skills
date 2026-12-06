@@ -28,16 +28,17 @@ A finder that runs no check writes each check below under `verify_by`, a
   member of. Grep the package for the return type, the signature, the sentence
   or the pattern that member had, never its name. In a doc the stale sibling
   repeats the name: grep every doc for each symbol the diff rewrites.
-- A, on removed code: trace every item a visitor saw that the diff removes, a listed
-  entry, a card, a link, with `git log -S` on its line at the merge base, and
-  read the change that added it: one added at someone's request is a
-  candidate naming that change.
-- tests, where `scripts/test-check` did not run, on a change outside Go: make
-  every test the diff adds go red before crediting it. Revert the fix, swap the
-  configuration the test claims to pin, plant a sentinel panic in a body a
-  comment says runs. A test still green after that pins nothing: a Missing
-  test. So is a test body a runner never executes, and an assertion a helper
-  makes true by construction.
+- A, on removed code: for every item a visitor saw that the diff removes, a
+  listed entry, a card, a link, name under `verify_by` a `git log -S` trace of
+  its line at the merge base, for the judge to read the change that added it:
+  one added at someone's request is a candidate naming that change.
+- tests: `scripts/test-check` checks the tests a Go change adds. On any other
+  change, a test the diff adds is checked only where a candidate names it,
+  its `verify_by` the mutation that should turn it red: revert the fix, swap
+  the configuration the test claims to pin, plant a sentinel panic in a body a
+  comment says runs. A test still green after that pins nothing, and neither
+  does a test body a runner never executes, or an assertion a helper makes
+  true by construction.
 - page: render every page the diff changes at the merge base and the head, at
   1280 and 1440 wide; a row of buttons or cards that wraps or misaligns at
   either width is a candidate. Check every statement the copy makes about a
@@ -49,17 +50,14 @@ A finder that runs no check writes each check below under `verify_by`, a
 - Code that cannot run is a candidate, never a reason to drop one: an
   impossible guard, an unreachable branch, a default the type forbids. Its fix
   is the removal, naming every site the removal touches.
-- Ask whether each fix sits at the right depth. A special case added to shared
-  code for one caller, a guard at the call site while the callee stays unsafe
-  for its next caller: a Suggestion naming the deeper form.
 
 ## Running a check
 
-- Run the read-shaped half of `verify_by` for every candidate: the grep, the
-  count, the read.
-- A finder on a framing runs no check: it names it under `verify_by`, and a
-  judge runs it. A bound finder runs the check of each bound it carries in its
-  own scratch worktree, `git -C <head worktree> worktree add --detach
+- Run the read-shaped half of `verify_by` for every candidate yourself: the
+  grep, the count, the read.
+- A finder on a framing runs no test and builds no repro: it names that check
+  under `verify_by`, and a judge runs it. A bound finder runs the check of
+  each bound it carries in its own scratch worktree, `git -C <head worktree> worktree add --detach
   <scratch>/find-<job> <sha>`, removed at the end, through `review-sandbox`
   where the master put it on your path. Write the artifact per *An artifact*
   below, and return the candidate with `run` true, the key output quoted in

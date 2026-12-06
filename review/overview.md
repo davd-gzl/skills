@@ -2,7 +2,8 @@
 
 Read by the master of `skills/review.md` when it writes `overview.md` beside
 the draft, for every target, every round. `scripts/post-review.sh` links it on
-every `--as-ai` post, and `skills/change.md` requires it for every change. Its
+an `--as-ai` post where its `Overview:` line is a github.com URL, or a file
+in a public repository, and `skills/change.md` requires it for every change. Its
 reader knows the project and has not seen the change, and one read of the
 overview alone explains every topic the change touches, in plain words: what
 the change does and why each part is built that way, never what the project

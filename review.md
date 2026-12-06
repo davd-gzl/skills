@@ -10,8 +10,9 @@ argument-hint: <repo>#<pr-number> | <url> | <repo> <subject>
 several. Process each target independently.
 
 Each command below carries its arguments, the exits the master acts on and
-the action for each. `<tool> --help` is the tool's full reference, read only
-for an exit this file does not name.
+the action for each. `<tool> --help` is the tool's full reference where the
+tool has one, `round prior` aside, read only for an exit this file does not
+name.
 
 ## Words
 
@@ -79,28 +80,30 @@ resumes there:
 
 ## Presets
 
-A preset sets which angles may run and which bands are kept; it never fixes a
-number of finders, which *Sizing* sets. The word picks it: `review quick` takes `quick`, `review`
+A preset sets the finders and which `scripts/test-check` bands are kept. Of its
+angle list the runner reads only `catalog`, `claims` and `page`, and a list
+holding no angle but `claims` or `page` runs no code finder. The word picks it: `review quick` takes `quick`, `review`
 takes `standard`, `review deep` takes `deep`, and a security concern takes
 `critical`, per *The critical pass*.
 
 | Preset | Finders |
 | --- | --- |
-| `quick` | one a unit, on both framings |
+| `quick` | one a unit, on both framings, `second: false`; test-check's candidates below Warning dropped |
 | `standard` | framings A and B a unit, and a critical unit's extras, per *Sizing* |
-| `deep` | `standard`'s, keeping `scripts/test-check`'s Missing tests |
+| `deep` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
 | `critical` | the bound finders alone, the bounds written from the advisory |
 
-Every finder returns Criticals and Warnings alone. Every changed line is read:
-the units cover the whole diff. One framing a unit asks the catalog lines of its
+Every finder returns Criticals and Warnings alone. Every changed line is read
+but a generated or lock file's, by the risk table's kind, and a file the
+catalog lists under `## Excluded`: the units cover the rest of the diff. One framing a unit asks the catalog lines of its
 sections as questions, B on a critical unit, every run of it, and A
-elsewhere, and the reflector asks each line no candidate covers. No second wave runs: what a finder leaves unfinished, its leads, a dead or
-shallow finder's units and a bound no run covered go to `thin.json` for the
+elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
+shallow finder's units, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
 handover. A test file rides with the code it tests: on a Go change
 `scripts/test-check` measures the coverage of the changed lines and checks each
 new test pins at the base, and its candidates go to the judge; on any other,
-the finders make each added test go red before crediting it, per `verify.md` in
-their folder. Claims runs on no preset.
+no stage checks an added test, and a judge runs one only where a candidate
+names it. Claims runs on no preset.
 
 - **An angle the user names in the launch turn runs, whatever the word**: `review <target> +claims`, `+claim` or `+comment` all name the claims angle, and the master adds it to `args.stages.finder.angles`.
 
@@ -110,14 +113,15 @@ A rule cuts the round, never an agent and never the word:
 
 - The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.unit_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *units*. A change under it is one unit, never split; a directory over it splits by file. Tests and docs ride with the unit whose code shares the longest directory with them.
 - A unit is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
-- Each unit is read whole by two finders of the session's model: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical unit B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. Never more than `finder.max_per_unit`, five. `quick` keeps one finder a unit, on both framings. A critical unit's finders run at `finder.effort`, the others at `finder.effort_off_critical`. A critical unit runs A and B `finder.repeats_critical` times each, since one run catches about half of what several do and a finder costs a fraction of a judge; the reflector and the judges then read the union.
+- Each unit is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical unit B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. Never more than `finder.max_per_unit`, five. `quick` keeps one finder a unit, on both framings. A critical unit's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
 - A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
 ### Judging
 
 - **Every candidate gets a check, a run and a verdict of its own; no run settles two.** A finder's candidates on one file share a judge, on `review-judge/SKILL.md`, up to `verifier.batch` in `scripts/workflows/review-pipeline.json`, three, so it reads the file and builds its package once; a candidate alone on its file has a judge of its own. Each batch starts as the finder that raised it returns, never waiting on the reflector. A judge asks whether each candidate is real: a run that shows it promotes it, a check it could not build never demotes it, and a REFUTED verdict quoting neither a run's output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical unit stays on the result under `refuted_critical`.
-- The reflector, a fresh agent on the same skill, reads the union once every finder of the session's model has returned: the leads first, then the completeness question, each catalog line of the touched sections that no candidate covers included, each answer a candidate with its check. Each candidate it adds, and each other real bug a judge reports, goes to the judges like the rest.
+- The reflector, a fresh agent on the same skill, reads the union once every finder but the cross-family one has returned: the leads first, then the completeness question, each catalog line of the touched sections that no candidate covers included, each answer a candidate with its check. Each candidate it adds goes to the judges like the rest. Each other real bug a judge reports on a line no candidate holds goes to one more wave of judges; what that wave reports stays on the result's `other_bugs`, judged by nobody.
+
 ### Cost
 
 - **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `quick` unless the user names another word.
@@ -171,8 +175,10 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 | Command, before a re-review round's draft ships | Exit | Action |
 | --- | --- | --- |
-| `./scripts/round stop <round dir>/claims.md --repo <head worktree> --prev <old-sha> --head <new-sha> --prior <slug dir>` | 0 | none |
-| | 1, a Warning `on the fix` | an earlier answer failing on its next case: write the section on the condition every answer so far fails, with a change that holds for all of them, run per step 4 of *Building each inline comment* in `skills/review-comment.md`, never on the one value this head chose |
+| `./scripts/round stop <round dir>/claims.md --repo <head worktree> --prev <old-sha> --head <new-sha> --prior <slug dir>` | 0, `stop: no Critical or Warning` | none |
+| | 0, every row `on the fix` | an earlier answer failing on its next case: write the section on the condition every answer so far fails, with a change that holds for all of them, run per step 4 of *Building each inline comment* in `skills/review-comment.md`, never on the one value this head chose |
+| | 1, `another pass` | none: a Critical or Warning outside the fix or unanchored ships as any other finding |
+| | 2 | fix the argument, sha or input its message names, then run it again |
 
 ## Reproduce the failure
 
@@ -181,7 +187,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 - **Where the harness cannot select one fixture, run a probe in a copy of the package pruned to that fixture, never in the worktree**, with the copy recipe in the project's delta.
 - Run a failing check on the merge base before attributing it to the diff: a failure there too is pre-existing. Reproduce there the problem the change says it fixes, where a run can show it, so *Design first* is answered from evidence.
 - Build the project's tool once from the head worktree, named to setup as `--prebuilt <tool>`. **Where the head worktree carries no source for it, install it from the revision the target names, record the revision in `claims.md`, and band no claim needing it CONFIRMED against a binary the round did not pin.**
-- **Before the finders, run the static analyzers `projects/<repo>/AGENTS.md` names in `## Review tools` at the head against the merge base**, leaving out one a CI job already fails on. An analyzer's finding is a lead: read the flagged lines and state the concrete failure in the project's own terms, never a rule ID, only a real defect banded Warning or above, grouped by rule. Write each as a candidate in the shape of `review-finder/SKILL.md`, angle `analyzer`, numbered from 9001, to `<round dir>/candidates/analyzers.json`, passed to setup as `--analyzers`.
+- **Before the finders, run the static analyzers `projects/<repo>/AGENTS.md` names in `## Review tools` at the head against the merge base**, leaving out one a CI job already fails on. An analyzer's finding is a lead: read the flagged lines and state the concrete failure in the project's own terms, never a rule ID, only a real defect banded Warning or above, grouped by rule. Write each as a candidate in the shape of `review-finder/SKILL.md`, angle `analyzer`, to `<round dir>/candidates/analyzers.json`, passed to setup as `--analyzers`.
 - **Reproduce a red check on the merge with its base, never on the head alone**, since the check ran on the merge commit its job log names: in a scratch worktree at the head, `git merge --no-commit --no-ff <remote>/<base>`, run the failing test, `git merge --abort`. A repository-level failure is reproduced on the default branch, its introducing commit named where history allows.
 - When a target changes runtime behavior of a server or tool, boot it and exercise it live; record what was verified live as rows in `claims.md`.
 - **A live deployment is probed by the master, read-only, since the sandbox a judge runs in has no network**, and the output goes to the judge through `--notes`. A call asking whether a permission holds can exercise it, a `POST` to `/rest/v1/rpc/<fn>` running the function: read a grant with `GET`, which PostgREST runs in a [read-only transaction](https://github.com/PostgREST/postgrest/blob/main/docs/references/transactions.rst?plain=1#L53-L56), and run a check that must write on a throwaway copy.
@@ -197,7 +203,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
 
 - `--preset` takes `quick`, `review`, `deep`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
-- Set `args.critical_path` true where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Bounds*.
+- Set `args.critical_path` true where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.
 - **No author claim reaches a finder** but those two. The points a description tabulates as weighed go in `args.author_points`, for the claims finder alone, and none where the danger pass of *Prepare* fires. `--notes` carries the master's runs and the user's words, never the author's.
@@ -230,7 +236,8 @@ it, and so does a pass run after a round per *The critical pass*.
 | `stopped: 'disclosure'` | the disclosure path, per *Disclosures and older defects* |
 | `stopped` on the disk floor | free space, then resume the run with `args.disk_retry` raised by one |
 | the `round assemble` command | step 11 |
-| `thin`, the cells left thin: a unit unfinished, a dead or shallow finder's units, a bound no run covered, a lead | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
+| `other_bugs`, the bugs judges reported beside their verdicts | name each that no verdict settled in the handover's "Decisions needed", with its check |
+| `thin`, the cells left thin: a unit unfinished, a dead or shallow finder's units, a code file no run of a framing read, a bound no run covered, a lead | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
 
 - **A verdict of UNVERIFIED on a file the judge was refused is a hold for the user**, named as a refusal in the handover; no rerun clears it.
 
@@ -242,15 +249,18 @@ it, and so does a pass run after a round per *The critical pass*.
 
 ## Assembling the round
 
-Run the `round assemble` command the run returned, `--combined yes` added on a
-combined round. It writes `claims.md`, its `Verdict:` line and `findings.md`.
+Run the `round assemble` command the run returned, which carries
+`--evidence yes`, and `--combined yes` where `args.combined` is set. It writes
+`claims.md`, its `Verdict:` line and `findings.md`.
 
 | Exit | Action |
 | --- | --- |
 | 0 | step 12 |
 | 1, an anchor not at the head | read the code, move the anchor, run it again; never drop the finding |
 | 1, a `rejected:` line | that candidate reads unjudged: name it in the handover |
+| 1, `ungated:` | no verdict stands behind any Critical or Warning: name it in the handover, and the verdict reads UNVERIFIED |
 | 1, `unsettled:` under `--own-pr yes` | per *Own PR* |
+| 2 | nothing was written: fix the argument or the file its message names, then run it again |
 | 3 | a disclosure, and nothing was written: per *Disclosures and older defects* |
 
 - Read the `Verdict:` line against the findings: a Warning the change improves on over its base is the one case the tool cannot see, and a surviving Warning against an APPROVE is reconciled before shipping, either its band was wrong and it is a Nit, or the verdict moves.
@@ -263,14 +273,14 @@ and `skills/writing-style.md`, each read whole before its first line.
 
 - Read `args.project_rules.master` first where setup wrote it: the project's own draft notes.
 - Each finding carries its evidence in one line, from its `Observed:` line in `claims.md`, and findings rank by that evidence within each band, so a reader sees `confirmed by an end-to-end run` apart from `confirmed by a unit test`.
-- A PLAUSIBLE Critical or Warning posts only once its check runs and its row reads CONFIRMED.
+- A PLAUSIBLE Critical or Warning posts naming the check still to run, per `skills/review-comment.md`; run that check first where it fits the round, so its row reads CONFIRMED.
 - Everything in `claims.md` above Completeness is the tool's and stays as written; the master replaces the Completeness placeholder with its answers.
 - Write `overview.md` at the slug root per `review/overview.md`.
 
 | Command | Exit | Action |
 | --- | --- | --- |
 | `./scripts/round links <round dir> --repo <head worktree>` | 1 | fix each anchor its `links.md` row flags, then run it again |
-| `./scripts/round check <round dir> --overview <slug>/overview.md --private <args.private_names>` | 1 | fix each row of `check.md`, then run it again; the private-names gate before a post depends on it |
+| `./scripts/round check <round dir> --overview <slug>/overview.md --private <args.private_names>` | 1 | fix each row of `check.md`, then run it again |
 | `./scripts/prose-check.py <file>`, first in the Pass and after any later edit, an answer to a question included | a row printed | rewrite it, or keep it per *Final check* in `skills/review-comment.md` and name it in the handover with its reason |
 
 ## The critical pass
@@ -305,7 +315,8 @@ that table and the run's notifications, never from memory:
 
 - what failed, every agent the retro names on its exit 1 among it, and what worked, each with its turns per model;
 - the hit rate per tier, against the risk table; a tier whose rate is not above the next one's is a weight to revisit in `round risk`;
-- one upgrade to the round with its estimate per *A change to the run's shape* in `skills/authoring.md`, applied or filed as that file says;- every agent's row in the metrics store: `./scripts/agent-metrics.py add <workflow dir>/agent-*.jsonl` for a round the harness hook missed.
+- one upgrade to the round with its estimate per *A change to the run's shape* in `skills/authoring.md`, applied or filed as that file says;
+- where the consumer carries an agent-metrics script, every agent's row in its metrics store, added from `<workflow dir>/agent-*.jsonl` for a round the harness hook missed.
 
 The handover repeats the retro in three lines.
 
@@ -317,7 +328,7 @@ links of the session's reply, per `skills/reply.md`, never mid-reply.
 
 - Name the thin cells of `thin.json` and propose a follow-up round over those cells alone, run on the user's word; they stay recorded for the audit, which reads every round's `thin.json` as cells still to dig.
 - Save the runner's result as `<round dir>/result.json`, then run `./scripts/catalog-sources.py record <catalog> <round dir>/result.json <round dir>`, which adds each row of the result's `catalog_hits` to its line's `led_to`, then name each confirmed Critical or Warning that no catalog line of its section says, with the reworded or added line proposed, changed on the user's word, per `review/catalog.md`.
-- Add a "Decisions needed" list, one line each: a borderline verdict, a PLAUSIBLE worth a decision, every UNVERIFIED row named as a refusal, every candidate the judge left unrun with its check still to run, and every CONFIRMED finding the merge base shares with the issue or disclosure it takes, per *Disclosures and older defects*; omit it when empty, and never list an APPROVE as needing confirmation.
+- Add a "Decisions needed" list, one line each: a borderline verdict, a PLAUSIBLE worth a decision, every UNVERIFIED row on a refused file named as a refusal and every other with its `Downgraded:` reason, every candidate the judge left unrun with its check still to run, and every CONFIRMED finding the merge base shares with the issue or disclosure it takes, per *Disclosures and older defects*; omit it when empty, and never list an APPROVE as needing confirmation.
 - **The head check: the post and the fix push go up only on the head the round read**, `pr_head` in `args.json`. Post with `scripts/post-review.sh <draft> --args <round scratch>/args.json`; its refusal on a moved head, like git's on the fix push, holds that action and is named in the handover.
 - The handover states `Mergeable: yes` where every condition below holds, else `Mergeable: no` with the first that fails. The review never merges.
   - The `Verdict:` line reads APPROVE.

@@ -28,7 +28,7 @@ Format:
 # Review: [#<number>](https://github.com/<repo>/pull/<number>)
 Event: APPROVE | REQUEST_CHANGES | COMMENT
 Verdict: APPROVE | REQUEST CHANGES | NEEDS DISCUSSION | CLOSE, then one sentence naming the open concerns
-Model: <model>, <preset> review <— light, standard or heavy, the preset the round ran under>
+Model: <model>, <preset> review <— light, standard or heavy, the preset the round ran under, quick before it where the round took it>
 Commit: <short-sha> (latest, or stale — +N commits since)
 Overview: [overview](../overview.md)
 Open the code: <github.dev and vscode.dev links at the head repository and the reviewed sha>

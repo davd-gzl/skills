@@ -1,9 +1,9 @@
 export const meta = {
   name: 'review-pipeline',
-  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, on a critical bundle B checking its bounds against the catalog and one more on another model family, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge, a finder\'s candidates of one file sharing one, each run on its own; it returns the round assemble command, and the master writes the draft',
+  description: 'One review round for skills/review.md: the change cut into bundles by rule, one, two or three finders a bundle by the depth word on framings A and B, on a critical bundle the first finder on B, else the first, checking its bounds against the catalog and one more on another model family, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge, a finder\'s candidates of one file sharing one, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
-    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on a critical bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
+    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B dealt in turn, A alone on quick, the catalog with A, on a critical bundle one more on the review_cross_family model where models.json names one; one a bundle on light, three on heavy; bound finders on the critical preset; claims only where the user names it, page in its own' },
     { title: 'Verify', detail: 'judges on skills/review-judge/SKILL.md start as each finder returns, a finder\'s candidates on one file sharing one up to verifier.batch; the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included, its additions judged the same way; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
@@ -19,7 +19,7 @@ export const meta = {
 //                   each changed file's lines and kind from the risk table, and its risk tiers
 //   file_length     each changed file's length in lines at the head
 //   diff_file, diff_file_blank, head_nocomments   the diff, its comment-blanked twin and the blanked head copy
-//   catalog, blind, threads, private, notes, prebuilt, model, preset, own_pr, blob_url, claims_title, pr_head
+//   catalog, blind, threads, private, notes, prebuilt, model, preset, quick, own_pr, blob_url, claims_title, pr_head
 //   sections        round sections over the catalog: the touched sections, their files and lines, and the unmapped files
 //   critical_path   true where the master reads the diff changing what a consensus, gas, funds, permission or input-size path
 //                   computes, charges or accepts: every bundle is then critical
@@ -70,12 +70,14 @@ const env = A.toolchain_env || 'export PATH=$HOME/bin:$PATH'
 const FILE = name => String(name).replace(/[^A-Za-z0-9._-]+/g, '-')
 const SAVE = (dir, name, what) => `Before returning, write ${what || 'the same object you return'}, as JSON, to ${A.round_dir}/${dir}/${FILE(name)}.json, creating the directory if needed: the round's record is on disk and ./scripts/round assemble reads it.`
 // A preset, args.preset, lays its entry under args.stages.presets over each stage's: the angles, the bands kept, the
-// calls. No agent counts any of them: the runner applies each, per Presets in skills/review.md.
-if (A.preset && A.stages && A.stages.presets && A.stages.presets[A.preset]) {
+// finders a bundle, the calls; args.quick then lays args.stages.overlays.quick, the framings, over the depth's. No agent
+// counts any of them: the runner applies each, per Presets in skills/review.md.
+const LAID = A.stages ? [A.preset && (A.stages.presets || {})[A.preset], A.quick && (A.stages.overlays || {}).quick].filter(Boolean) : []
+if (LAID.length) {
   // A stage's entry merges over the stage. An angle the master
   // added to the finder stage at launch, +claims, joins the preset's list rather than giving way to it.
   const added = (A.stages.finder && A.stages.finder.angles) || []
-  for (const [k, v] of Object.entries(A.stages.presets[A.preset])) A.stages[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(A.stages[k] || {}), ...v } : v
+  for (const entry of LAID) for (const [k, v] of Object.entries(entry)) A.stages[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(A.stages[k] || {}), ...v } : v
   if (added.length && A.stages.finder && Array.isArray(A.stages.finder.angles)) A.stages.finder.angles = [...new Set([...A.stages.finder.angles, ...added])]
 }
 const DEFAULT_EFFORT = { planner: 'high', finder: 'xhigh', verifier: 'high' }
@@ -219,27 +221,34 @@ function cutBundles() {
 }
 const BUNDLES = cutBundles()
 
-// The slots of a bundle, per Sizing in skills/review.md: two finders of the session's model, one on each framing; on a
-// critical bundle B also carries the bounds, and one more runs on framing A on the review_cross_family model, which never
-// holds the round's critical path; never more than finder.max_per_bundle, five. light keeps one finder a bundle, on both framings.
+// The slots of a bundle, per Sizing in skills/review.md: finder.per_bundle finders of the session's model, the depth
+// word's, dealt finder.framings in turn, A, B, A, and one finder carrying them all; on a critical bundle the first on B,
+// else the first, also carries the bounds, and where a bundle has two finders or more, one more runs on framing A on the
+// review_cross_family model, which never holds the round's critical path; never more than finder.max_per_bundle, five.
 const FRAMING = {
   A: 'What the change does wrong: each changed function\'s result, its error paths, its boundary values, and what the removed code used to guarantee. Before reporting, open the callers and callees of each changed function. Read the diff top to bottom.',
   B: 'Who the change reaches: callers outside the diff, the invariants the changed code must keep, persisted state, concurrency, mechanisms that cross files. Read your files in reverse order, starting from the callers in the slice pack.',
 }
-FRAMING.AB = `${FRAMING.A} Then: ${FRAMING.B}`
+const framingText = slot => slot.split('').map(x => FRAMING[x]).join(' Then: ')
 const BOUND_JOB = 'This bundle is on the critical path, so also take the bound angle. 1. List under bounds every bound the change adds, changes or relies on, read from the diff, the slice pack and the code they reach: a cap, a size or count check, a gas charge, a deadline, a permission, type or ownership check, each with its file, line and what it guards. 2. Inspect each with the catalog lines below, as questions and never as verdicts. 3. Attack each: name who controls the input it guards and the input that gets past it, through every path that reaches the bounded value. 4. A bound that fails 2 or 3 is a candidate whose verify_by is that input; you run nothing.'
 const XF = ((A.stages || {}).cross_family || {}).model
 // The CLI the second family runs under, models.json's harness for that profile; without it run-local guesses from the name.
 const XF_HARNESS = ((A.stages || {}).cross_family || {}).harness
 const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
-const TWO = FCFG.second !== false
+// A list, or one framing that `set finder framings A` stores as a string.
+const FRAMINGS = [].concat(FCFG.framings || []).length ? [].concat(FCFG.framings) : ['A', 'B']
+const PER_BUNDLE = Number(FCFG.per_bundle) || 2
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
-const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
-const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || (u.critical && XF)).slice(0, MAX_PER_BUNDLE)
-// The finder that checks a critical bundle's bounds: B, or the one finder on light.
-const checksBounds = (u, slot) => u.critical && (slot === 'B' || slot === 'AB')
-// The catalog's reader, one per bundle: the bound checker on a critical bundle, else framing A.
-const readsCatalog = f => f.kind === 'code' && (f.bounds || (['A', 'AB'].includes(f.slot) && !f.bundle.critical))
+function slotsOf(u) {
+  const n = u.code.length ? PER_BUNDLE : 1
+  const own = n === 1 ? [FRAMINGS.join('')] : Array.from({ length: n }, (_, i) => FRAMINGS[i % FRAMINGS.length])
+  return [...own, ...(n > 1 && u.critical && XF ? ['xf'] : [])].slice(0, MAX_PER_BUNDLE)
+}
+// The finder that checks a critical bundle's bounds: the first on framing B, else the first.
+const checksBounds = (u, slots, i) => u.critical && i === Math.max(0, slots.findIndex(s => s.includes('B')))
+// The catalog's reader, one per bundle: the bound checker on a critical bundle, else the first, which every preset's
+// framings deal A.
+const readsCatalog = f => f.kind === 'code' && (f.bounds || (f.first && !f.bundle.critical))
 // The kind sets who shares a finder: claims reads the head and the description, so it has a finder of its own, only
 // where the user names +claims; page reads the head. Every other finder reads the blanked copy.
 const AUTHOR_POINTS = Array.isArray(A.author_points) ? A.author_points.filter(Boolean) : []
@@ -260,9 +269,12 @@ function groupName(files) {
 const bundleName = u => BUNDLES.length > 1 ? groupName(u.code) : 'all'
 // A preset allowing no code angle, critical's, runs its bound finders alone, +claims or page added to it included.
 const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.some(a => a !== 'claims' && a !== 'page')
-const PACKED = BUNDLES.filter(() => CODE_ON).flatMap(u => slotsOf(u).map(slot => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf: slot === 'xf', bounds: checksBounds(u, slot),
-  framing: `${FRAMING[slot === 'xf' ? 'A' : slot]}${checksBounds(u, slot) ? ` ${BOUND_JOB}` : ''}`,
-  cells: [{ angle: slot === 'xf' ? 'A' : slot, files: u.files }], lines: u.code_lines })))
+const PACKED = BUNDLES.filter(() => CODE_ON).flatMap(u => slotsOf(u).map((slot, i, slots) => {
+  const bounds = checksBounds(u, slots, i)
+  return { kind: 'code', slot, bundle: u, group: bundleName(u), xf: slot === 'xf', bounds, first: i === 0,
+    framing: `${framingText(slot === 'xf' ? 'A' : slot)}${bounds ? ` ${BOUND_JOB}` : ''}`,
+    cells: [{ angle: slot === 'xf' ? 'A' : slot, files: u.files }], lines: u.code_lines }
+}))
 if (ALLOWED('claims') && (CLAIM_FILES.length || AUTHOR_POINTS.length)) PACKED.push({ kind: 'claims', group: 'all', cells: [{ angle: 'claims', files: CLAIM_FILES.length ? CLAIM_FILES : DIFF_FILES }], lines: 0 })
 else if (AUTHOR_POINTS.length) log(`claims: the user named no +claims, so the ${AUTHOR_POINTS.length} point${AUTHOR_POINTS.length === 1 ? '' : 's'} the author weighed reach no finder`)
 if (PAGE) PACKED.push({ kind: 'page', group: 'all', cells: [{ angle: 'page', files: DIFF_FILES.filter(f => /\.(md|mdx|html?|css|tsx?|jsx?)$/.test(f)) }], lines: 0 })
@@ -296,7 +308,7 @@ const topicFinder = t => ({ kind: 'topic', job: ++JOB, topic: t, group: 'topic',
 const FINDERS = [...BOUND_JOBS.map(boundFinder), ...PACKED, ...LOOSE_TOPICS.map(topicFinder)]
   .filter(f => !Array.isArray(A.only_finders) || A.only_finders.includes(f.label))
 const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
-const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code').length > 1 ? 'pair' : 'single'
+const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code').length > 1 ? 'several' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
 log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${BUNDLE_LINES} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
 if (A.plan_only === true) {
@@ -440,7 +452,7 @@ You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another fin
 ${handed}
 Return Criticals and Warnings alone, likeliest first: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
-A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as framing B lists it on a critical bundle.
+A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as the bound angle lists it on a critical bundle.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
 ${body}
 ${SAVE('candidates', `find-${f.job}`, shareOf(f) ? `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}` : '')}`
@@ -499,7 +511,7 @@ function unreadCells() {
     if (unread.length) THIN.push(thinCell({ angle: slotName(f), bundle: { files: unread } }, `no run of ${slotName(f)} read it`))
   }
 }
-// The bounds the critical bundles' B finders listed, so the reflector and the user see which ones were checked.
+// The bounds the critical bundles' bound checkers listed, so the reflector and the user see which ones were checked.
 const BOUNDS = []
 const sectionOfFile = f => SECTIONS.find(s => (s.files || []).includes(f))
 const thinCell = (u, why) => {
@@ -705,7 +717,7 @@ const refuted = all.filter(v => v.state === 'REFUTED')
 const FIND_N = FINDERS.length
 log(`verified ${all.length}: ${kept.filter(v => v.state === 'CONFIRMED').length} confirmed, ${kept.filter(v => v.state === 'PLAUSIBLE').length} plausible, ${refuted.length} refuted, ${kept.filter(v => v.state === 'UNVERIFIED').length} unverified`)
 const ROUND_N = String(PARENT_ROUND || A.round_dir).split('/').filter(Boolean).pop().split('-')[0]
-const TITLE = A.claims_title || `Claims: ${A.target} round ${ROUND_N}, ${String(A.sha).slice(0, 9)}, ${A.model || 'the session model'}, ${A.preset || 'standard'} review`
+const TITLE = A.claims_title || `Claims: ${A.target} round ${ROUND_N}, ${String(A.sha).slice(0, 9)}, ${A.model || 'the session model'}, ${A.quick ? 'quick ' : ''}${A.preset || 'standard'} review`
 const SHAPE = `${SHAPE_NAME}, ${FIND_N === 1 ? 'one finder' : `${FIND_N} finders`}, ${all.length} candidates, each judged with a run of its own by an agent that was not its finder, at the head and the merge base${all.filter(v => v.unrun).length ? `, ${all.filter(v => v.unrun).length} unrun with their checks named for the reviewer` : ''}; ${refuted.length} refuted.${THIN.length ? ` ${THIN.length} cell${THIN.length === 1 ? '' : 's'} left thin for the next round.` : ''}${BLIND ? ' Blind round: PR threads not read, by instruction.' : ''}`
 const quote = t => `"${String(t).replace(/["$`\\]/g, '\\$&')}"`
 // The round binary setup checked, args.round_bin: a consumer's own ./scripts/round may run an older build.

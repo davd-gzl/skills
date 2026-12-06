@@ -146,7 +146,7 @@ its own folder skill.
 
 A rule cuts the change into bundles of up to 400 lines of code, and two finders
 read each bundle whole, one asking what the change does wrong and one asking
-who it reaches. What a finder returns is a candidate, banded Critical or
+who it reaches; `light` and `heavy` make that one finder or three. What a finder returns is a candidate, banded Critical or
 Warning. A judge reruns the candidate's check at the head and the merge base,
 and keeps it as a finding or refutes it.
 
@@ -154,7 +154,8 @@ and keeps it as a finding or refutes it.
 | --- | --- | --- |
 | `/ws:review light <target>` | code I know | one finder per bundle, asking both questions |
 | `/ws:review <target>` | any change | the standard round |
-| `/ws:review heavy <target>` | code that is complex or unknown | the standard round, run by an orchestrator agent |
+| `/ws:review heavy <target>` | code that is complex or unknown | three finders per bundle, run by an orchestrator agent |
+| `/ws:review quick <target>` | a change whose reach I already know | every finder asks what the change does wrong, none who it reaches; combines with `light` or `heavy` |
 
 [`commands/ws/`](commands/ws/) defines each command, and `/ws:review cost`
 prints a round's stages and projected cost for a given diff before

@@ -44,6 +44,23 @@ test('a change under the bundle cap is one bundle read by two finders, framings 
   assert.match(finds(light)[0].prompt, /What the change does wrong[\s\S]*Then: Who the change reaches/)
 })
 
+test('the depth word sets the finders a bundle, 1, 2 and 3, and quick deals framing A alone over them', async () => {
+  const labels = async o => finds(await go(nargs(o), ans())).map(c => c.opts.label)
+  assert.deepEqual(await labels({ preset: 'heavy' }), ['find:all:A', 'find:all:B', 'find:all:A-2'])
+  assert.deepEqual(await labels({ preset: 'light', quick: true }), ['find:all:A'])
+  assert.deepEqual(await labels({ quick: true }), ['find:all:A', 'find:all:A-2'])
+  assert.deepEqual(await labels({ preset: 'heavy', quick: true }), ['find:all:A', 'find:all:A-2', 'find:all:A-3'])
+  const stringFraming = CFG(); stringFraming.finder.framings = 'A'
+  assert.deepEqual(await labels({ stages: stringFraming }), ['find:all:A', 'find:all:A-2'], 'one framing set as a string, as `set` stores it')
+  const one = finds(await go(nargs({ preset: 'light', quick: true }), ans()))[0].prompt
+  assert.match(one, /Your framing: What the change does wrong/)
+  assert.doesNotMatch(one, /Who the change reaches/)
+  // On a critical bundle the bounds go to the first finder on B, else to the first, and to one finder alone.
+  const bounds = r => finds(r).map(c => /take the bound angle/.test(c.prompt))
+  assert.deepEqual(bounds(await go(nargs({ preset: 'heavy', critical_path: true }), ans())), [false, true, false])
+  assert.deepEqual(bounds(await go(nargs({ quick: true, critical_path: true }), ans())), [true, false])
+})
+
 test('past the cap the code splits by directory, merged in path order up to 400 lines, tests riding with their code; one directory over the cap splits by file', async () => {
   const r = await go(nargs(sizes({ 'a/x/x.go': 300, 'a/y/y.go': 90, 'b/z/z.go': 200, 'b/z/z_test.go': 500 })), ans())
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:a:A', 'find:a:B', 'find:b-z:A', 'find:b-z:B'], r.logs.join('\n'))
@@ -95,6 +112,8 @@ test('on a critical bundle B also checks the bounds against the catalog, and a c
   assert.match(plain.by('find:all:A')[0].prompt, /- a cap one path skips/, 'a bundle off the critical path gets the catalog too')
   const light = await go(nargs({ preset: 'light', sections, catalog: '/s/catalog.md' }), ans())
   assert.match(light.by('find:all:AB')[0].prompt, /- a cap one path skips/)
+  const heavy = await go(nargs({ preset: 'heavy', quick: true, sections, catalog: '/s/catalog.md' }), ans())
+  assert.deepEqual(finds(heavy).map(c => /- a cap one path skips/.test(c.prompt)), [true, false, false], 'a repeated framing A reads no second catalog')
 })
 
 test('light keeps one finder on a critical bundle; a bound listed twice is kept once; an unjudged round still stops on a disclosure', async () => {

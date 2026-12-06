@@ -402,10 +402,19 @@ class Setup(unittest.TestCase):
         self.assertFalse(log.exists())
 
     def test_the_launch_words_name_their_presets(self):
-        for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy')):
+        for word, preset, quick in (('review', 'standard', None), ('light review', 'light', None), ('heavy', 'heavy', None),
+                                    ('quick light review', 'light', True), ('heavy quick', 'heavy', True), ('quick', 'standard', True)):
             r = self.setup('--preset', word)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(json.load(open(self.scratch / 'args.json'))['preset'], preset)
+            args = json.load(open(self.scratch / 'args.json'))
+            self.assertEqual((args['preset'], args.get('quick')), (preset, quick), word)
+        r = self.setup('--preset', 'quick light')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('| A |', r.stdout, 'the projection packs the framing quick deals')
+        self.assertNotIn('| A then B |', r.stdout, 'and not the two light carries without quick')
+        for word in ('light heavy', 'deep'):
+            r = self.setup('--preset', word)
+            self.assertEqual(r.returncode, 2, word)
 
     def test_help_prints_the_options_and_every_exit_code_and_writes_nothing(self):
         r = subprocess.run([str(self.root / 'scripts' / 'review-setup.sh'), '--help'], cwd=self.root, capture_output=True, text=True)

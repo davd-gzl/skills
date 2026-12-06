@@ -395,11 +395,11 @@ for s in json.load(open(sys.argv[1])).values():
 print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json beside $DRAFT is not a JSON object of stages, so the marker cannot name the models that ran"
     [ -z "$served" ] || MODEL=$served
   fi
-  # The preset the round ran under, light, standard or heavy, per skills/writing-style.md; an older
-  # draft naming quick or deep, the earlier names of light and heavy, or a tier still posts, its marker
-  # carrying what it names.
+  # The words the round ran under, light, standard or heavy and quick beside it in either order, per
+  # skills/writing-style.md; an older draft naming deep, or a tier, still posts, its marker carrying what it names.
   TIER=""
-  if [[ $mline =~ (light|quick|standard|heavy|deep)[[:space:]]+review ]]; then
+  w='(light|quick|standard|heavy|deep)'
+  if [[ $mline =~ ($w([[:space:]]+$w)*)[[:space:]]+review ]]; then
     TIER="${BASH_REMATCH[1]} review"
   elif [[ $mline =~ effort[[:space:]]+([a-z]+) ]]; then
     TIER="at ${BASH_REMATCH[1]}"

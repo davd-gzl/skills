@@ -62,7 +62,7 @@ class SkippedOutsideTheDiff(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("a Body bullet opens on SKIP", out.stderr)
 
-def marker(models_json, *flags, ok=True):
+def marker(models_json, *flags, ok=True, words='standard'):
     d = pathlib.Path(tempfile.mkdtemp())
     (d / 'bin').mkdir()
     gh = d / 'bin' / 'gh'
@@ -70,7 +70,7 @@ def marker(models_json, *flags, ok=True):
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
     draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n"
-                     "Model: claude-opus-5-5, standard review\nCommit: abc1234\n\n"
+                     f"Model: claude-opus-5-5, {words} review\nCommit: abc1234\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
     if models_json is not None: (rnd / 'models.json').write_text(models_json)
     # The marker links the skills repository the workspace's workspace.json names.
@@ -87,6 +87,9 @@ class MarkerModels(unittest.TestCase):
     """The AI marker names every model a stage ran on, a Vibe stage marked as Mistral's."""
     def test_the_model_line_names_the_model_without_models_json(self):
         self.assertIn('> AI review, claude-opus-5-5, standard review,', marker(None))
+    def test_both_review_words_reach_the_marker(self):
+        self.assertIn('> AI review, claude-opus-5-5, quick light review,', marker(None, words='quick light'))
+        self.assertIn('> AI review, claude-opus-5-5, light quick review,', marker(None, words='light quick'))
     def test_a_vibe_stage_is_named_beside_the_claude_one(self):
         m = marker('{"find:1": {"model": "mistral-large-4-0", "harness": "vibe"},'
                    ' "find:2": {"model": "mistral-large-4-0", "harness": "vibe"},'

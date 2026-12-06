@@ -124,6 +124,7 @@ class PublishWords(GateCase):
         post = './scripts/post-review.sh r/comment_m.md --as-ai'
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)
         self.assertEqual(self.hook(post, prompt='/ws:review heavy ai o/r#5')[0], 0, 'a preset before it keeps it')
+        self.assertEqual(self.hook(post, prompt='/ws:review quick heavy ai o/r#5')[0], 0, 'and quick beside it')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')

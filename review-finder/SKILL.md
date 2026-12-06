@@ -54,6 +54,7 @@ markdown heading.
 | --- | --- |
 | A | what the change does wrong: each changed function's result, its error paths, its boundary values, and what the removed code used to guarantee; open the callers and callees of each changed function before reporting |
 | B | who the change reaches: callers outside the diff, the invariants the changed code must keep, persisted state, concurrency, mechanisms that cross files; start from the callers in the slice pack. On a critical bundle, also the bound angle: list under `bounds` every bound the change adds, changes or relies on, read from the diff, the slice pack and the code they reach, each with its file, line and what it guards; inspect each with the catalog lines, as questions, never as verdicts; attack each, naming who controls the input it guards and the input that gets past it; a bound that fails either is a candidate whose `verify_by` is that input |
+| A, bound angle | where your prompt hands framing A the bound angle, since no finder walks B, take it as B would |
 | claims | every claim the diff writes about itself, a comment, a test header, the description, a decision record, each with the check that settles it |
 | page | every page the diff changes, rendered at base and head, read as a visitor |
 
@@ -83,7 +84,7 @@ markdown heading.
    value it computes from input. Return it as a Warning whose `verify_by` is
    the run that settles it, a differential test against the old code or
    timings at doubling sizes. A guard the change adds that your read finds
-   holding stays under `bounds`, as framing B lists it.
+   holding stays under `bounds`, as the bound angle lists it.
 6. Write what you return to `<round dir>/candidates/find-<job>.json`:
    `candidates`, `dropped`, `unfinished`, each part of your bundle you did not
    finish as its `angle`, the `files` left and `why`, and `leads`, each

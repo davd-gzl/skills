@@ -1,9 +1,10 @@
 {
- "_doc": "The stages of scripts/workflows/review-pipeline.js, the runner of skills/review.md; ./scripts/review-setup.sh writes it as args.stages, the models.json review_<stage> tasks laid over it, review_cross_family as stages.cross_family. Past the judges the runner returns the round assemble command, and the master runs it and writes the draft and the overview itself. model: never set here; the review_<stage> task of models.json names a stage's model, every stage no task names inheriting the session's. planner: skipped, since a rule cuts the bundles: no LLM planner showed a measured gain. finder: each runs skills/review-finder/SKILL.md, handed none of the author's words; the changed code files of the risk table, grouped by directory and merged in path order up to finder.bundle_lines, 400, make the bundles, a change under it one bundle, tests and docs riding with their code; each bundle is read whole by two finders on the review_finder task's model, else the session's, one on framing A, what the change does wrong, one on framing B, who it reaches; a critical bundle, holding a hot file or on args.critical_path, has B take the bound angle, and one more on framing A on stages.cross_family's model where the consumer names one, which the reflector never waits on; never more than finder.max_per_bundle, five; light keeps one a bundle, on both framings; the critical preset runs its bound finders by group alone, a bound covered only by a run with its output quoted; claims runs only where the user names it at launch, +claims, and page has a finder of its own. A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A dead finder runs once more; what a finder leaves unfinished or unread, its leads and a bound no run covered go to the reflector and on the result under thin, and no finder reruns over them. finder.tools is the configured cap on a finder's tool calls, never measured as enough. verifier: judges on skills/review-judge/SKILL.md, started as each finder returns, a finder's candidates of one file sharing one up to batch, the user's choice, each run on its own; the reflector, a fresh agent on the same skill, reads the union once every finder but the cross-family one returns, the catalog lines no candidate covers included, and each candidate it adds goes to the judges; each other real bug a judge reports on a line no candidate holds goes to one more wave of judges, whose own reports stay on the result under other_bugs. effort is finder.effort, xhigh, for the finders of a critical bundle, finder.effort_off_critical, high, for the other code finders, and high for the judges. _baseline is what ./scripts/review-plan.py projects from, each number with the round it was measured on.",
+ "_doc": "The stages of scripts/workflows/review-pipeline.js, the runner of skills/review.md; ./scripts/review-setup.sh writes it as args.stages, the models.json review_<stage> tasks laid over it, review_cross_family as stages.cross_family. Past the judges the runner returns the round assemble command, and the master runs it and writes the draft and the overview itself. model: never set here; the review_<stage> task of models.json names a stage's model, every stage no task names inheriting the session's. planner: skipped, since a rule cuts the bundles: no LLM planner showed a measured gain. finder: each runs skills/review-finder/SKILL.md, handed none of the author's words; the changed code files of the risk table, grouped by directory and merged in path order up to finder.bundle_lines, 400, make the bundles, a change under it one bundle, tests and docs riding with their code; each bundle is read whole by finder.per_bundle finders on the review_finder task's model, else the session's, dealt finder.framings in turn, A, what the change does wrong, B, who it reaches, then A again, a lone finder carrying both; a critical bundle, holding a hot file or on args.critical_path, has its first finder on B, else its first, take the bound angle, and past one finder one more on framing A on stages.cross_family's model where the consumer names one, which the reflector never waits on; never more than finder.max_per_bundle, five; the critical preset runs its bound finders by group alone, a bound covered only by a run with its output quoted; claims runs only where the user names it at launch, +claims, and page has a finder of its own. A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A dead finder runs once more; what a finder leaves unfinished or unread, its leads and a bound no run covered go to the reflector and on the result under thin, and no finder reruns over them. finder.tools is the configured cap on a finder's tool calls, never measured as enough. verifier: judges on skills/review-judge/SKILL.md, started as each finder returns, a finder's candidates of one file sharing one up to batch, the user's choice, each run on its own; the reflector, a fresh agent on the same skill, reads the union once every finder but the cross-family one returns, the catalog lines no candidate covers included, and each candidate it adds goes to the judges; each other real bug a judge reports on a line no candidate holds goes to one more wave of judges, whose own reports stay on the result under other_bugs. effort is finder.effort, xhigh, for the finders of a critical bundle, finder.effort_off_critical, high, for the other code finders, and high for the judges. _baseline is what ./scripts/review-plan.py projects from, each number with the round it was measured on.",
  "_unmeasured": {
   "_doc": "Each value below is set by judgment, not by a measurement: the retro of skills/review.md reads every one against its round and keeps it or proposes a new value with that round as its evidence; a key leaves this list once a measurement backs its value.",
   "finder.bundle_lines": "the code lines one finder reads well: a finder raising nothing at many turns on a large bundle says lower, one finishing early on a small one says higher",
   "finder.max_per_bundle": "the most finders a bundle gets",
+  "finder.per_bundle": "the finders a bundle gets at each depth word, 1, 2 and 3: confirmed findings per finder at each depth say whether a third finder pays",
   "finder.effort": "the effort of a critical bundle's finders: confirmed findings against turns and output tokens",
   "finder.effort_off_critical": "the effort of the other code finders, read the same way",
   "verifier.batch": "the candidates one judge settles: a verdict that reads another candidate's evidence says lower",
@@ -19,7 +20,12 @@
   "missing_test": false,
   "tools": 60,
   "bundle_lines": 400,
-  "max_per_bundle": 5
+  "max_per_bundle": 5,
+  "per_bundle": 2,
+  "framings": [
+   "A",
+   "B"
+  ]
  },
  "verifier": {
   "effort": "high",
@@ -64,7 +70,7 @@
   "cache_write_share": 0.035
  },
  "presets": {
-  "_doc": "The word picks the preset: review light takes light, review standard, review heavy heavy, and a security concern critical, per Presets in skills/review.md. Of a preset's angle list the runner reads only catalog, claims and page, and a list holding no angle but claims or page runs no code finder; the other names are labels. light: one finder per bundle, second false, test-check's candidates below Warning dropped. standard: two finders per bundle. heavy: the same as standard in the runner, its missing_test reaching no finder, whose bands are Critical and Warning alone. critical: no code finder, args.topics carrying the bounds to bound finders by group.",
+  "_doc": "Two settings, per Presets in skills/review.md. The depth word picks the preset, args.preset: review light takes light, review standard, review heavy heavy, and a security concern critical. quick is no depth: args.quick lays overlays.quick over the depth's, setting which framings the finders start with. Of a preset's angle list the runner reads only catalog, claims and page, and a list holding no angle but claims or page runs no code finder; the other names are labels. finder.per_bundle: the finders a bundle gets, the framings dealt over them in turn, one finder carrying them all. light: one finder per bundle, test-check's candidates below Warning dropped. standard: two finders per bundle. heavy: three, its missing_test reaching no finder, whose bands are Critical and Warning alone. critical: no code finder, args.topics carrying the bounds to bound finders by group.",
   "light": {
    "finder": {
     "angles": [
@@ -76,7 +82,7 @@
      "page"
     ],
     "serious_only": true,
-    "second": false
+    "per_bundle": 1
    }
   },
   "standard": {
@@ -96,6 +102,7 @@
   "heavy": {
    "finder": {
     "missing_test": true,
+    "per_bundle": 3,
     "angles": [
      "lines",
      "reach",
@@ -111,6 +118,16 @@
   "critical": {
    "finder": {
     "angles": []
+   }
+  }
+ },
+ "overlays": {
+  "_doc": "A word laid over the depth's preset, per Presets in skills/review.md: args.quick lays quick, framing A alone, so every finder asks what the change does wrong and none who it reaches.",
+  "quick": {
+   "finder": {
+    "framings": [
+     "A"
+    ]
    }
   }
  }

@@ -76,7 +76,7 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""
+PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; QUICK=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -105,10 +105,19 @@ while [ $# -gt 0 ]; do
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
   esac
 done
-# The launch word names the preset, `review` standard and `light review` light, checked before anything is written.
+# The launch words name the depth and quick, in either order, `review` standard and `quick light review` light with
+# quick, checked before anything is written; quick is no depth.
 case "$PRESET" in review) PRESET=standard;; *" review") PRESET=${PRESET% review};; esac
+words=$PRESET; PRESET=""
+for w in $words; do
+  if [ "$w" = quick ]; then QUICK=1
+  elif [ -z "$PRESET" ]; then PRESET=$w
+  else echo "review-setup: two depth words, '$PRESET' and '$w'; a round takes one" >&2; exit 2; fi
+done
+PRESET=${PRESET:-standard}
+[ -z "$QUICK" ] || PLAN_X+=(--quick)
 known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(sys.argv[1]))["presets"] if not k.startswith("_")))' "$CONFIG")
-case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
+case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known, and quick beside any" >&2; exit 2;; esac
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
@@ -426,13 +435,13 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
   mv "$SCRATCH/private-names.tmp" "$SCRATCH/private-names.txt"
 fi
 disk_floor "after setup's own writes"
-CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" QUICK="$QUICK" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
 groups = rest[1:1 + int(rest[0])]
 cfg = json.load(open(os.environ['CONFIG']))
-cfg.pop('_doc', None); cfg.get('presets', {}).pop('_doc', None)
+cfg.pop('_doc', None); cfg.get('presets', {}).pop('_doc', None); cfg.get('overlays', {}).pop('_doc', None)
 # Each stage's model comes from models.json, the one file a model is set in, per Invariant 11: the workspace's, never
 # the one models.py finds beside the real skills checkout, which a consumer linking skills/ from elsewhere does not hold.
 sys.path.insert(0, os.environ['HERE'])
@@ -465,6 +474,7 @@ args = {
     'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }
 if os.environ.get('CRITICAL_PATH'): args['critical_path'] = True
+if os.environ.get('QUICK'): args['quick'] = True
 # A second finder on another provider's model reads whatever tree it is shown, so the round's trees come from a bare
 # repository holding exactly the head and the merge base, which run-local.mjs requires before such a stage reads one.
 xf = (cfg.get('cross_family') or {}).get('model') or ''

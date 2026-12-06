@@ -109,7 +109,7 @@ const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
-const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
+const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets' && k !== 'overlays')
   .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
 const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])

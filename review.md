@@ -81,24 +81,28 @@ resumes there:
 
 ## Presets
 
-A preset sets the finders and which `scripts/test-check` bands are kept. Of its
-angle list the runner reads only `catalog`, `claims` and `page`, and a list
-holding no angle but `claims` or `page` runs no code finder. The word picks it: `review light` takes `light`, `review`
-takes `standard`, `review heavy` takes `heavy`, and a security concern takes
-`critical`, per *The critical pass*.
+Two words set a round, in either order: `review quick light <target>`. The
+depth word picks the preset, which sets how many finders read each bundle and
+which `scripts/test-check` bands are kept: `review light` takes `light`,
+`review` takes `standard`, `review heavy` takes `heavy`, and a security concern
+takes `critical`, per *The critical pass*. `quick`, beside any depth word,
+sets the questions the finders start with: framing A alone, what the change
+does wrong. Of a preset's angle list the runner reads only `catalog`, `claims`
+and `page`, and a list holding no angle but `claims` or `page` runs no code
+finder.
 
 | Preset | Finders |
 | --- | --- |
-| `light` | one a bundle, on both framings, `second: false`; test-check's candidates below Warning dropped |
-| `standard` | framings A and B a bundle, and a critical bundle's extras, per *Sizing* |
-| `heavy` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
+| `light` | one a bundle, carrying every framing; test-check's candidates below Warning dropped |
+| `standard` | two a bundle, and a critical bundle's extras, per *Sizing* |
+| `heavy` | three a bundle, and a critical bundle's extras; the round runs under *The orchestrator agent* |
 | `critical` | the bound finders alone, the bounds written from the advisory |
 
 Every finder returns Criticals and Warnings alone. Every changed line is read
 but a generated or lock file's, by the risk table's kind, and a file the
-catalog lists under `## Excluded`: the bundles cover the rest of the diff. One framing a bundle asks the catalog lines of its
-sections as questions, B on a critical bundle, every run of it, and A
-elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
+catalog lists under `## Excluded`: the bundles cover the rest of the diff. One finder a bundle asks the catalog lines of its
+sections as questions, the bound checker on a critical bundle and the first on
+framing A elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
 shallow finder's cells, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
 handover. A test file rides with the code it tests: on a Go change
 `scripts/test-check` measures the coverage of the changed lines and checks each
@@ -114,7 +118,7 @@ A rule cuts the round, never an agent and never the word:
 
 - The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *bundles*. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
 - A bundle is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
-- Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. That finder runs only under `run-local.mjs`, the one runner that starts another provider's CLI: under the Workflow tool it returns nothing, and the bundle's thin cell names it. Never more than `finder.max_per_bundle`, five. `light` keeps one finder a bundle, on both framings. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
+- Each bundle is read whole by the preset's `finder.per_bundle` finders, on the model the consumer's `review_finder` task names, else the session's. They are dealt the framings in turn, A, B, A, and a lone finder carries both: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`; `quick` deals framing A alone. On a critical bundle the first finder on B, else the first, also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result. Past one finder, a critical bundle also gets one more on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. That finder runs only under `run-local.mjs`, the one runner that starts another provider's CLI: under the Workflow tool it returns nothing, and the bundle's thin cell names it. Never more than `finder.max_per_bundle`, five. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
 - A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
@@ -126,7 +130,7 @@ A rule cuts the round, never an agent and never the word:
 ### Cost
 
 - **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `light` unless the user names another word.
-- `./scripts/review-plan.py --preset <word> --diff <repo> <base> <head>` prints the projection in dollars that the launch reply carries.
+- `./scripts/review-plan.py --preset <depth word> [--quick] --diff <repo> <base> <head>` prints the projection in dollars that the launch reply carries.
 - **A projection past the ceiling in `skills/reply.md` goes to the user before the launch.** Below it, the round launches on the review word in the same turn: no question about cost, shape or preset goes to the user. A doubtful design talks first, per *Design first*.
 - Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `heavy` word.
 
@@ -203,7 +207,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | `./scripts/workflows/args-script.py <scratch>/args.js <scratch>/args.json [<key>=<file.json> ...]` | 0 | after any edit to `args.json` |
 | Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
 
-- `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
+- `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `quick` goes in the same word, `--preset 'quick light'`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
 - Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.
@@ -361,7 +365,7 @@ this is where each acts in the round.
 
 | Word | Acts at |
 | --- | --- |
-| `light`, `heavy` | *Presets* |
+| `quick`, `light`, `heavy` | *Presets* |
 | `ai` | the session, after the orchestrator's second stop, on the conditions the command's file names |
 | `all` | *Several targets* in `review/modes.md` |
 | `plan` | *Briefing and simplify* in `review/modes.md` |

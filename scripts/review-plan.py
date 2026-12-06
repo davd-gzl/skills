@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--quick] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -17,7 +17,8 @@ value that parses as a number or a bool is stored as one, a comma list as a list
 repository's own scripts/workflows/review-pipeline.json, a public file: it saves only to a consumer's copy.
 
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
-finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
+finder.bundle_lines, its tests riding with their code, each bundle read by one finder on light, two on standard, three
+on heavy, --quick dealing them framing A alone; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
 runner's label; a reflector; and a judge per batch, a finder's candidates on one file sharing one up to
 verifier.batch. The master runs
@@ -212,7 +213,7 @@ def main():
     args = sys.argv[1:]
     if args[:1] in (['-h'], ['--help']): print(__doc__.strip()); return
     path = os.path.join(HERE, 'workflows', 'review-pipeline.json')
-    cands = None; sets = []; preset = 'standard'; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
+    cands = None; sets = []; preset = 'standard'; quick = False; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
     i = 0
     while i < len(args):
         if args[i] == '--config': path = args[i + 1]; i += 2
@@ -239,6 +240,7 @@ def main():
         elif args[i] == '--material': mat_in = args[i + 1]; i += 2  # a material file an earlier --material-out wrote, so a projection needs no worktree
         elif args[i] == '--own-pr': own_pr = True; i += 1  # args.own_pr: the round ends at findings.md, no draft
         elif args[i] == '--critical-path': critical_path = True; i += 1  # args.critical_path: every bundle with code is critical
+        elif args[i] == '--quick': quick = True; i += 1  # args.quick: overlays.quick laid over the depth's preset
         elif args[i] == '--rules-out': rules_dir = args[i + 1]; i += 2
         elif args[i] == '--extra': st, entry = args[i + 1].split('=', 1); extras.setdefault(st, []).append(entry); i += 2
         else: sys.exit(__doc__)
@@ -250,7 +252,7 @@ def main():
         if key in ('model', 'read_model'):
             sys.exit(f'review-plan: a model is set in models.json, as the review_{stage} task, never here')
         # A key no stage or preset entry holds is one the runner never reads, so setting it would change nothing.
-        held = set(cfg.get(stage) or {}) | {x for p in cfg.get('presets', {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
+        held = set(cfg.get(stage) or {}) | {x for kind in ('presets', 'overlays') for p in cfg.get(kind, {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
             print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
         cfg.setdefault(stage, {})[key] = parse(v)
@@ -315,7 +317,8 @@ def main():
         return
     if preset:
         cfg = apply(cfg, preset)
-        print(f'preset: {preset}\n')
+        if quick: cfg = apply(cfg, 'quick', 'overlays')
+        print(f'preset: {"quick " if quick else ""}{preset}\n')
     if rules_dir:
         if stray := sorted(set(extras) - set(ruled(cfg))):
             sys.exit(f'review-plan: --extra {", ".join(stray)}: no rules file for that stage; --extra feeds {", ".join(ruled(cfg))} alone, '
@@ -350,7 +353,7 @@ def main():
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
         print(f'\nBundles: {len(bundles)} of at most {int(cfg.get("finder", {}).get("bundle_lines") or 400)} lines of code, {crit} critical, '
-              f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
+              f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s first finder on B, else its first, also takes the bound angle'
               + (f', and one more finder on framing A runs on {xf} over each critical bundle, under run-local.mjs alone' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
     print('\n| Stage | Rules read before anything else |')
@@ -377,13 +380,14 @@ def main():
     print(f'Baseline: {b.get("measured_on", "none")}. Every number here is a projection until the outcome table measures it.')
 
 
-def apply(cfg, preset):
+def apply(cfg, preset, kind='presets'):
     # A name the config does not hold applies nothing and the run still says `preset: <name>`, so a
     # word dropped from the skill survives as a row that reads cheap and costs what standard costs.
-    known = [k for k in cfg.get('presets', {}) if not k.startswith('_')]
+    # kind 'overlays' applies a word laid over the depth's preset, quick, the same way.
+    known = [k for k in cfg.get(kind, {}) if not k.startswith('_')]
     if preset not in known and preset != 'standard':
         sys.exit(f"review-plan: no preset {preset!r} in the config; it holds {', '.join(sorted(known))}")
-    for k, v in cfg.get('presets', {}).get(preset, {}).items():
+    for k, v in cfg.get(kind, {}).get(preset, {}).items():
         if not isinstance(v, dict): cfg[k] = v; continue  # a scalar knob of the word, budget_total, sits beside the stages
         cfg[k] = {**cfg.get(k, {}), **v}
     return cfg
@@ -394,7 +398,7 @@ def apply(cfg, preset):
 
 def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
     """The finders review-pipeline.js packs, mirrored here so the plan and the runner count the same: the changed code
-    cut into bundles as its cutBundles() cuts them, two finders a bundle, one on light, and a cross-family one on a
+    cut into bundles as its cutBundles() cuts them, finder.per_bundle finders a bundle, and past one a cross-family one on a
     critical bundle, one holding a hot file or any bundle with code under critical_path; claims runs only on +claims,
     one finder over material.claim_files; page has a finder of its own; one finder per topic group and per loose topic.
     Each finder carries the runner's label, and a code finder its bundle, whether that bundle is critical, and its framing."""
@@ -456,12 +460,16 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
         cells.append(('claims', {'id': 'claims', 'files': claim_files, 'code_lines': 0}))
     # The bundles, as the runner's cutBundles() cuts them: the changed code files by directory, merged in path order up
     # to finder.bundle_lines, a change under it one bundle and a directory over it split by file, tests and docs riding
-    # with the bundle whose code shares the longest directory. Each bundle takes framings A and B, and a critical one,
-    # holding a hot file, B checking its bounds and one more on the cross-family model, which only setup's config names;
-    # light one finder a bundle, on both framings. Claims and page one finder each.
-    second = (cfg.get('finder') or {}).get('second') is not False
+    # with the bundle whose code shares the longest directory. Each bundle takes finder.per_bundle finders dealt
+    # finder.framings in turn, one finder carrying them all, and a critical one, holding a hot file, its first on B, else
+    # its first, checking its bounds and, past one finder, one more on the cross-family model, which only setup's config
+    # names. Claims and page one finder each.
+    framings = f.get('framings') or ['A', 'B']
+    if isinstance(framings, str): framings = [framings]  # one framing, as `--set finder.framings=A` stores it
+    per = int(f.get('per_bundle') or 2)
     cap = int(f.get('bundle_lines') or 400); most = int(f.get('max_per_bundle') or 5)
     xf = (cfg.get('cross_family') or {}).get('model')
+    framing = lambda s: f'A, on {xf}' if s == 'A:xf' else ' then '.join(s)
     est = {x: (b.get('added', 0) + b.get('deleted', 0)) / max(1, len(b.get('files', []))) for b in bundles for x in b.get('files', [])}
     lines_of = lambda x: rows[x].get('added', 0) + rows[x].get('deleted', 0) if x in rows else -(-est.get(x, 0) // 1)
     files_all = list(dict.fromkeys(x for b in bundles for x in b.get('files', [])))
@@ -501,13 +509,16 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     out = []
     for u in cut_bundles if code_on else []:
         critical = bool(u['code']) and (critical_path or any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code']))
-        slots = (['A', 'B'] + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
+        # With no diff named, the projection prices one bundle of code, so each depth word shows its own count.
+        n = per if u['code'] or not files_all else 1
+        slots = [''.join(framings)] if n == 1 else [framings[i % len(framings)] for i in range(n)]
+        slots = (slots + (['A:xf'] if n > 1 and xf and critical else []))[:most]
         name = group_name(u['code']) if len(cut_bundles) > 1 else 'all'
-        # The runner's checksBounds(): B, or the one finder on light, takes the bound angle on a critical bundle.
-        framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
-        for s in slots[:most]:
+        # The runner's checksBounds(): the first finder on B, else the first, takes the bound angle on a critical bundle.
+        bound_at = next((i for i, s in enumerate(slots) if 'B' in s), 0)
+        for i, s in enumerate(slots):
             out.append({'kind': 'code', 'cells': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s,
-                        'bundle': u['id'], 'critical': critical, 'framing': framing[s] + (', bound angle' if critical and s in ('B', 'AB') else '')})
+                        'bundle': u['id'], 'critical': critical, 'framing': framing(s) + (', bound angle' if critical and i == bound_at else '')})
     for k in ('claims', 'page'):
         us = [(a, b) for a, b in cells if kind(a) == k]
         if not us: continue
@@ -567,7 +578,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
     walk = len(run) + topics
-    # The finder count is the runner's packing, two finders a part and one per topic group; with no bundles named, one
+    # The finder count is the runner's packing, finder.per_bundle a part and one per topic group; with no bundles named, one
     # finder per angle walked.
     nf = nfinders if nfinders is not None else walk
     on, off_effort = nf - off, f.get('effort_off_critical') or f['effort']

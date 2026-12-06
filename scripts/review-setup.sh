@@ -53,8 +53,8 @@
 # blank-comments.py, round risk, review-plan.py, an own commit that does not apply, a
 # round directory numbered off the slug's rounds or a change whose rounds sit under another slug, each with its output on stderr; 2,
 # a refusal before or while writing, with its reason on stderr: no workspace found, a scratch under /tmp, an unknown argument or preset,
-# a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor,
-# no DISK_MB in the runner, an own commit that resolves to nothing, or a prebuilt gno whose GNOROOT is gone or outside
+# a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor
+# plus the judges' projected worktrees, no head worktree at the path given, no DISK_MB in the runner or no default slots in run-local.mjs, an own commit that resolves to nothing, or a prebuilt gno whose GNOROOT is gone or outside
 # the head.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
@@ -104,17 +104,24 @@ case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET';
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
 # it, so the evidence gate would fail open: such a binary stops the launch.
 usage=$("$HERE/round" assemble 2>&1 || true)
-grep -q -- '--evidence yes' <<<"$usage" || { echo "review-setup: round assemble has no --evidence: the round binary is stale; rebuild the tools, cargo build --release --manifest-path skills/tools/Cargo.toml, then re-run" >&2; exit 2; }
-# Each judge returns at once under the runner's DISK_MB floor. Setup checks the scratch filesystem against it before its
-# first write and again after its last, the blanked head copy included, so a disk under it stops the launch rather than
-# the judge; the finders' worktrees, about 150 MB each, still come after both checks. The floor is read from the
-# runner, a bare integer or nothing, so the two cannot drift.
+grep -q -- '--evidence yes' <<<"$usage" || { echo "review-setup: round assemble has no --evidence: the round binary is stale; rebuild the tools, ./scripts/tools-cargo build --release, then re-run" >&2; exit 2; }
+# Each judge returns at once under the runner's DISK_MB floor, and each judge of a Critical or a Warning builds the head
+# in a scratch worktree of its own, up to run-local.mjs's default slots at once. Setup checks the scratch filesystem
+# against the floor plus that many copies of the head worktree, measured as the master's build left it, before its
+# first write and again after its last, the blanked head copy included, so a disk the round's builds would fill stops
+# the launch rather than a judge midway. The floor and the slots are read from the runner and run-local.mjs, each a bare
+# integer or nothing, so they cannot drift.
 floor=$(sed -n 's/^const DISK_MB = \([0-9][0-9]*\)[[:space:]]*;\?[[:space:]]*\(\/\/.*\)\?$/\1/p' "$RUNNER")
 [ -n "$floor" ] || { echo "review-setup: no const DISK_MB = <integer> in $RUNNER to check the disk against" >&2; exit 2; }
+slots=$(sed -n "s/^const SLOTS = .*flag('slots', \([0-9][0-9]*\)).*/\1/p" "$HERE/workflows/run-local.mjs")
+[ -n "$slots" ] || { echo "review-setup: no flag('slots', <integer>) in $HERE/workflows/run-local.mjs to project the judges' worktrees from" >&2; exit 2; }
+[ -d "$HEAD_WT" ] || { echo "review-setup: no head worktree at $HEAD_WT" >&2; exit 2; }
+tree_mb=$(du -sm --exclude=.git "$HEAD_WT" | cut -f1)
+need=$((floor + slots * tree_mb))
 disk_floor() {
   local d=$SCRATCH mb; while [ ! -d "$d" ]; do d=$(dirname "$d"); done
   mb=$(df -Pm "$d" | awk 'NR==2{print $4}')
-  [ "$mb" -ge "$floor" ] || { echo "review-setup: $mb MB free on the filesystem of $SCRATCH $1, under the $floor MB floor the judges refuse under; free space, then re-run" >&2; exit 2; }
+  [ "$mb" -ge "$need" ] || { echo "review-setup: $mb MB free on the filesystem of $SCRATCH $1, under the $need MB the round's builds project: the judges' $floor MB floor plus $slots judge worktrees of $tree_mb MB, the head worktree's size; free space, then re-run" >&2; exit 2; }
 }
 disk_floor "before setup writes"
 # A group is its topics: one with none would start a bound finder with nothing to break.
@@ -457,7 +464,7 @@ args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
     'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.path.abspath(S) + "/gocache")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
-    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
+    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', **({'slice_pack': f'{S}/slices.md'} if '\n## ' in open(f'{S}/slices.md').read() else {}),
     'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))

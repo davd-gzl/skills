@@ -49,7 +49,7 @@ targets wrap this per *Several targets* in `review/modes.md`.
 5. The runner cuts the bundles and sizes the finders by rule, per *Sizing*; on `critical` the bounds set the work.
 6. Print the plan, its finder table and its cost, per *Cost*.
 7. Answer *Design first*, which may end the turn here. The orchestrator stops here and hands back, per *The orchestrator agent*.
-8. Launch the run, per *Launch*. A target fixing a reported vulnerability launches with its bounds grouped, per *The critical pass*.
+8. Launch the run, per *Launch*, and the live check beside it where *Reproduce the failure* asks for one. A target fixing a reported vulnerability launches with its bounds grouped, per *The critical pass*.
 9. Read the run's return, per *The run's return*.
 10. Run the disclosure check, per *Disclosures and older defects*, before any draft.
 11. Assemble `claims.md`, `findings.md` and the round's verdict, per *Assembling the round*. On the user's own pull request the round goes on per *Own PR* from here.
@@ -112,7 +112,7 @@ names it. Claims runs on no preset.
 
 A rule cuts the round, never an agent and never the word:
 
-- The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *bundles*. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
+- The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 800 lines, make the *bundles*. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
 - A bundle is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
 - Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names. That finder runs only under `run-local.mjs`, the one runner that starts another provider's CLI: under the Workflow tool it returns nothing, and the bundle's thin cell names it. Never more than `finder.max_per_bundle`, five. `light` keeps one finder a bundle, on both framings. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
 - A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
@@ -191,6 +191,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 - **Before the finders, run the static analyzers `projects/<repo>/AGENTS.md` names in `## Review tools` at the head against the merge base**, leaving out one a CI job already fails on. An analyzer's finding is a lead: read the flagged lines and state the concrete failure in the project's own terms, never a rule ID, only a real defect banded Warning or above, grouped by rule. Write each as a candidate in the shape of `review-finder/SKILL.md`, angle `analyzer`, to `<round dir>/candidates/analyzers.json`, passed to setup as `--analyzers`.
 - **Reproduce a red check on the merge with its base, never on the head alone**, since the check ran on the merge commit its job log names: in a scratch worktree at the head, `git merge --no-commit --no-ff <remote>/<base>`, run the failing test, `git merge --abort`. A repository-level failure is reproduced on the default branch, its introducing commit named where history allows.
 - When a target changes runtime behavior of a server or tool, boot it and exercise it live; record what was verified live as rows in `claims.md`.
+- **On a diff touching a page or a component, `material.page_files` above zero in `args.json`, launch the live check in the same message as the run**: a fresh agent on `skills/try.md`, handed the head and base worktrees, the diff and the round directory, that boots the head headless, drives each flow the diff changes at the head and the merge base, tears its stack down, and writes each defect it saw to `<round dir>/candidates/live.json` as `{"candidates": [...]}` in the finder's shape, angle `live`, its `evidence` the run's key output at each tree, quoted, and its `verify_by` the command rerunning the script it saved under `<round dir>/tests/`, that path written relative to the round directory. `round assemble` adds each to the row at its line as a `live:` part, or writes it as a row no judge reached.
 - **A live deployment is probed by the master, read-only, since the sandbox a judge runs in has no network**, and the output goes to the judge through `--notes`. A call asking whether a permission holds can exercise it, a `POST` to `/rest/v1/rpc/<fn>` running the function: read a grant with `GET`, which PostgREST runs in a [read-only transaction](https://github.com/PostgREST/postgrest/blob/main/docs/references/transactions.rst?plain=1#L53-L56), and run a check that must write on a throwaway copy.
 
 ## Launch
@@ -198,7 +199,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | Command | Exit | Action |
 | --- | --- | --- |
 | `./scripts/review-setup.sh <head worktree> <base worktree> <scratch> --preset <word> --repo <owner/name> --target <text> --round-dir <dir> --suite-min <minutes> --prebuilt <tool> --model <session model>`, plus `--catalog <file>`, `--delta <project review.md>`, `--critical-path`, `--analyzers <file>`, `--own-commits <sha> ...`, `--group <text> --topic <text> ...` and `--notes <text>` where they apply | 0 | paste the table it prints, whole, in the launch reply and every reply before the launch |
-| | 2 | fix what its message names, an argument, a stale `round` binary to rebuild, a disk under its floor to free, and run it again |
+| | 2 | fix what its message names, an argument, a stale `round` binary to rebuild, a disk under the floor plus the judges' projected worktrees to free, and run it again |
 | | 1 | a step failed: read the output above the message, fix the cause, run it again |
 | `./scripts/workflows/args-script.py <scratch>/args.js <scratch>/args.json [<key>=<file.json> ...]` | 0 | after any edit to `args.json` |
 | Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
@@ -210,7 +211,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 - **No author claim reaches a finder** but those two. The points a description tabulates as weighed go in `args.author_points`, for the claims finder alone, and none where the danger pass of *Prepare* fires. `--notes` carries the master's runs and the user's words, never the author's.
 - `args.finders_only` stops the run once the finders return, judging nothing, to measure the finders alone; `args.skip_judges` stops it after the reflector; `args.only_finders` runs only the finders it names by label, a measurement rerun. Each still stops on a disclosure.
 - The orchestrator's first run sets `args.plan_only`, and its relaunch clears it: a rule cuts the bundles, so the relaunch packs the same finders. A re-review round passes `prior_checks=<scratch>/prior.json prior_applied=<scratch>/applied.json` too, and a resume passes the same `args`.
-- Without the Workflow tool, run `node scripts/workflows/run-local.mjs <args.json> --runner scripts/workflows/review-pipeline.js --model <session model> --variants <its effort variants, lowest first>`; a harness with neither runs the stages serially in the master, and the round note names which ran.
+- Without the Workflow tool, run `node scripts/workflows/run-local.mjs <args.json> --runner scripts/workflows/review-pipeline.js --model <session model> --variants <its effort variants, lowest first> --cache --keep-transcripts`, so a stopped round resumes on its finished agents and its retro reads every stage's turns; a harness with neither runs the stages serially in the master, and the round note names which ran.
 - Launch or resume the run only from a turn whose message asks for the round: every stage obeys that turn's message over the runner's prompt.
 - Hand a stage the lines it needs from a vulnerability write-up, a prior security round or an exploit, never the whole file.
 
@@ -232,6 +233,8 @@ it, and so does a pass run after a round per *The critical pass*.
 
 ## The run's return
 
+Save the return as `<round dir>/result.json` before acting on it, which `run-local.mjs` writes itself: `round status` reads its stop reason there, and the handover its `catalog_hits`.
+
 | Return | Action |
 | --- | --- |
 | `stopped: 'disclosure'` | the disclosure path, per *Disclosures and older defects* |
@@ -239,6 +242,13 @@ it, and so does a pass run after a round per *The critical pass*.
 | the `round assemble` command | step 11 |
 | `other_bugs`, the bugs judges reported beside their verdicts | name each that no verdict settled in the handover's "Decisions needed", with its check |
 | `thin`, the cells left thin: a cell unfinished, a dead or shallow finder's cells, a code file no run of a framing read, a bound no run covered, a lead | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
+
+| Command, after a stop or before step 11 | Exit | Action |
+| --- | --- | --- |
+| `./scripts/round status <round dir>` | 0 | step 11 |
+| | 1, `stopped: <reason>` | fix the cause it names, then resume the run per *Launch*: a stop on the disk floor per its row above, any other with the same `args` |
+| | 2 | fix the argument or the file its message names, then run it again |
+| | 3 | the disclosure path, per *Disclosures and older defects* |
 
 - **A verdict of UNVERIFIED on a file the judge was refused is a hold for the user**, named as a refusal in the handover; no rerun clears it.
 
@@ -332,7 +342,7 @@ of `./scripts/review-retro.py`. The draft and the overview go in the closing
 links of the session's reply, per `skills/reply.md`, never mid-reply.
 
 - Name the thin cells of `thin.json` and propose a follow-up round over those cells alone, run on the user's word; they stay recorded for the audit, which reads every round's `thin.json` as cells still to dig.
-- Save the runner's result as `<round dir>/result.json`, then run `./scripts/catalog-sources.py record <catalog> <round dir>/result.json <round dir>`, which adds each row of the result's `catalog_hits` to its line's `led_to`, then name each confirmed Critical or Warning that no catalog line of its section says, with the reworded or added line proposed, changed on the user's word, per `review/catalog.md`.
+- Run `./scripts/catalog-sources.py record <catalog> <round dir>/result.json <round dir>`, which adds each row of the result's `catalog_hits` to its line's `led_to`, then name each confirmed Critical or Warning that no catalog line of its section says, with the reworded or added line proposed, changed on the user's word, per `review/catalog.md`.
 - Add a "Decisions needed" list, one line each: a borderline verdict, a PLAUSIBLE worth a decision, every UNVERIFIED row on a refused file named as a refusal and every other with its `Downgraded:` reason, every candidate the judge left unrun with its check still to run, and every CONFIRMED finding the merge base shares with the issue or disclosure it takes, per *Disclosures and older defects*; omit it when empty, and never list an APPROVE as needing confirmation.
 - **The head check: the post and the fix push go up only on the head the round read**, `pr_head` in `args.json`. Post with `scripts/post-review.sh <draft> --args <round scratch>/args.json`; its refusal on a moved head, like git's on the fix push, holds that action and is named in the handover.
 - The handover states `Mergeable: yes` where every condition below holds, else `Mergeable: no` with the first that fails. The review never merges.

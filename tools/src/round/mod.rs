@@ -9,6 +9,7 @@ mod check;
 mod links;
 mod prior;
 mod risk;
+mod status;
 mod stop;
 
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ pub use prior::{
     AppliedRow, Hunk, LineMap, PriorCheck, Row,
 };
 pub use risk::{rank, risk, FileRisk, Kind, Tier};
+pub use status::status_cmd;
 pub use stop::{blocking_rows, place_rows, stop, touches, Blocking, Place};
 
 pub const USAGE: &str = "round <subcommand> ...
@@ -88,7 +90,9 @@ pub const USAGE: &str = "round <subcommand> ...
       written from the verdicts on its index; a CONFIRMED Critical or Warning with no base:
       part reads PLAUSIBLE and says why. --combined yes ships every band below Warning SKIP
       with its reason. A candidates/ or verdicts/ file carrying disclosure true anywhere
-      writes nothing and exits 3, naming the file.
+      writes nothing and exits 3, naming the file. A candidate whose angle is live, a live
+      check's observation, adds its evidence to the row at its line as a live: part, or is a
+      row no judge reached; a live: part ranks as an end-to-end run.
 
   sections --catalog <file> --diff <repo> <base> <head>
       The catalog sections the diff touches, as JSON on stdout, in the catalog's order:
@@ -134,10 +138,17 @@ pub const USAGE: &str = "round <subcommand> ...
       mechanism after it and the earlier round it repeats; exit 0 when no such
       row is left or every one is on the fix, 1 when one sits outside it or has no
       file:line anchor, 2 when a sha is not a commit or, in input with no Candidates
-      header, a line is not '<Band> <file:line>' or 'none'.";
+      header, a line is not '<Band> <file:line>' or 'none'.
+
+  status <round dir>
+      Where a round stands between the run and assemble, from the rows assemble --evidence
+      yes would write, writing nothing: the rows a judge reached and those none did, each
+      verdicts/*.json file's count by state, each row still PLAUSIBLE with why, each verdict
+      --evidence yes rejects, and the stop reason: the stopped of the run's result.json, else,
+      with no result.json and a row no judge reached, that the run has not returned.";
 
 /// The exit codes of each subcommand `--help` covers, one line per code.
-const EXIT_CODES: [(&str, &str); 6] = [
+const EXIT_CODES: [(&str, &str); 7] = [
     (
         "assemble",
         "  0  claims.md and findings.md written, nothing left to act on.
@@ -175,6 +186,15 @@ const EXIT_CODES: [(&str, &str); 6] = [
   2  usage: --repo, --prev or --head missing, an unreadable input, a line of a list that
      is not '<Band> <file:line>' or 'none', a sha that is not a commit, or an unreadable
      --prior.",
+    ),
+    (
+        "status",
+        "  0  nothing stops the round: the run returned with no stopped, or no row waits on a judge.
+  1  stopped: <reason>   the run's own stop, or no result.json while a row waits on a judge;
+     resume the run with the same args, as Launch in review.md says.
+  2  usage: not one argument, no candidates/*.json and no verdicts/*.json, or a file that is
+     not JSON.
+  3  a candidates/ or verdicts/ file carries disclosure true, named after stopped:.",
     ),
     (
         "links",
@@ -216,6 +236,7 @@ pub fn dispatch(args: &[String]) -> i32 {
         Some("applied") if args.len() >= 2 => applied(&args[1..]),
         Some("check") if args.len() >= 2 => check_cmd(&args[1..]),
         Some("stop") if args.len() >= 2 => stop(&args[1..]),
+        Some("status") if args.len() >= 2 => status_cmd(&args[1..]),
         Some("sections") if args.len() >= 2 => catalog::sections_cmd(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
@@ -352,7 +373,7 @@ mod tests {
 
     #[test]
     fn each_help_exits_zero_and_lists_its_arguments_and_exit_codes() {
-        for sub in ["assemble", "applied", "stop", "links", "check", "sections"] {
+        for sub in ["assemble", "applied", "stop", "links", "check", "sections", "status"] {
             assert_eq!(dispatch(&args(&[sub, "--help"])), 0, "{sub}");
             let text = help(sub).unwrap();
             assert!(text.starts_with(&format!("round {sub} <")) || text.starts_with(&format!("round {sub} --")), "{text}");

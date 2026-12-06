@@ -35,11 +35,14 @@ struct Candidate {
     summary: String,
     verify_by: String,
     band: String,
+    /// What the live check saw on this line, its `evidence` where its angle is `live`: a browser run
+    /// of the changed flow, which the row carries as a `live:` part beside any judge's evidence.
+    live: String,
 }
 
 /// One row a finder settled without a judge.
 #[derive(Debug, Clone)]
-struct Dropped {
+pub(crate) struct Dropped {
     angle: String,
     file: String,
     line: usize,
@@ -123,7 +126,7 @@ fn read_json_dir(dir: &Path) -> Result<Vec<(String, Value)>, String> {
 }
 
 /// A string field, empty when absent or not a string.
-fn text(v: &Value, key: &str) -> String {
+pub(crate) fn text(v: &Value, key: &str) -> String {
     v.get(key)
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -150,7 +153,7 @@ fn items<'a>(v: &'a Value, key: &str) -> Vec<&'a Value> {
 
 /// A file's main list: the array under its field, or the file itself where a stage saved the
 /// list bare, `[...]` for `{"verdicts": [...]}`.
-fn listed<'a>(v: &'a Value, key: &str) -> Vec<&'a Value> {
+pub(crate) fn listed<'a>(v: &'a Value, key: &str) -> Vec<&'a Value> {
     match v.as_array() {
         Some(a) => a.iter().filter(|x| x.is_object()).collect(),
         None => items(v, key),
@@ -176,6 +179,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
                 summary: text(c, "summary"),
                 verify_by: text(c, "verify_by"),
                 band: text(c, "band"),
+                live: if text(c, "angle") == "live" { text(c, "evidence") } else { String::new() },
             };
             if cand.file.is_empty() {
                 continue;
@@ -201,7 +205,10 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
     }
     for cand in loose {
         let same_line = |m: &Candidate| m.file == cand.file && m.line == cand.line;
-        if merged.iter().any(|m| m.index.is_some() && same_line(m)) {
+        if let Some(numbered) = merged.iter_mut().find(|m| m.index.is_some() && same_line(m)) {
+            if numbered.live.is_empty() {
+                numbered.live = cand.live;
+            }
             continue;
         }
         match merged.iter_mut().find(|m| m.index.is_none() && same_line(m)) {
@@ -226,6 +233,9 @@ fn merge_into(prev: &mut Candidate, next: &Candidate) {
     }
     if band_rank(&next.band) < band_rank(&prev.band) {
         prev.band = next.band.clone();
+    }
+    if prev.live.is_empty() {
+        prev.live = next.live.clone();
     }
 }
 
@@ -346,9 +356,23 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
 }
 
 /// A part of a judge's `evidence` line: `how`, `where`, `who`, `tried`, `head`, `base` or `fix`,
-/// opening the line or following a `;`, per step 6 of *Steps* in `review-judge/SKILL.md`.
+/// opening the line or following a `;`, per step 6 of *Steps* in `review-judge/SKILL.md`, and the
+/// `live` part a live check's observation on the row's line adds.
 static EVIDENCE_PART: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|;)\s*(how|where|who|tried|head|base|fix):").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|;)\s*(how|where|who|tried|head|base|fix|live):").unwrap());
+
+/// The row's evidence with the live check's observation on its line after it, as a `live:` part.
+fn with_live(observed: String, live: &str) -> String {
+    if live.is_empty() {
+        return observed;
+    }
+    let part = format!("live: {}", live.replace(';', ","));
+    if observed.is_empty() {
+        part
+    } else {
+        format!("{observed}; {part}")
+    }
+}
 
 /// Whether the evidence line carries the part named `key`.
 fn has_part(evidence: &str, key: &str) -> bool {
@@ -474,6 +498,7 @@ fn rows(
         } else {
             v.evidence.clone()
         };
+        let observed = with_live(observed, cand.map_or("", |c| c.live.as_str()));
         let band = if v.band.is_empty() {
             cand.map(|c| c.band.clone()).unwrap_or_default()
         } else {
@@ -527,11 +552,14 @@ fn rows(
             file: c.file.clone(),
             line: c.line,
             check: c.verify_by.clone(),
-            observed: if small {
-                "not run: on the finder's read".to_string()
-            } else {
-                "not run: no verifier reached it; the check is still to run".to_string()
-            },
+            observed: with_live(
+                if small {
+                    "not run: on the finder's read".to_string()
+                } else {
+                    "not run: no verifier reached it; the check is still to run".to_string()
+                },
+                &c.live,
+            ),
             artifact: String::new(),
             tier: tiers.get(&c.file).cloned().unwrap_or_default(),
             angle: c.angle.clone(),
@@ -599,7 +627,7 @@ fn downgrade_unbased(rows: &mut [Row]) {
 
 /// How strong a row's evidence is, for ranking within a band: its state, then the `how` part of
 /// its evidence, an end-to-end run over a unit test over a tool's witness over a grep or a trace
-/// over a read.
+/// over a read; a `live:` part is an end-to-end run.
 fn evidence_rank(r: &Row) -> (usize, usize) {
     let state = match r.state.as_str() {
         "CONFIRMED" => 3,
@@ -608,10 +636,14 @@ fn evidence_rank(r: &Row) -> (usize, usize) {
         _ => 0,
     };
     let how = part(&r.observed, "how").to_lowercase();
-    let check = [("end-to-end", 5), ("unit test", 4), ("witness", 3), ("grep", 2), ("trace", 2), ("read", 1)]
-        .iter()
-        .find(|(word, _)| how.contains(word))
-        .map_or(0, |(_, rank)| *rank);
+    let check = if has_part(&r.observed, "live") {
+        5
+    } else {
+        [("end-to-end", 5), ("unit test", 4), ("witness", 3), ("grep", 2), ("trace", 2), ("read", 1)]
+            .iter()
+            .find(|(word, _)| how.contains(word))
+            .map_or(0, |(_, rank)| *rank)
+    };
     (state, check)
 }
 
@@ -1378,6 +1410,7 @@ fn strip_local_paths(cands: &mut [Candidate], verdicts: &mut [Verdict], dropped:
     for c in cands.iter_mut() {
         c.verify_by = strip_local(&c.verify_by, repo);
         c.summary = strip_local(&c.summary, repo);
+        c.live = strip_local(&c.live, repo);
     }
     for v in verdicts.iter_mut() {
         for cell in [&mut v.tldr, &mut v.details, &mut v.evidence, &mut v.refuted_by, &mut v.verify_by, &mut v.repro_path] {
@@ -1434,11 +1467,67 @@ fn flag(opts: &HashMap<String, String>, name: &str) -> bool {
     opts.get(name).is_some_and(|v| v == "yes")
 }
 
+/// The rows a round's files make before anything is written, and what reading them found: the
+/// verdicts `--evidence yes` rejected, the files read, and those carrying a disclosure, which leave
+/// every other field empty.
+#[derive(Default)]
+pub(crate) struct Built {
+    pub rows: Vec<Row>,
+    pub dropped: Vec<Dropped>,
+    pub rejected: Vec<String>,
+    pub cand_files: Vec<(String, Value)>,
+    pub verdict_files: Vec<(String, Value)>,
+    pub disclosed: Vec<String>,
+    pub tiers: HashMap<String, String>,
+}
+
 /// The work of `assemble_cmd`.
 fn run(args: &[String]) -> Result<Outcome, String> {
     let round = Path::new(&args[0]);
     let opts = options(args)?;
     let empty = String::new();
+    let Built { rows, dropped, rejected, cand_files, verdict_files, disclosed, tiers } = build(round, &opts)?;
+    if !disclosed.is_empty() {
+        return Ok(Outcome { disclosed, ..Outcome::default() });
+    }
+    let misses = match opts.get("repo") {
+        Some(repo) => anchor_misses(&rows, repo, opts.get("sha").unwrap_or(&empty)),
+        None => Vec::new(),
+    };
+    let claims = claims_md(
+        opts.get("title").unwrap_or(&empty),
+        opts.get("shape").unwrap_or(&empty),
+        &rows,
+        &dropped,
+        &tiers,
+        opts.get("url").unwrap_or(&empty),
+        &draft_status(round),
+    );
+    let hunks = match (opts.get("repo"), opts.get("base")) {
+        (Some(repo), Some(base)) => diff_hunks(repo, base, opts.get("sha").map_or("HEAD", |s| s))?,
+        _ => HashMap::new(),
+    };
+    let findings = findings_md(&rows, opts.get("url").unwrap_or(&empty), &misses, &tiers, &hunks);
+    let old_claims = fs::read_to_string(round.join("claims.md")).unwrap_or_default();
+    let old_findings = fs::read_to_string(round.join("findings.md")).unwrap_or_default();
+    let claims = keep_written_claims(&claims, &old_claims);
+    let findings = keep_fix_lines(&findings, &old_findings);
+    fs::write(round.join("claims.md"), claims).map_err(|e| format!("claims.md: {e}"))?;
+    fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
+    let own_pr = flag(&opts, "own-pr");
+    Ok(Outcome {
+        summary: summary(&rows, &dropped, &verdict_files, &cand_files),
+        misses,
+        ungated: ungated(&rows),
+        unsettled: if own_pr { unsettled(&rows) } else { Vec::new() },
+        rejected,
+        disclosed: Vec::new(),
+    })
+}
+
+/// The rows of `assemble` from the round directory's `candidates/` and `verdicts/`, under the
+/// same options, writing nothing.
+pub(crate) fn build(round: &Path, opts: &HashMap<String, String>) -> Result<Built, String> {
     let cand_files = read_json_dir(&round.join("candidates"))?;
     let mut verdict_files = read_json_dir(&round.join("verdicts"))?;
     // A finding judged again keeps its latest verdict: the files are read oldest first.
@@ -1456,13 +1545,13 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         .map(|(path, _)| path.clone())
         .collect();
     if !disclosed.is_empty() {
-        return Ok(Outcome { disclosed, ..Outcome::default() });
+        return Ok(Built { disclosed, ..Built::default() });
     }
     let tiers = match opts.get("risk") {
         Some(path) => read_tiers(path)?,
         None => HashMap::new(),
     };
-    let evidence = flag(&opts, "evidence");
+    let evidence = flag(opts, "evidence");
     let (mut cands, mut dropped) = candidates(&cand_files);
     let mut raw = raw_verdicts(&verdict_files);
     let mut rejected = Vec::new();
@@ -1499,42 +1588,10 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         downgrade_unbased(&mut rows);
     }
     cap_craft_nits(&mut rows);
-    if flag(&opts, "combined") {
+    if flag(opts, "combined") {
         hold_below_warning(&mut rows);
     }
-    let misses = match opts.get("repo") {
-        Some(repo) => anchor_misses(&rows, repo, opts.get("sha").unwrap_or(&empty)),
-        None => Vec::new(),
-    };
-    let claims = claims_md(
-        opts.get("title").unwrap_or(&empty),
-        opts.get("shape").unwrap_or(&empty),
-        &rows,
-        &dropped,
-        &tiers,
-        opts.get("url").unwrap_or(&empty),
-        &draft_status(round),
-    );
-    let hunks = match (opts.get("repo"), opts.get("base")) {
-        (Some(repo), Some(base)) => diff_hunks(repo, base, opts.get("sha").map_or("HEAD", |s| s))?,
-        _ => HashMap::new(),
-    };
-    let findings = findings_md(&rows, opts.get("url").unwrap_or(&empty), &misses, &tiers, &hunks);
-    let old_claims = fs::read_to_string(round.join("claims.md")).unwrap_or_default();
-    let old_findings = fs::read_to_string(round.join("findings.md")).unwrap_or_default();
-    let claims = keep_written_claims(&claims, &old_claims);
-    let findings = keep_fix_lines(&findings, &old_findings);
-    fs::write(round.join("claims.md"), claims).map_err(|e| format!("claims.md: {e}"))?;
-    fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
-    let own_pr = flag(&opts, "own-pr");
-    Ok(Outcome {
-        summary: summary(&rows, &dropped, &verdict_files, &cand_files),
-        misses,
-        ungated: ungated(&rows),
-        unsettled: if own_pr { unsettled(&rows) } else { Vec::new() },
-        rejected,
-        disclosed: Vec::new(),
-    })
+    Ok(Built { rows, dropped, rejected, cand_files, verdict_files, disclosed: Vec::new(), tiers })
 }
 
 /// One line of counts: rows by state, dropped rows, files read, and what posts.
@@ -1712,8 +1769,27 @@ mod tests {
     }
 
     #[test]
+    fn a_live_observation_joins_the_row_at_its_line_and_one_alone_is_a_row_no_judge_reached() {
+        let (round, _) = fixture("live");
+        fs::write(
+            round.join("candidates/live.json"),
+            r#"{"candidates": [
+                {"file": "pkg/a.go", "line": 10, "angle": "live", "summary": "an entry outlives its TTL", "verify_by": "node tests/live-ttl.mjs", "band": "Warning", "run": true, "evidence": "head: entry shown at 5m; base: gone at 1m"},
+                {"file": "pkg/b.go", "line": 8, "angle": "live", "summary": "save leaves the dialog open", "verify_by": "node tests/live-save.mjs", "band": "Warning", "run": true, "evidence": "head: dialog open after Save"}
+              ]}"#,
+        )
+        .unwrap();
+        let (_, claims, _) = run_on(&round, &[]);
+        assert!(claims.contains("- Observed: go test -run TestTTL: FAIL, entry alive at 5m; live: head: entry shown at 5m, base: gone at 1m\n"), "{claims}");
+        assert!(claims.contains("- Observed: not run: no verifier reached it; the check is still to run; live: head: dialog open after Save\n"), "{claims}");
+        let rows = build(&round, &HashMap::new()).unwrap().rows;
+        let alone = rows.iter().find(|r| r.file == "pkg/b.go" && r.line == 8).unwrap();
+        assert_eq!((alone.state.as_str(), alone.unrun, evidence_rank(alone)), ("PLAUSIBLE", true, (2, 5)), "no judge, an end-to-end run");
+    }
+
+    #[test]
     fn a_candidate_copied_beside_its_finder_keeps_one_check() {
-        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into() };
+        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into(), live: String::new() };
         let b = a.clone();
         merge_into(&mut a, &b);
         assert_eq!(a.verify_by, "go test");

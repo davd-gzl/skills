@@ -5,7 +5,7 @@
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
 //   node scripts/workflows/run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe]
-//        [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js] [--keep-transcripts]
+//        [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js] [--keep-transcripts]
 //        [--cache]
 //
 // A call's own opts.harness and opts.variants override --harness and --variants, so one run mixes CLIs;
@@ -68,12 +68,12 @@ const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', 'opencode')
 if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 'vibe'].includes(HARNESS)) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache] [--keep-transcripts]')
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--keep-transcripts]')
   process.exit(2)
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const VARIANTS = (flag('variants', '') || '').split(',').filter(Boolean)
-const SLOTS = Math.max(1, Number(flag('slots', 4)))
+const SLOTS = Math.max(1, Number(flag('slots', 8)))
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
@@ -383,5 +383,9 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 let result, failed = null
 try { result = await new AsyncFunction('args', src)(A) } catch (e) { failed = e }
 fs.writeFileSync(path.join(ROUND, 'models.json'), JSON.stringify(ran, null, 1) + '\n')
-if (failed) { say(`runner stopped: ${failed.message}`); process.exit(1) }
-console.log(JSON.stringify(result, null, 1))
+// The result, or why the runner stopped, where round status reads the stop reason.
+const stop = failed && `runner stopped: ${failed.message}`
+const out = JSON.stringify(failed ? { stopped: stop } : result, null, 1)
+fs.writeFileSync(path.join(ROUND, 'result.json'), out + '\n')
+if (failed) { say(stop); process.exit(1) }
+console.log(out)

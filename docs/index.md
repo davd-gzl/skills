@@ -25,8 +25,8 @@ each where the rules call it, as `./scripts/<name>`.
 # 1. Point git at the hooks, from a workspace that mounts this repository as skills/
 git config core.hooksPath skills/scripts/git-hooks
 git -C skills config core.hooksPath scripts/git-hooks
-# 2. Build the tools, then lint the rule files
-cargo build --release --manifest-path skills/tools/Cargo.toml
+# 2. Build the tools into the clone's one shared target directory, then lint the rule files
+skills/scripts/tools-cargo build --release
 skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/review/*.md skills/knowledge/*.md
 # 3. Measure a chat reply
 skills/scripts/reply-check.py <file>
@@ -34,7 +34,7 @@ skills/scripts/reply-check.py <file>
 python3 -m unittest discover -s skills/scripts/tests
 node --test skills/scripts/workflows/tests/*.test.mjs
 skills/scripts/tests/test_scrub.sh
-cargo test --manifest-path skills/tools/Cargo.toml
+skills/scripts/tools-cargo test
 # 5. Link each script the rules call as ./scripts/<name>; a name the workspace already holds stays its own
 mkdir -p scripts
 (cd scripts && for f in ../skills/scripts/*; do ln -s "$f" .; done)
@@ -149,7 +149,7 @@ per target: a master, my session or an orchestrator it launches, prepares,
 assembles, writes and ships, and fresh agents find and judge, each reading only
 its own folder skill.
 
-A rule cuts the change into bundles of up to 400 lines of code, and two finders
+A rule cuts the change into bundles of up to 800 lines of code, and two finders
 read each bundle whole, one asking what the change does wrong and one asking
 who it reaches. What a finder returns is a candidate, banded Critical or
 Warning. A judge reruns the candidate's check at the head and the merge base,
@@ -192,7 +192,7 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
 
 ```mermaid
 flowchart TD
-  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
+  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 800 lines of code,<br/>critical where a hot file or a sensitive path]
   S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
   F --> J[judges once the reflector groups duplicates, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]

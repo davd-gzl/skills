@@ -280,6 +280,20 @@ class Setup(unittest.TestCase):
         self.assertIn('1000 MB', r.stderr)
         self.assertFalse((self.scratch / 'args.json').exists())
 
+    def test_the_disk_takes_the_floor_plus_a_head_worktree_for_each_slot(self):
+        # The master's build output in the head worktree, ignored by git, is what each judge's worktree rebuilds.
+        (self.head / 'target.bin').write_bytes(b'\0' * (20 * 1024 * 1024))
+        r = self.setup(env=self.fake_df(1100))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('under the 1192 MB the round\'s builds project: the judges\' 1024 MB floor plus 8 judge worktrees of 21 MB', r.stderr)
+        self.assertFalse(self.scratch.exists())
+        r = self.setup(env=self.fake_df(1200))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        shutil.rmtree(self.head)
+        r = self.setup(env=self.fake_df(1200))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('no head worktree at', r.stderr)
+
     def test_the_floor_is_the_one_the_runner_holds(self):
         # The floor is read from the runner, so lowering it there lets the same disk through.
         js = self.root / 'scripts' / 'workflows' / 'review-pipeline.js'

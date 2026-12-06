@@ -189,7 +189,7 @@ A round, in the order [`review.md`](review.md) runs it:
 flowchart TD
   P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
   S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
-  F --> J[judges as each finder returns, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
+  F --> J[judges once the reflector returns, up to five candidates each in file order:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]

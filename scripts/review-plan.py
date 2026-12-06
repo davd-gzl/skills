@@ -19,8 +19,8 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge per batch, a finder's candidates on one file sharing one up to
-verifier.batch. The master runs
+runner's label; a reflector; and a judge per batch, the round's candidates in file order, up to
+verifier.batch a judge. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
 _baseline.draft_min. The judge's wave over the other bugs it reports is not priced, until a round of this runner
 measures it. A finder's turns, context and output are the baseline's whatever its bundle's lines, and the projection
@@ -580,12 +580,12 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
-    batch = int(v.get('batch') or 3)
-    judges = -(-n // batch) if n else 0  # the fewest judges, every candidate's file shared; one file per candidate is n
+    batch = int(v.get('batch') or 5)
+    judges = -(-n // batch) if n else 0  # the round's candidates in file order, batch to a judge
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], f'a reflector, then a judge per batch of up to {batch} candidates of one file, each run on its own',
+        ('verifier', run_on(v), v['effort'], f'a reflector, then a judge per batch of up to {batch} candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)

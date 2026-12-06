@@ -1,10 +1,10 @@
 export const meta = {
   name: 'review-pipeline',
-  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, on a critical bundle B checking its bounds against the catalog and one more on another model family, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge, a finder\'s candidates of one file sharing one, each run on its own; it returns the round assemble command, and the master writes the draft',
+  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, on a critical bundle B checking its bounds against the catalog and one more on another model family, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge over the whole union in file order, verifier.batch a judge, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on a critical bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
-    { title: 'Verify', detail: 'judges on skills/review-judge/SKILL.md start as each finder returns, a finder\'s candidates on one file sharing one up to verifier.batch; the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included, its additions judged the same way; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; then judges on skills/review-judge/SKILL.md take the whole union in file order, up to verifier.batch a judge; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -573,8 +573,8 @@ function collect(finders, results) {
   return fresh
 }
 
-// The judge, on skills/review-judge/SKILL.md, per Steps in skills/review.md: a fresh agent over the candidates of one
-// file, up to verifier.batch, each run and settled on its own. Its question is whether the candidate is real; a passing repro
+// The judge, on skills/review-judge/SKILL.md, per Steps in skills/review.md: a fresh agent over a batch of the round's
+// candidates in file order, up to verifier.batch, each run and settled on its own. Its question is whether the candidate is real; a passing repro
 // promotes it, a missing one never demotes it, and a REFUTED verdict that quotes neither a check's output nor the lines
 // that disprove it ships UNVERIFIED. A call that throws runs once more; one that fails twice keeps its candidate,
 // unrun.
@@ -584,12 +584,12 @@ const DISK_MB = 1024
 const DISK = what => `${A.disk_retry ? `Disk retry ${A.disk_retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
 let DISK_LOW = ''
-const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a file and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
+const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a change and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
 function judgePrompt(cs, name) {
   const item = c => `Candidate #${c.index}: ${c.file}:${c.line} [${c.angle}]\nQuoted line: ${c.quote || 'none given'}\nSummary: ${c.summary}\nMechanism: ${c.mechanism || ''}\nTrigger: ${c.trigger || c.failure_scenario || ''}\nCheck named by the finder: ${c.verify_by}\nFinder's band: ${c.band}${c.run ? `\nThe finder ran it. Its evidence: ${c.evidence || ''}${c.repro_path ? `\nIts artifact: ${c.repro_path}` : ''}` : ''}\n${PRIOR(c)}`
   return `${common('verifier', { who: name })}
-You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${cs[0].file}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
+You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${[...new Set(cs.map(c => c.file))].join(', ')}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
 - The candidate${cs.length === 1 ? '' : 's'} below.
 - Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index, angle and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
 - Head ${A.sha}, worktree ${A.head_worktree}; merge base ${A.base_sha}, worktree ${A.base_worktree}. Your scratch worktree: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/${name} ${A.sha}, removed at the end.
@@ -623,9 +623,13 @@ const GROUP_SIZES = []
 async function judgeGroup(cs, tag) {
   if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}`))); return }
   GROUP_SIZES.push(cs.length)
-  // The label names the file the batch sits on and the finder that raised it: judge:a.go:B-reach+bounds+catalog.
-  const raiser = (FINDERS.find(f => f.job === cs[0].finder) || {}).label
-  const label = uniq(`judge:${String(cs[0].file || tag).split('/').pop()}:${raiser ? raiser.split(':').pop() : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag}`)
+  // The label names the batch's first file, how many more it spans and who raised its candidates:
+  // judge:a.go:B-reach+bounds for one finder's candidates on one file, judge:a.go+2:5 for five over three files.
+  const files = [...new Set(cs.map(c => String(c.file || tag).split('/').pop()))]
+  const raisers = [...new Set(cs.map(c => c.finder))]
+  const raiser = raisers.length === 1 ? (FINDERS.find(f => f.job === cs[0].finder) || {}).label : null
+  const who = raiser ? raiser.split(':').pop() : raisers.length > 1 || files.length > 1 ? String(cs.length) : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag
+  const label = uniq(`judge:${files[0]}${files.length > 1 ? `+${files.length - 1}` : ''}:${who}`)
   const got = await judgeOnce(cs, `judge-${tag}`, label)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   if (left.length && !DISK_LOW) {
@@ -635,13 +639,12 @@ async function judgeGroup(cs, tag) {
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }
-// The batches: candidates on one file share a judge, which reads that file and builds its package once, up to
-// verifier.batch; a candidate alone on its file has a judge of its own.
-const BATCH = Number(((A.stages || {}).verifier || {}).batch) || 3
+// The batches: every candidate of the round, in file and line order, up to verifier.batch a judge, so a judge builds
+// its package once for as many candidates as it can settle and one file's candidates sit together.
+const BATCH = Number(((A.stages || {}).verifier || {}).batch) || 5
 const batches = cs => {
-  const byFile = new Map()
-  for (const c of cs) byFile.set(c.file, [...(byFile.get(c.file) || []), c])
-  return [...byFile.values()].flatMap(b => Array.from({ length: Math.ceil(b.length / BATCH) }, (_, i) => b.slice(i * BATCH, (i + 1) * BATCH)))
+  const sorted = [...cs].sort((a, b) => String(a.file).localeCompare(String(b.file)) || (a.line || 0) - (b.line || 0))
+  return Array.from({ length: Math.ceil(sorted.length / BATCH) }, (_, i) => sorted.slice(i * BATCH, (i + 1) * BATCH))
 }
 
 phase('Find')
@@ -653,22 +656,16 @@ const TEST_CANDS = (A.test_candidates || []).filter(c => !CRIT_ONLY() || SERIOUS
 if (TEST_CANDS.length < (A.test_candidates || []).length) log(`tests: ${(A.test_candidates || []).length - TEST_CANDS.length} test-check candidate${(A.test_candidates || []).length - TEST_CANDS.length === 1 ? '' : 's'} below Warning dropped on a round keeping Criticals and Warnings alone`)
 cands.push(...TEST_CANDS.map(c => merge({ ...c, angle: c.angle || 'tests' })).filter(Boolean))
 // Every finder starts at once, and one that dies runs once more. What a finder leaves unfinished and its leads go to
-// the reflector, never to a rerun. Each batch of candidates goes to its judge as the finder that raised it returns,
-// the analyzers' and test-check's at once; the reflector starts once every finder of the session's model has
-// returned, and the cross-family finders are a tail it never waits on.
+// the reflector, never to a rerun. The reflector starts once every finder of the session's model has returned, and
+// the cross-family finders are a tail it never waits on. The judges start once the finders and the reflector have
+// all returned, over the whole union, so each batch is as full as verifier.batch allows.
 let G = 0
-const JUDGING = []
-// Through parallel, so the judges share the runner's agent slots and one queued behind a low disk never starts.
-const judgeNow = cs => { if (A.finders_only !== true && A.skip_judges !== true) JUDGING.push(parallel(batches(cs).map(b => { const tag = `g${++G}`; return () => judgeGroup(b, tag) }))) }
-judgeNow(cands)
 const runFinder = f => finderAgent(f).then(r => r || (log(`${f.label} died; it runs once more`), finderAgent(f)))
 let OPUS_LEFT = FINDERS.filter(f => !f.xf).length, OPUS_DONE
 const opusDone = new Promise(res => { OPUS_DONE = res })
 if (!OPUS_LEFT) OPUS_DONE()
 const findAll = parallel(FINDERS.map(f => () => runFinder(f).then(r => {
-  const fresh = collect([f], [r])
-  cands.push(...fresh)
-  judgeNow(fresh)
+  cands.push(...collect([f], [r]))
   if (!f.xf && --OPUS_LEFT === 0) OPUS_DONE()
   return r
 })))
@@ -704,11 +701,15 @@ ${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing
 const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
-judgeNow(ADDED)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
+if (A.skip_judges === true) { await findAll; return unjudged('skip_judges') }
+// Through parallel, so the judges share the runner's agent slots and one queued behind a low disk never starts. The
+// cross-family finders' candidates, a tail nothing waits on, are judged in batches of their own once they return.
+const judgeAll = cs => parallel(batches(cs).map(b => { const tag = `g${++G}`; return () => judgeGroup(b, tag) }))
+const FIRST_WAVE = [...cands]
+const judgingFirst = judgeAll(FIRST_WAVE)
 await findAll
-if (A.skip_judges === true) return unjudged('skip_judges')
-await Promise.all(JUDGING)
+await Promise.all([judgingFirst, judgeAll(cands.filter(c => !FIRST_WAVE.includes(c)))])
 log(`judges: ${cands.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
 // those report stays on the result for the master, and no third wave runs.

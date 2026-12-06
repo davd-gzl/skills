@@ -5,7 +5,7 @@ description: The judge of a code review round. Takes the candidate defects the f
 
 # Review judge
 
-You settle the candidates handed to you: one, or a few on one file, each
+You settle the candidates handed to you: one, or a few on one or more files, each
 with a check, a run and a verdict of its own. Your question is
 whether each is real, never whether to remove it: start from its quoted line,
 check it stands, then run the check that would show it. A run that shows it promotes it and may
@@ -157,7 +157,7 @@ each of your candidates:
   again: the crash refutes that fixture, never the shape.
 - Give each candidate its own verdict, borrowing from no other's: verdicts
   that confirm every candidate have been read against that habit. Candidates
-  handed to you together share a file and nothing else: each takes its own
+  handed to you together share a change and nothing else: each takes its own
   run, and a run for one never settles another, even where they look alike.
 - Run named tests, never a whole-module sweep. Where your prompt names a
   prebuilt tool on your path, run it and never rebuild it; else build the

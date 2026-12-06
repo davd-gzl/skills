@@ -275,7 +275,7 @@ mod tests {
         let errors: Vec<&str> = text.lines().filter(|l| l.starts_with("error ")).collect();
         let at = |p: &str, n: usize, target: &str| {
             format!(
-                "error {p}:{n} [folder] names {target}, outside the folder skill {}; it holds everything its agent reads but core.md and claims.md, per Invariant 13 in core.md",
+                "error {p}:{n} [folder] names {target}, outside the folder skill {}; it holds everything its agent reads but core.md, consent.md and claims.md, per Invariant 13 in core.md",
                 dir.join("judge").display()
             )
         };

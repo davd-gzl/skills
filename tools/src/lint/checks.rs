@@ -198,8 +198,8 @@ pub fn file_refs(path: &str, bare: &str, kind: Kind) -> Vec<Finding> {
     out
 }
 
-/// The two files a folder skill may name outside its folder, since they bind every agent.
-const BINDS_EVERY_AGENT: [&str; 2] = ["core.md", "claims.md"];
+/// The three files a folder skill may name outside its folder, since they bind every agent.
+const BINDS_EVERY_AGENT: [&str; 3] = ["core.md", "consent.md", "claims.md"];
 
 /// The folder skill a file belongs to: the nearest directory above it holding a `SKILL.md`, so
 /// `SKILL.md` and every file beside it. None for a file of no folder skill.
@@ -211,7 +211,7 @@ fn skill_folder(path: &str) -> Option<&Path> {
         .find(|dir| dir.join("SKILL.md").is_file())
 }
 
-/// Every file a folder skill names outside its folder, but `core.md` and `claims.md`, per
+/// Every file a folder skill names outside its folder, but `core.md`, `consent.md` and `claims.md`, per
 /// Invariant 13 in `core.md`: its agent loads no other skill, rule file or script. A path is
 /// outside when it opens on `skills/` or `scripts/`, or when it resolves from the corpus root,
 /// the nearest directory above the folder holding `core.md`, to a file outside the folder. A
@@ -260,7 +260,7 @@ pub fn folder_refs(path: &str, bare: &str) -> Vec<Finding> {
             line_of(bare, caps.get(0).unwrap().start()),
             "folder",
             format!(
-                "names {target}, outside the folder skill {}; it holds everything its agent reads but core.md and claims.md, per Invariant 13 in core.md",
+                "names {target}, outside the folder skill {}; it holds everything its agent reads but core.md, consent.md and claims.md, per Invariant 13 in core.md",
                 folder.display()
             ),
         ));

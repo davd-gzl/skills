@@ -1,0 +1,260 @@
+"""review-plan: the round review-pipeline.js runs, priced: its packing, its planner, its judges by proof, and no
+merge, writer, text or overview agent."""
+import copy, importlib.util, json, os, pathlib, subprocess, tempfile, unittest
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+_s = importlib.util.spec_from_file_location('review_plan', ROOT / 'scripts' / 'review-plan.py')
+rp = importlib.util.module_from_spec(_s); _s.loader.exec_module(rp)
+CFG = json.load(open(ROOT / 'scripts' / 'workflows' / 'review-pipeline.json'))
+MAT = {'files': 24, 'added_lines': 400, 'deleted_lines': 20, 'test_files': 0, 'prose_lines': 0, 'rollout_files': 0,
+       'doc_files': 0, 'page_files': 0}
+
+
+def plan(*a):
+    # An empty workspace, so a consumer's own models.json, met by walking up from a skills checkout it mounts, sets
+    # no model here: a test naming a model writes its own and passes WORKSPACE_ROOT itself.
+    empty = tempfile.mkdtemp()
+    return subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), *a], cwd=ROOT, capture_output=True, text=True,
+                          env={**os.environ, 'WORKSPACE_ROOT': empty})
+
+
+class Unmeasured(unittest.TestCase):
+    def test_every_number_the_retro_reconsiders_is_a_key_the_config_holds(self):
+        for path in (k for k in CFG['_unmeasured'] if not k.startswith('_')):
+            stage, key = path.split('.')
+            self.assertIn(key, CFG.get(stage, {}), f'{path} is listed under _unmeasured but the config has no such key')
+
+
+class Packing(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        # Eight directories of three code files, 13 changed lines each.
+        self.risk = {'files': [{'path': f'p{i}/{n}.go', 'kind': 'code', 'added': 13, 'deleted': 0} for i in range(8) for n in 'abc']}
+
+    def cfg(self, preset, **finder):
+        c = rp.apply(copy.deepcopy(CFG), preset); c['finder'].update(finder)
+        return c
+
+    def test_a_change_under_the_cap_is_one_bundle_read_on_two_framings_and_light_keeps_one(self):
+        # 24 code files of 13 lines: 312 lines over eight directories, under the cap, one bundle.
+        packing = rp.finders(self.cfg('standard'), MAT, risk=self.risk)
+        self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:all:A', 24, [('A', 1)]), ('find:all:B', 24, [('B', 1)])])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), MAT, risk=self.risk)], ['find:all:AB'])
+
+    def test_a_critical_bundle_adds_the_cross_family_finder(self):
+        m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
+        xf = self.cfg('heavy'); xf['cross_family'] = {'model': 'other-large'}
+        self.assertEqual([p['label'] for p in rp.finders(xf, m, risk=risk)], ['find:all:A', 'find:all:B', 'find:all:A:xf'])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('heavy'), m, risk=risk)], ['find:all:A', 'find:all:B'])
+
+    def test_the_critical_path_makes_a_bundle_critical_as_a_hot_file_does(self):
+        m, risk = self.shape_conn()
+        xf = self.cfg('standard'); xf['cross_family'] = {'model': 'other-large'}
+        cold = rp.finders(xf, m, risk=risk)
+        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in cold], [('find:all:A', False, 'A'), ('find:all:B', False, 'B')])
+        hot = rp.finders(xf, m, risk=risk, critical_path=True)
+        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in hot],
+                         [('find:all:A', True, 'A'), ('find:all:B', True, 'B, bound angle'), ('find:all:A:xf', True, 'A, on other-large')])
+        light = rp.finders(self.cfg('light'), m, risk=risk, critical_path=True)
+        self.assertEqual([p['framing'] for p in light], ['A then B, bound angle'])
+
+    def test_a_finder_off_the_critical_path_is_priced_at_the_effort_the_runner_runs_it(self):
+        m, risk = self.shape_conn()
+        cfg = self.cfg('standard')
+        outs = []
+        for critical, effort in ((False, 'high'), (True, 'xhigh')):
+            packing = rp.finders(cfg, m, risk=risk, critical_path=critical)
+            rows, _, out = rp.project(copy.deepcopy(cfg), None, None, m, 0, len(packing), off=rp.off_critical(cfg, packing))[:3]
+            self.assertEqual(rows[0][2], effort); outs.append(out)
+        b = CFG['_baseline']
+        self.assertEqual(outs[1] - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'the judges cost the same either way')
+
+    def shape_conn(self, tiers=None):
+        """A connection package's shape: two code files and their two tests, nothing hot unless tiers say."""
+        files = [('pkg/conn/a.go', 'code', 100), ('pkg/conn/b.go', 'code', 100),
+                 ('pkg/conn/a_test.go', 'test', 420), ('pkg/conn/b_test.go', 'test', 420)]
+        risk = {'files': [{'path': f, 'kind': k, 'added': n, 'deleted': 0, 'tier': (tiers or {}).get(f, 'warm')} for f, k, n in files]}
+        return dict(MAT, files=4, test_files=2, added_lines=1040), risk
+
+    def test_conn_gives_two_finders_at_deep_and_one_at_light_and_none_for_the_tests_alone(self):
+        m, risk = self.shape_conn()
+        deep = rp.finders(self.cfg('heavy'), m, risk=risk)
+        self.assertEqual([p['label'] for p in deep], ['find:all:A', 'find:all:B'], 'no tests angle: test-check runs the tests')
+        for p in deep:
+            self.assertEqual(sorted(p['files']), ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b.go', 'pkg/conn/b_test.go'])
+            self.assertEqual(p['lines'], 200, 'the tests\' 840 lines count toward no finder')
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), m, risk=risk)], ['find:all:AB'])
+
+    def test_an_excluded_file_and_a_claims_only_list_project_no_code_finder_as_in_the_runner(self):
+        m, risk = self.shape_conn()
+        excl = rp.finders(self.cfg('heavy'), m, risk=risk, excluded={'pkg/conn/b.go'})
+        self.assertEqual([p['lines'] for p in excl], [100, 100], 'the excluded file counts toward no bundle')
+        claims_only = rp.finders(self.cfg('critical', angles=['claims']), m, risk=risk)
+        self.assertEqual([p['label'] for p in claims_only if p.get('kind') == 'code'], [], 'the claims finder alone')
+
+    def test_a_generated_or_excluded_file_is_in_no_finder_s_files_as_the_runner_s_diff_files_drop_them(self):
+        m, risk = self.shape_conn()
+        risk['files'].append({'path': 'pkg/conn/conn.pb.go', 'kind': 'generated', 'added': 900, 'deleted': 0, 'tier': 'cold'})
+        named = self.cfg('heavy'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
+        m = dict(m, prose_lines=1, claim_files=['pkg/conn/b.go', 'pkg/conn/conn.pb.go'])
+        packing = rp.finders(named, m, risk=risk, excluded={'pkg/conn/b.go'})
+        self.assertEqual([(p['label'], sorted(p['files'])) for p in packing],
+                         [('find:all:A', ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go']),
+                          ('find:all:B', ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go'])],
+                         'no claims finder: both its files are dropped')
+
+    def test_the_catalog_angle_runs_only_where_the_diff_touches_a_section(self):
+        m, risk = self.shape_conn()
+        sections = [{'name': 'P2P transport', 'files': ['pkg/conn/a.go'], 'lines': ['a peer making a read grow without bound']}]
+        touched = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk, sections=sections)
+        self.assertEqual([p['label'] for p in touched], ['find:all:A', 'find:all:B'])
+        none = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk)
+        self.assertEqual([p['label'] for p in none], ['find:all:A', 'find:all:B'], 'the catalog adds no finder')
+
+    def test_one_small_file_a_bundle_takes_one_finder_and_no_design_which_only_the_planner_knows(self):
+        risk = {'files': [{'path': p, 'kind': 'code', 'added': 40, 'deleted': 0} for p in ('pkg/a/a.go', 'lib/z/z.go')]}
+        self.assertEqual([x['label'] for x in rp.finders(self.cfg('standard'), MAT, risk=risk)], ['find:all:A', 'find:all:B'], '80 lines in two directories: one bundle')
+        self.assertEqual([x['label'] for x in rp.finders(self.cfg('light'), MAT, risk=risk)], ['find:all:AB'])
+        self.assertNotIn('tests', rp.ANGLES)
+
+    def test_claims_runs_on_no_preset_and_on_plus_claims_one_finder_over_the_claim_files(self):
+        m, risk = self.shape_conn()
+        m = dict(m, prose_lines=2, claim_files=['pkg/conn/a_test.go', 'pkg/conn/b.go'])
+        for preset in ('light', 'standard', 'heavy'):
+            self.assertFalse([p for p in rp.finders(self.cfg(preset), m, risk=risk) if p['kind'] == 'claims'], preset)
+        named = self.cfg('heavy'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
+        claims = [p for p in rp.finders(named, m, risk=risk) if p['kind'] == 'claims']
+        self.assertEqual([(p['label'], p['files'], p['cells']) for p in claims], [('find:all:claims', ['pkg/conn/a_test.go', 'pkg/conn/b.go'], [('claims', 'claims')])])
+
+    def test_a_topic_group_and_a_loose_topic_each_get_a_finder(self):
+        packing = rp.finders(self.cfg('critical'), MAT, topics=1, groups=[{'group': 'g', 'topics': [1, 2]}])
+        self.assertEqual([p['kind'] for p in packing], ['bound', 'topic'])
+
+    def test_the_plan_prints_one_row_a_finder_inside_the_launch_table(self):
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'
+        risk.write_text(json.dumps({'files': [{'path': f'p{i}/{n}.go', 'kind': 'code', 'added': 13, 'deleted': 0} for i in range(8) for n in 'abc']}))
+        out = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        launch = out.stdout[out.stdout.index('| Stage | Model'):out.stdout.index('| Stage | Rules')]
+        self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 2, launch)
+        self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
+        self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B |', launch)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 critical, 0 cross-family finders.', launch)
+        for old in ('planner', 'lines, reach', 'Angles'):
+            self.assertNotIn(old, launch)
+        self.assertNotIn('Angles', out.stdout)
+        self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
+        self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
+        crit = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--critical-path')
+        self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
+        self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
+        ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
+        (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
+        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', preset, '--material', str(m), '--risk', str(risk), '--critical-path'],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(line, r.stdout, preset)
+            self.assertEqual('runs on other-large over each critical bundle' in r.stdout, preset == 'standard', preset)
+
+
+class Stages(unittest.TestCase):
+    def cfg(self, preset):
+        return rp.apply(copy.deepcopy(CFG), preset)
+
+    def test_the_agents_are_the_finders_and_the_judges_alone(self):
+        # A rule cuts the bundles, so no planner row; the master assembles and writes the draft and the overview in the session.
+        for preset in ('light', 'standard', 'heavy', 'critical'):
+            rows, agents = rp.project(self.cfg(preset), 8, None, MAT, 0, 2)[:2]
+            self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
+            self.assertEqual(agents, sum(r[5] for r in rows), preset)
+
+    def test_a_reflector_and_a_judge_per_batch_and_light_keeps_criticals_and_warnings_alone(self):
+        rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'seven candidates, batches of three, one reflector')
+        self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')
+        self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
+
+    def test_write_refuses_the_skills_repository_s_own_config(self):
+        r = plan('--set', 'finder.max_per_bundle=5', '--write')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('--write saves to the config --config names', r.stderr)
+
+    def test_a_set_key_the_stage_holds_nowhere_is_refused_by_name(self):
+        r = plan('--set', 'finder.unit_lines=10')
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--set finder.unit_lines: the finder stage holds no key 'unit_lines'", r.stderr)
+        # A key only a preset's entry carries is still one the runner reads.
+        self.assertEqual(plan('--set', 'finder.second=false').returncode, 0)
+
+    def test_an_own_pr_round_drafts_nothing_so_its_clock_holds_no_draft(self):
+        cfg = self.cfg('light')
+        mins = rp.project(copy.deepcopy(cfg), 21, None, MAT, 0, 6)[4][0]
+        cfg['_own_pr'] = True
+        self.assertEqual(mins - rp.project(cfg, 21, None, MAT, 0, 6)[4][0], round(CFG['_baseline']['draft_min'] * min(1.0, max(0.4, 21 / 40))))
+
+
+class Arguments(unittest.TestCase):
+    def test_a_group_without_topics_refuses_and_a_write_beside_a_group_saves_the_knob_alone(self):
+        r = plan('--group', 'EMPTY', '--group', 'B', '--topic', 'B1')
+        self.assertNotEqual(r.returncode, 0); self.assertIn("--group 'EMPTY' carries no --topic", r.stderr)
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pathlib.Path(d) / 'cfg.json'; cfg.write_text((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
+            r = plan('--config', str(cfg), '--group', 'G', '--topic', 'T', '--set', 'finder.max_per_bundle=4', '--write')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            saved = json.loads(cfg.read_text()); self.assertNotIn('_groups', saved); self.assertEqual(saved['finder']['max_per_bundle'], 4)
+
+    def test_the_old_shape_s_options_are_gone(self):
+        for gone in ('--solo', '--shape', '--brief'):
+            self.assertNotEqual(plan(gone, 'x').returncode, 0, gone)
+
+
+class Material(unittest.TestCase):
+    def test_the_page_angle_runs_on_a_rendered_page_alone_and_craft_on_an_added_line(self):
+        self.assertNotIn('page', rp.gate(MAT)); self.assertIn('page', rp.gate(dict(MAT, page_files=1)))
+        self.assertIn('craft', rp.gate(MAT)); self.assertNotIn('craft', rp.gate(dict(MAT, added_lines=0)))
+        self.assertNotIn('refactor', rp.ANGLES)
+
+    def test_a_rendered_file_counts_and_code_does_not(self):
+        hit = lambda p: bool(rp.PAGE_FILE.search(p))
+        self.assertTrue(hit('deploy/home-site/pages/ecosystem.md'))
+        self.assertTrue(hit('deploy/home-site/home.mainnet.md'))
+        self.assertTrue(hit('web/components/layouts/head.html'))
+        self.assertFalse(hit('vm/pkg/lang/realm.go'))
+        self.assertFalse(hit('docs/resources/interrealm-v2.md'))
+
+
+class BlankTwin(unittest.TestCase):
+    """The blanked diff is taken between blanked copies of both sides: comments and docstrings go, code that looks
+    like a comment stays, and every hunk header keeps the original diff's line numbers."""
+    BASE = {'a.go': 'package a\n\nfunc F(p *int, v int) {\n\tx := 1\n}\n',
+            'b.py': 'def f():\n    return 1\n',
+            'c.c': 'int x;\n',
+            'd.rs': 'struct S;\n'}
+    HEAD = {'a.go': 'package a\n\n// F stores v.\nfunc F(p *int, v int) {\n\t*p = v // safe, p is never nil\n\tx := 1\n}\n',
+            'b.py': 'def f():\n    """Return one, always."""\n    return 2  # bounded\n',
+            'c.c': '#include <stdio.h>\nint x;\n',
+            'd.rs': '#[derive(Debug)]\nstruct S;\n'}
+
+    def test_the_twin_keeps_code_and_line_numbers_and_loses_comments(self):
+        import re
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(['git', '-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', *a],
+                                            capture_output=True, text=True, check=True).stdout.strip()
+            git('init', '-q')
+            for side in (self.BASE, self.HEAD):
+                for name, text in side.items(): pathlib.Path(d, name).write_text(text)
+                git('add', '.'); git('commit', '-qm', 'x')
+            base, head = git('rev-parse', 'HEAD~1'), git('rev-parse', 'HEAD')
+            plain = git('diff', '-U20', '--function-context', base, head)
+            twin = rp.blank_diff(d, base, head, '-U20', '--function-context')
+        for kept in ('+\t*p = v', '+#include <stdio.h>', '+#[derive(Debug)]', '+    return 2'):
+            self.assertIn(kept, twin)
+        for gone in ('safe, p is never nil', 'F stores v', 'Return one, always', 'bounded'):
+            self.assertNotIn(gone, twin)
+        hunks = lambda t: re.findall(r'^diff --git (\S+).*?\n.*?^(@@ [^@]+@@)', t, re.M | re.S)
+        self.assertEqual(hunks(twin), hunks(plain))
+
+
+if __name__ == '__main__': unittest.main()

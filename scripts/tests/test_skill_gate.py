@@ -123,7 +123,7 @@ class PublishWords(GateCase):
     def test_review_ai_carries_the_post_of_its_draft(self):
         post = './scripts/post-review.sh r/comment_m.md --as-ai'
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)
-        self.assertEqual(self.hook(post, prompt='/ws:review deep ai o/r#5')[0], 0, 'a preset before it keeps it')
+        self.assertEqual(self.hook(post, prompt='/ws:review heavy ai o/r#5')[0], 0, 'a preset before it keeps it')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
@@ -175,28 +175,14 @@ class PublishWords(GateCase):
             (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}, 'merges': value}))
             self.assertEqual(self.hook(pinned, prompt='/ws:merge me/r#5')[0], rc, f'merges {value!r}')
 
-    def test_review_merge_carries_the_merge_alone(self):
+    def test_review_never_merges(self):
         merge = 'gh pr merge 5 -R o/r --match-head-commit abc1234'
-        self.assertEqual(self.hook(merge, prompt='/ws:review merge o/r#5')[0], 0)
-        self.assertEqual(self.hook(merge, prompt='/ws:review deep ai merge o/r#5')[0], 0, 'beside a preset and ai')
-        self.assertEqual(self.hook('./scripts/post-review.sh r/comment_m.md --as-ai', prompt='/ws:review merge o/r#5')[0], 2, 'it posts nothing')
-        self.assertEqual(self.hook('git push origin --delete old-branch', prompt='/ws:review merge o/r#5')[0], 2, 'it deletes nothing')
-        self.assertEqual(self.hook(merge, prompt='/ws:review o/r#5 merge')[0], 2, 'a flag after the target is part of it')
-        pin = ' --match-head-commit abc1234'
-        for unwatched in ('gh pr merge 5 --auto --squash' + pin, 'gh pr merge 5 -R o/r --admin' + pin, 'gh pr merge 5 -d' + pin,
-                          'gh pr merge 5 -sd' + pin, 'gh pr merge 5 --delete-branch' + pin, 'gh pr merge 5 --auto=true' + pin,
-                          'gh pr merge 5 --admin=true' + pin, 'gh pr merge 5 -d=true' + pin, 'gh pr merge 5 --disable-auto' + pin,
-                          'gh pr merge 5 -R o/r --squash', 'gh api -X PUT repos/o/r/pulls/5/merge'):
-            self.assertEqual(self.hook(unwatched, prompt='/ws:review merge ai o/r#5')[0], 2, f'{unwatched!r} waits for /ws:merge')
-            self.assertEqual(self.hook(unwatched, prompt='/ws:merge o/r#5')[0], 0, f'{unwatched!r} on /ws:merge')
+        for prompt in ('/ws:review merge o/r#5', '/ws:review heavy ai merge o/r#5', '/ws:review ai o/r#5', '/ws:review o/r#5'):
+            self.assertEqual(self.hook(merge, prompt=prompt)[0], 2, f'{prompt} merges nothing')
         mutation = 'gh api graphql -f query="mutation { mergePullRequest(input: {}) { clientMutationId } }"'
-        for prompt in ('/ws:review merge ai o/r#5', '/ws:review ai o/r#5', '/ws:post'):
+        for prompt in ('/ws:review merge ai o/r#5', '/ws:post'):
             self.assertEqual(self.hook(mutation, prompt=prompt)[0], 2, f'a merge by mutation waits for /ws:merge under {prompt!r}')
-        for scoped in ('all', 'plan', 'cost', 'branch', 'public', 'set finder cap 3'):
-            self.assertEqual(self.hook(merge, prompt=f'/ws:review {scoped} merge o/r#5')[0], 2, f'{scoped} merges nothing')
-            self.assertEqual(self.hook(merge, prompt=f'/ws:review merge {scoped} o/r#5')[0], 2, f'{scoped} after it too')
-        self.assertEqual(self.hook(merge, prompt='/ws:review merge o/r#5', queued=['/ws:review all o/r'])[0], 0,
-                         'another review line takes nothing from it')
+        self.assertEqual(self.hook(merge, prompt='/ws:merge o/r#5')[0], 0, 'the merge is /ws:merge\'s')
 
     def test_each_command_gives_its_word_and_post_pushes_first(self):
         post = 'gh pr comment 5 -R o/r -b hi'
@@ -926,7 +912,7 @@ class DraftPullRequestPush(GateCase):
             self.assertEqual(self.push('https://github.com/me/gno.git', refspec='--force HEAD:docs/x', prompt='/ws:merge 5')[0], 2,
                              'a forced push still waits for force')
             self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:review merge me/gno#5')[0], 2,
-                             'a review\'s merge pushes nothing')
+                             'review merge is no word any more: it pushes nothing')
             self.assertEqual(self.push('https://github.com/me/gno.git', prompt='/ws:fix quick me/gno#4')[0], 0,
                              'a quick fix pushes what it lands')
         for state in (None, 'offline'):
@@ -1042,8 +1028,8 @@ class HookCase(GateCase):
         self.sync.chmod(0o755)
         (self.root / 'projects' / 'gno').mkdir()
         (self.root / 'projects' / 'gno' / 'AGENTS.md').write_text('# gno delta\n')
-        (self.root / 'projects' / 'gno-agent-workspace').mkdir()
-        (self.root / 'projects' / 'gno-agent-workspace' / 'AGENTS.md').write_text('# gno-agent-workspace delta\n')
+        (self.root / 'projects' / 'gno-other').mkdir()
+        (self.root / 'projects' / 'gno-other' / 'AGENTS.md').write_text('# gno-other delta\n')
         (self.root / '.gitmodules').write_text(
             '[submodule "projects/meet/checkout"]\n\tpath = projects/meet/checkout\n'
             '\turl = https://github.com/suitenumerique/meet.git\n')

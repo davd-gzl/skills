@@ -7,4 +7,4 @@ A skill file past a few hundred lines is read in part, and a long one loses most
 
 Source: [Extend Claude Code with skills](https://code.claude.com/docs/en/skills), [Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices).
 
-Changes: `skills/review.md` holds the table of contents and every step of a round in its first 5,000 tokens, and its other sections live in files under `skills/review/`, each linked from it.
+Changes: `skills/review.md` holds every step of a round in its head, and its other sections live in files under `skills/review/` and in the finder's and the judge's folder skills, each linked from it.

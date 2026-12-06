@@ -278,13 +278,12 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': set()},
-    'review': {'ai': {'post'}, 'merge': {'review-merge'}, **dict.fromkeys(('quick', 'deep', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
-# review-merge allows a plain `gh pr merge` and nothing else a merge word allows: no push, no --auto, no --admin,
-# no branch delete; own-merge allows the same on a repository the user's login owns. Each holds only beside the
-# command's leading arguments listed here.
-PINNED_MERGE_BESIDE = {'review': {'quick', 'deep', 'ai', 'merge'}, 'fix': {'quick'}}
+# own-merge allows a plain `gh pr merge` on a repository the user's login owns and nothing else a merge word allows:
+# no push, no --auto, no --admin, no branch delete. It holds only beside the command's leading arguments listed here.
+PINNED_MERGE_BESIDE = {'fix': {'quick'}}
 
 
 def _command(word):
@@ -309,9 +308,9 @@ def command_words(text):
                     break
                 led.append(a)
                 words |= flag
-            # `/ws:review merge` merges one round's pull request: beside a scope, a dry run or a `set` it merges nothing.
+            # `/ws:fix quick` merges the fix it finishes: beside another argument or a `set` it merges nothing.
             if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[len(led):len(led) + 1] == ['set']:
-                words -= {'review-merge', 'own-merge'}
+                words -= {'own-merge'}
             given |= words
     return given
 
@@ -802,7 +801,7 @@ def publish_words(cmd, cwd=None):
                             for a in flags) or '--match-head-commit' not in flags
             repos = _gh_repos(t, cwd, cmd)
             owned = bool(repos) and all(_own_unforked(r) for r in repos)
-            needs.append({'merge'} if unwatched else {'merge', 'review-merge'} | ({'own-merge'} if owned else set()))
+            needs.append({'merge'} if unwatched else {'merge'} | ({'own-merge'} if owned else set()))
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.

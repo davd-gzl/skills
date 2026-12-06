@@ -29,11 +29,11 @@ class Models(unittest.TestCase):
             models.load(path=self.path)
 
     def test_review_stages_take_their_model_from_models_json_alone(self):
-        cfg = {**CFG, 'tasks': {**CFG['tasks'], 'review_finder': {'try': ['off', 'a']}, 'review_read': {'try': ['a']},
-                                'review_cross_family': {'try': ['b']}}}
+        cfg = {**CFG, 'tasks': {**CFG['tasks'], 'review_finder': {'try': ['off', 'a']}, 'review_cross_family': {'try': ['b']}}}
         review = models.review_models({'finder': {'cap': 4}, 'verifier': {}, '_doc': ''}, cfg)
-        self.assertEqual(review, {'finder': {'cap': 4, 'model': 'claude-a'}, 'verifier': {'read_model': 'claude-a'}, '_doc': ''})
-        for bad, tasks in (({'finder': {'model': 'x'}}, {}), ({'finder': {}}, {'review_nope': {'try': ['a']}})):
+        self.assertEqual(review, {'finder': {'cap': 4, 'model': 'claude-a'}, 'verifier': {}, '_doc': '', 'cross_family': {'model': 'x/b', 'harness': 'opencode'}})
+        for bad, tasks in (({'finder': {'model': 'x'}}, {}), ({'finder': {}}, {'review_nope': {'try': ['a']}}),
+                           ({'finder': {}, 'verifier': {}}, {'review_read': {'try': ['a']}})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 models.review_models(bad, {**CFG, 'tasks': tasks})
 

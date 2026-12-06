@@ -1,0 +1,344 @@
+"""post-review.sh: the verdict's reason stands in for an empty Body as a sentence."""
+import os, pathlib, stat, subprocess, tempfile, unittest
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+FAKE_GH = """#!/usr/bin/env bash
+# Answers the reads a dry run makes; every write is printed by the script itself.
+case "$*" in
+  "api user --jq .login") echo me ;;
+  "api repos/o/r/pulls/1 --jq "*) echo "open false author abc1234" ;;
+  "api --paginate repos/o/r/pulls/1/reviews --jq "*) ;;
+  "pr diff 1 -R o/r") printf 'diff --git a/a.go b/a.go\\n+++ b/a.go\\n@@ -0,0 +1,1 @@\\n+x\\n' ;;
+  "api --paginate repos/o/r/pulls/1/comments?per_page=100 --jq "*) ;;
+  "api repos/o/r/commits/abc1234 --jq .sha") echo abc1234ffffffffffffffffffffffffffffffff ;;
+  "api repos/o/r --jq .private") echo "${GH_PRIVATE:-true}" ;;
+  *) exit 9 ;;
+esac
+"""
+
+def body_of(verdict):
+    d = pathlib.Path(tempfile.mkdtemp())
+    (d / 'bin').mkdir()
+    gh = d / 'bin' / 'gh'
+    gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    rnd = d / '1-abc1234'; rnd.mkdir()
+    draft = rnd / 'comment_m.md'
+    draft.write_text(f"# PR [#1](https://github.com/o/r/pull/1): t\nEvent: REQUEST_CHANGES\nVerdict: {verdict}\n\n"
+                     "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
+    env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
+    out = subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run'],
+                         capture_output=True, text=True, env=env)
+    lines = out.stdout.splitlines()
+    assert out.returncode == 0, out.stderr
+    return lines[lines.index('Body:') + 1]
+
+def dry_run(sections):
+    d = pathlib.Path(tempfile.mkdtemp())
+    (d / 'bin').mkdir()
+    gh = d / 'bin' / 'gh'
+    gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    rnd = d / '1-abc1234'; rnd.mkdir()
+    draft = rnd / 'comment_m.md'
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n\n"
+                     "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n\n" + sections)
+    env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
+    return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run'],
+                          capture_output=True, text=True, env=env)
+
+class VerdictReason(unittest.TestCase):
+    def test_a_full_stop_after_the_band_is_stripped(self):
+        self.assertEqual(body_of('REQUEST CHANGES. the guard is missing'), '  | The guard is missing')
+    def test_a_colon_after_the_band_is_stripped(self):
+        self.assertEqual(body_of('REQUEST CHANGES: the guard is missing'), '  | The guard is missing')
+
+class SkippedOutsideTheDiff(unittest.TestCase):
+    """A skipped finding off the diff takes its own SKIP section, the shape review-comment.md names."""
+    def test_a_skip_section_off_the_diff_passes(self):
+        out = dry_run("## SKIP b.go:40 [gh](https://x) · Suggestion\nThe caller repeats it.\n\nNot posted: no action.\n\n"
+                      "## SKIP a.go:99 [gh](https://x) · Nit\nOff the hunk.\n\nNot posted: cosmetic.\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('Skipped: 2 section(s)', out.stderr + out.stdout)
+    def test_a_skip_bullet_in_the_body_is_refused(self):
+        out = dry_run("## Body\n- SKIP Suggestion: b.go:40, the caller repeats it.\n")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("a Body bullet opens on SKIP", out.stderr)
+
+def marker(models_json, *flags, ok=True):
+    d = pathlib.Path(tempfile.mkdtemp())
+    (d / 'bin').mkdir()
+    gh = d / 'bin' / 'gh'
+    gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    rnd = d / '1-abc1234'; rnd.mkdir()
+    draft = rnd / 'comment_m.md'
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n"
+                     "Model: claude-opus-5-5, standard review\nCommit: abc1234\n\n"
+                     "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
+    if models_json is not None: (rnd / 'models.json').write_text(models_json)
+    # The marker links the skills repository the workspace's workspace.json names.
+    (d / 'workspace.json').write_text('{"skills_repo": "o/skills"}')
+    env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", WORKSPACE_ROOT=str(d))
+    out = subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--as-ai', '--dry-run', *flags],
+                         capture_output=True, text=True, env=env)
+    if not ok: return out
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    return lines[lines.index('Body:') + 1]
+
+class MarkerModels(unittest.TestCase):
+    """The AI marker names every model a stage ran on, a Vibe stage marked as Mistral's."""
+    def test_the_model_line_names_the_model_without_models_json(self):
+        self.assertIn('> AI review, claude-opus-5-5, standard review,', marker(None))
+    def test_a_vibe_stage_is_named_beside_the_claude_one(self):
+        m = marker('{"find:1": {"model": "mistral-large-4-0", "harness": "vibe"},'
+                   ' "find:2": {"model": "mistral-large-4-0", "harness": "vibe"},'
+                   ' "judge:1": {"model": "claude-opus-5-5", "harness": "claude"}}')
+        self.assertIn('> AI review, mistral-large-4-0 on Mistral Vibe + claude-opus-5-5, standard review,', m)
+    def test_a_models_json_of_another_shape_holds_the_post(self):
+        out = marker('[]', ok=False)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn('not a JSON object of stages', out.stderr)
+    def test_no_model_leaves_models_json_unread(self):
+        self.assertIn('> AI review, standard review,', marker('{bad', '--no-model'))
+
+FAKE_GH_POST = """#!/usr/bin/env bash
+# A real post: the review comes back as id 5, and its comments list three on a.go:1, the first an
+# older one the user had left in the review before the draft's two.
+case "$*" in
+  "api user --jq .login") echo me ;;
+  "api repos/o/r/pulls/1 --jq "*) echo "open false author abc1234" ;;
+  "api --paginate repos/o/r/pulls/1/reviews --jq "*) ;;
+  "pr diff 1 -R o/r") printf 'diff --git a/a.go b/a.go\\n+++ b/a.go\\n@@ -0,0 +1,1 @@\\n+x\\n' ;;
+  *"pull_request_review_id==5"*) printf 'a.go\\t0\\t1\\thttps://x/old\\na.go\\t0\\t1\\thttps://x/r1\\na.go\\t0\\t1\\thttps://x/r2\\n' ;;
+  "api --paginate repos/o/r/pulls/1/comments?per_page=100 --jq "*) ;;
+  "api -X POST repos/o/r/pulls/1/reviews --input "*) echo '{"id": 5, "html_url": "https://x/review-5"}' ;;
+  "api -X PUT repos/o/r/pulls/1/reviews/5 -f body=") ;;
+  "api repos/o/r --jq .private") echo true ;;
+  *) exit 9 ;;
+esac
+"""
+
+class SameLinePosted(unittest.TestCase):
+    """Two sections on one line each get the link of their own posted comment."""
+    def test_each_section_takes_its_own_comment(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / 'bin').mkdir()
+        gh = d / 'bin' / 'gh'
+        gh.write_text(FAKE_GH_POST); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+        rnd = d / '1-abc1234'; rnd.mkdir()
+        draft = rnd / 'comment_m.md'
+        draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. two points\n\n"
+                         "## a.go:1 [gh](https://x) · Nit\nThe first problem.\n\n"
+                         "## a.go:1 [gh](https://x) · Suggestion\nThe second problem.\n")
+        env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
+        out = subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft)], capture_output=True, text=True, env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        text = draft.read_text()
+        self.assertIn('· Nit [posted](https://x/r1)', text)
+        self.assertIn('· Suggestion [posted](https://x/r2)', text)
+
+def bare(sections, claims=None, args=(), crit=None, **env_extra):
+    """A dry run of a draft holding only `sections`, a claims.md beside it when given, a critical pass's when `crit`."""
+    d = pathlib.Path(tempfile.mkdtemp())
+    (d / 'bin').mkdir()
+    gh = d / 'bin' / 'gh'
+    gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    rnd = d / '1-abc1234'; rnd.mkdir()
+    draft = rnd / 'comment_m.md'
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n\n" + sections)
+    if claims is not None: (rnd / 'claims.md').write_text(claims)
+    if crit is not None: (rnd / 'critical-1').mkdir(); (rnd / 'critical-1' / 'claims.md').write_text(crit)
+    env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", **env_extra)
+    return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run', *args],
+                          capture_output=True, text=True, env=env)
+
+class CarryForward(unittest.TestCase):
+    """A Body carrying earlier rounds forward names what it carries, inline or as a Related: bullet."""
+    def test_a_carry_forward_over_nothing_is_refused(self):
+        out = bare("## Body\n\nEarlier review rounds confirmed these.\n")
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('no inline section and no Related: bullet', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_a_carry_forward_with_a_related_bullet_posts(self):
+        out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n- Related: `b.go:4` drops the error.\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_carry_forward_beside_an_inline_section_posts(self):
+        out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+class WeakClaims(unittest.TestCase):
+    """A finding claims.md leaves PLAUSIBLE posts neither a line off its row nor in the Body alone."""
+    CLAIMS = "### 1 · Warning · CONFIRMED · `a.go:1`\n\n### 2 · Nit · PLAUSIBLE · `a.go:40`\n\n### 3 · Warning · PLAUSIBLE · `b.go:10`\n"
+    INLINE = "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n"
+    def test_an_inline_anchor_a_line_off_its_plausible_row_is_refused(self):
+        out = bare("## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n", "### 2 · Warning · PLAUSIBLE · `a.go:2`\n")
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('## a.go:1 is PLAUSIBLE at a.go:2', out.stderr)
+    def test_a_plausible_finding_named_only_in_the_body_is_refused(self):
+        out = bare("## Body\n\nOne point.\n\n- `a.go:40` re-reads the slice.\n\n" + self.INLINE, self.CLAIMS)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("the Body's a.go:40 is PLAUSIBLE at a.go:40", out.stderr)
+    def test_a_body_blob_link_a_line_off_its_plausible_row_is_refused(self):
+        out = bare("## Body\n\nOne point.\n\n- [the copy](https://github.com/o/r/blob/abc1234/sub/b.go#L11) leaks.\n\n" + self.INLINE,
+                   self.CLAIMS.replace('`b.go:10`', '`sub/b.go:10`'))
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('PLAUSIBLE at sub/b.go:10', out.stderr)
+    def test_a_confirmed_row_nearer_than_a_plausible_one_posts(self):
+        out = bare("## Body\n\nOne point.\n\n- `a.go:2` is the caller.\n\n" + self.INLINE, self.CLAIMS + "### 4 · Nit · PLAUSIBLE · `a.go:4`\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_plausible_finding_under_skip_posts(self):
+        out = bare(self.INLINE + "\n## SKIP a.go:40 [gh](https://x) · Nit\nUnverified.\n\nNot posted: plausible only.\n", self.CLAIMS)
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_section_only_or_band_holds_back_is_not_checked(self):
+        sections = self.INLINE + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
+        for args in (('--only', 'a.go:1'), ('--band', 'Warning')):
+            self.assertEqual(bare(sections, self.CLAIMS, args).returncode, 0, args)
+        self.assertEqual(bare(sections, self.CLAIMS).returncode, 1)
+    def test_a_critical_pass_row_counts_as_the_rounds_own(self):
+        crit = "### 1 · Warning · CONFIRMED · `a.go:1`\n"
+        out = bare(self.INLINE, "### 2 · Warning · REFUTED · `a.go:2`\n", crit=crit)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(bare(self.INLINE, "### 2 · Warning · REFUTED · `a.go:2`\n").returncode, 1)
+    def test_a_bare_file_name_two_paths_share_is_left_alone(self):
+        claims = self.CLAIMS + "### 5 · Warning · CONFIRMED · `x/a.go:100`\n\n### 6 · Nit · PLAUSIBLE · `y/a.go:101`\n"
+        out = bare("## Body\n\nOne point.\n\n- In `a.go:101` the walk skips tags.\n\n" + self.INLINE, claims)
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_row_with_no_band_still_gates(self):
+        out = bare(self.INLINE, "### 2 ·  · PLAUSIBLE · `a.go:1`\n")
+        self.assertEqual(out.returncode, 1, out.stdout)
+
+class PublicScrub(unittest.TestCase):
+    """Text bound for a public repository carrying a private name sends nothing and names the word."""
+    def names(self):
+        f = pathlib.Path(tempfile.mkdtemp()) / 'workspace.json'
+        f.write_text('{"private_names": ["hushproject"]}')
+        return str(f)
+    def test_a_private_name_to_a_public_repo_is_refused(self):
+        out = bare("## a.go:1 [gh](https://x) · Warning\nAs HushProject does it.\n", GH_PRIVATE='false', SCRUB_NAMES=self.names())
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('private name HushProject', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_the_same_text_to_a_private_repo_goes(self):
+        out = bare("## a.go:1 [gh](https://x) · Warning\nAs HushProject does it.\n", GH_PRIVATE='true', SCRUB_NAMES=self.names())
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None):
+    """A dry run of a draft in round directory `rnd`, `header` above its first section, `files` beside it, and
+    `links`, each path a symlink to its target."""
+    d = pathlib.Path(tempfile.mkdtemp())
+    (d / 'bin').mkdir()
+    gh = d / 'bin' / 'gh'
+    gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    rd = d / rnd; rd.mkdir()
+    for rel, text in (files or {}).items():
+        (rd / rel).parent.mkdir(parents=True, exist_ok=True); (rd / rel).write_text(text)
+    for rel, target in (links or {}).items():
+        (rd / rel).parent.mkdir(parents=True, exist_ok=True); (rd / rel).symlink_to(target)
+    draft = rd / 'comment_m.md'
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n"
+                     + header + "\n" + sections)
+    env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
+    return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run',
+                           *[str(rd / a) if a.endswith('.json') else a for a in args]],
+                          capture_output=True, text=True, env=env)
+
+INLINE = "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n"
+
+class Disclosure(unittest.TestCase):
+    """A round whose record flags a disclosure posts nothing, a critical pass's record included."""
+    def test_a_candidate_flagged_as_a_disclosure_is_refused(self):
+        out = locked(INLINE, files={'candidates/finder-1.json': '{"candidates": [{"file": "a.go", "disclosure": true}]}'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertRegex(out.stderr, r"^refused, .*candidates/finder-1.json carries \"disclosure\": true")
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_a_verdict_in_a_critical_pass_is_refused(self):
+        out = locked(INLINE, files={'critical-1/verdicts/judge.json': '[{"index": 1, "disclosure": true}]'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('critical-1/verdicts/judge.json carries "disclosure": true', out.stderr)
+    def test_a_record_that_does_not_parse_is_refused(self):
+        out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1,'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('does not parse', out.stderr)
+    def test_a_record_with_no_disclosure_posts(self):
+        out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1, "disclosure": false}]',
+                                    'candidates/f.json': '{"candidates": [{"summary": "disclosure: true in prose"}]}'})
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+class HeadCheck(unittest.TestCase):
+    """A pull request whose head moved since the round read it posts nothing; the forge's head here is abc1234."""
+    CANDS = {'candidates/f.json': '{"candidates": []}'}
+    def test_a_head_past_the_round_directory_s_commit_is_refused(self):
+        out = locked(INLINE, rnd='1-def5678')
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('not the commit the round directory names, def5678', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_a_head_past_args_pr_head_is_refused(self):
+        out = locked(INLINE, files={'args.json': '{"pr_head": "abc1234' + '0' * 33 + '"}', **self.CANDS}, args=('--args', 'args.json'))
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('not args.pr_head abc123400', out.stderr)
+    def test_the_review_is_pinned_to_the_head_the_check_compared(self):
+        out = locked(INLINE)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('"commit_id": "abc1234"', out.stderr)
+    def test_a_head_matching_args_pr_head_posts(self):
+        out = locked(INLINE, files={'args.json': '{"pr_head": "abc1234"}', **self.CANDS}, args=('--args', 'args.json'))
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+class ProseCheck(unittest.TestCase):
+    """On a round named by --args, every row prose-check.py prints is fixed or acknowledged above the first section; a
+    draft posted without one keeps the other locks alone."""
+    DASH = "## a.go:1 [gh](https://x) · Warning\nThe line is wrong — badly.\n"
+    ROUND = {'args.json': '{"pr_head": "abc1234"}', 'candidates/f.json': '{"candidates": []}'}
+    def round(self, sections, header=''):
+        return locked(sections, header=header, files=self.ROUND, args=('--args', 'args.json'))
+    def test_an_unacknowledged_row_is_refused(self):
+        out = self.round(self.DASH)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('em-dash / The line is wrong — badly.', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_an_acknowledged_row_posts(self):
+        out = self.round(self.DASH, header='<!-- prose-check: The line is wrong — badly. -->\n')
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_an_acknowledgement_inside_a_section_does_not_count(self):
+        out = self.round(self.DASH + '<!-- prose-check: The line is wrong — badly. -->\n')
+        self.assertEqual(out.returncode, 1, out.stdout)
+    def test_a_draft_posted_without_args_is_not_prose_locked(self):
+        out = locked(self.DASH)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn('prose-check', out.stderr)
+    def test_a_draft_posted_without_args_still_refuses_a_moved_head(self):
+        out = locked(self.DASH, rnd='1-def5678')
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('not the commit the round directory names', out.stderr)
+
+class RoundRecord(unittest.TestCase):
+    """The master's disclosure.json, a round's candidates/ record and the tests/ directory each hold a post."""
+    ARGS = '{"pr_head": "abc1234"}'
+    def test_a_disclosure_json_listing_one_is_refused(self):
+        out = locked(INLINE, files={'disclosure.json': '{"disclosures": [{"file": "a.go", "line": 1, "by": "judge"}]}'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('disclosure.json lists 1 disclosure(s)', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_a_disclosure_json_of_another_shape_is_refused(self):
+        out = locked(INLINE, files={'disclosure.json': '[]'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('holds no "disclosures" list', out.stderr)
+    def test_an_empty_disclosure_json_posts(self):
+        out = locked(INLINE, files={'disclosure.json': '{"disclosures": []}'})
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_round_with_no_candidates_record_is_refused(self):
+        out = locked(INLINE, files={'args.json': self.ARGS}, args=('--args', 'args.json'))
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('names a round, whose runner writes candidates/ records', out.stderr)
+    def test_a_round_with_a_candidates_record_posts(self):
+        out = locked(INLINE, files={'args.json': self.ARGS, 'candidates/finder-1.json': '{"candidates": []}'},
+                     args=('--args', 'args.json'))
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_symlink_under_tests_is_refused(self):
+        out = locked(INLINE, files={'tests/repro.sh': 'true\n'}, links={'tests/deep/key': '/etc/hostname'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('tests/ holds a symlink', out.stderr)
+        self.assertIn('tests/deep/key', out.stderr)
+    def test_plain_files_under_tests_post(self):
+        out = locked(INLINE, files={'tests/repro.sh': 'true\n'})
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+if __name__ == '__main__': unittest.main()

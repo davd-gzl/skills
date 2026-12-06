@@ -37,23 +37,23 @@ class Packing(unittest.TestCase):
     def test_a_change_under_the_cap_is_one_bundle_read_on_two_framings_and_light_keeps_one(self):
         # 24 code files of 13 lines: 312 lines over eight directories, under the cap, one bundle.
         packing = rp.finders(self.cfg('standard'), MAT, risk=self.risk)
-        self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:all:A', 24, [('A', 1)]), ('find:all:B', 24, [('B', 1)])])
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), MAT, risk=self.risk)], ['find:all:AB'])
+        self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:root:A-lines+removed', 24, [('A', 1)]), ('find:root:B-reach', 24, [('B', 1)])])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), MAT, risk=self.risk)], ['find:root:AB-lines+removed+reach'])
 
     def test_a_critical_bundle_adds_the_cross_family_finder(self):
         m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
         xf = self.cfg('heavy'); xf['cross_family'] = {'model': 'other-large'}
-        self.assertEqual([p['label'] for p in rp.finders(xf, m, risk=risk)], ['find:all:A', 'find:all:B', 'find:all:A:xf'])
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('heavy'), m, risk=risk)], ['find:all:A', 'find:all:B'])
+        self.assertEqual([p['label'] for p in rp.finders(xf, m, risk=risk)], ['find:pkg-conn:A-lines+removed', 'find:pkg-conn:B-reach+bounds', 'find:pkg-conn:other-A-lines+removed'])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('heavy'), m, risk=risk)], ['find:pkg-conn:A-lines+removed', 'find:pkg-conn:B-reach+bounds'])
 
     def test_the_critical_path_makes_a_bundle_critical_as_a_hot_file_does(self):
         m, risk = self.shape_conn()
         xf = self.cfg('standard'); xf['cross_family'] = {'model': 'other-large'}
         cold = rp.finders(xf, m, risk=risk)
-        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in cold], [('find:all:A', False, 'A'), ('find:all:B', False, 'B')])
+        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in cold], [('find:pkg-conn:A-lines+removed', False, 'A'), ('find:pkg-conn:B-reach', False, 'B')])
         hot = rp.finders(xf, m, risk=risk, critical_path=True)
         self.assertEqual([(p['label'], p['critical'], p['framing']) for p in hot],
-                         [('find:all:A', True, 'A'), ('find:all:B', True, 'B, bound angle'), ('find:all:A:xf', True, 'A, on other-large')])
+                         [('find:pkg-conn:A-lines+removed', True, 'A'), ('find:pkg-conn:B-reach+bounds', True, 'B, bound angle'), ('find:pkg-conn:other-A-lines+removed', True, 'A, on other-large')])
         light = rp.finders(self.cfg('light'), m, risk=risk, critical_path=True)
         self.assertEqual([p['framing'] for p in light], ['A then B, bound angle'])
 
@@ -78,11 +78,11 @@ class Packing(unittest.TestCase):
     def test_conn_gives_two_finders_at_deep_and_one_at_light_and_none_for_the_tests_alone(self):
         m, risk = self.shape_conn()
         deep = rp.finders(self.cfg('heavy'), m, risk=risk)
-        self.assertEqual([p['label'] for p in deep], ['find:all:A', 'find:all:B'], 'no tests angle: test-check runs the tests')
+        self.assertEqual([p['label'] for p in deep], ['find:pkg-conn:A-lines+removed', 'find:pkg-conn:B-reach'], 'no tests angle: test-check runs the tests')
         for p in deep:
             self.assertEqual(sorted(p['files']), ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b.go', 'pkg/conn/b_test.go'])
             self.assertEqual(p['lines'], 200, 'the tests\' 840 lines count toward no finder')
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), m, risk=risk)], ['find:all:AB'])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), m, risk=risk)], ['find:pkg-conn:AB-lines+removed+reach'])
 
     def test_an_excluded_file_and_a_claims_only_list_project_no_code_finder_as_in_the_runner(self):
         m, risk = self.shape_conn()
@@ -98,22 +98,22 @@ class Packing(unittest.TestCase):
         m = dict(m, prose_lines=1, claim_files=['pkg/conn/b.go', 'pkg/conn/conn.pb.go'])
         packing = rp.finders(named, m, risk=risk, excluded={'pkg/conn/b.go'})
         self.assertEqual([(p['label'], sorted(p['files'])) for p in packing],
-                         [('find:all:A', ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go']),
-                          ('find:all:B', ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go'])],
+                         [('find:pkg-conn:A-lines+removed', ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go']),
+                          ('find:pkg-conn:B-reach',['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b_test.go'])],
                          'no claims finder: both its files are dropped')
 
     def test_the_catalog_angle_runs_only_where_the_diff_touches_a_section(self):
         m, risk = self.shape_conn()
         sections = [{'name': 'P2P transport', 'files': ['pkg/conn/a.go'], 'lines': ['a peer making a read grow without bound']}]
         touched = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk, sections=sections)
-        self.assertEqual([p['label'] for p in touched], ['find:all:A', 'find:all:B'])
+        self.assertEqual([p['label'] for p in touched], ['find:pkg-conn:A-lines+removed+catalog', 'find:pkg-conn:B-reach'])
         none = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk)
-        self.assertEqual([p['label'] for p in none], ['find:all:A', 'find:all:B'], 'the catalog adds no finder')
+        self.assertEqual([p['label'] for p in none], ['find:pkg-conn:A-lines+removed', 'find:pkg-conn:B-reach'],'the catalog adds no finder')
 
     def test_one_small_file_a_bundle_takes_one_finder_and_no_design_which_only_the_planner_knows(self):
         risk = {'files': [{'path': p, 'kind': 'code', 'added': 40, 'deleted': 0} for p in ('pkg/a/a.go', 'lib/z/z.go')]}
-        self.assertEqual([x['label'] for x in rp.finders(self.cfg('standard'), MAT, risk=risk)], ['find:all:A', 'find:all:B'], '80 lines in two directories: one bundle')
-        self.assertEqual([x['label'] for x in rp.finders(self.cfg('light'), MAT, risk=risk)], ['find:all:AB'])
+        self.assertEqual([x['label'] for x in rp.finders(self.cfg('standard'), MAT, risk=risk)], ['find:root:A-lines+removed', 'find:root:B-reach'], '80 lines in two directories: one bundle')
+        self.assertEqual([x['label'] for x in rp.finders(self.cfg('light'), MAT, risk=risk)], ['find:root:AB-lines+removed+reach'])
         self.assertNotIn('tests', rp.ANGLES)
 
     def test_claims_runs_on_no_preset_and_on_plus_claims_one_finder_over_the_claim_files(self):
@@ -138,7 +138,7 @@ class Packing(unittest.TestCase):
         launch = out.stdout[out.stdout.index('| Stage | Model'):out.stdout.index('| Stage | Rules')]
         self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 2, launch)
         self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
-        self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B |', launch)
+        self.assertIn('| 2 | find:root:B-reach | code | 1 | 24 | 312 | B |', launch)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 0 critical, 0 cross-family finders.', launch)
         for old in ('planner', 'lines, reach', 'Angles'):
             self.assertNotIn(old, launch)
@@ -146,7 +146,7 @@ class Packing(unittest.TestCase):
         self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--critical-path')
-        self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
+        self.assertIn('| 2 | find:root:B-reach+bounds | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()

@@ -133,7 +133,8 @@ def state_near(states, key):
 
 def confirmed_by(rnd):
     """[(angle, (file, line), band)] from the runner's result.json, which names the finder behind each confirmed
-    finding; None where the round has no such record. A finder's label find:<bundle>:<slot> counts as its slot."""
+    finding; None where the round has no such record. A finder's label counts as its slot: find:<bundle>:A in older
+    rounds, find:<bundle>:A-lines+removed, B-reach+bounds or <model>-A-lines+removed for the cross-family A now."""
     rows = load(os.path.join(rnd, 'result.json')).get('confirmed_by') if os.path.exists(os.path.join(rnd, 'result.json')) else None
     if not isinstance(rows, list):
         return None
@@ -141,8 +142,11 @@ def confirmed_by(rnd):
     for r in rows:
         if isinstance(r, dict):
             by = str(r.get('by') or '')
-            # find:<bundle>:<slot>, the slot numbered -2 where a split directory's second bundle repeats it.
+            # find:<bundle>:<slot>, the slot numbered -2 where a split directory's second bundle repeats it, and the
+            # angles after it, A-lines+removed, reduced to the slot the candidates' angle names.
             slot = re.sub(r'-\d+$', '', by.split(':', 2)[2]) if by.startswith('find:') and by.count(':') >= 2 else by
+            framing = re.match(r'(?:[a-z0-9]+-)?(AB|A|B)(?:-|$)', slot)
+            slot = framing.group(1) if framing else slot
             out.append((kind(slot), at(r), str(r.get('band') or '')))
     return out
 

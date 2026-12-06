@@ -88,6 +88,9 @@ const stageOpts = stage => {
   return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage], ...(A.agent_type ? { agentType: A.agent_type } : {}) }
 }
 const RUNS_ON = stage => ((A.stages || {})[stage] || {}).model || A.model || 'the session model'
+// An agent's label ends on the model and effort it runs on, the options it launches with: find:pkg-conn:B-reach@opus-5-5/high.
+// Another provider's CLI picks its own thinking level from the effort, so its label names the model alone.
+const withRunsOn = opts => ({ ...opts, label: `${opts.label}@${(opts.model || A.model || 'session').replace(/^claude-/, '')}${opts.harness ? '' : `/${opts.effort}`}` })
 const SKIP = s => !!(((A.stages || {})[s] || {}).skip)
 const FCFG = (A.stages && A.stages.finder) || {}
 
@@ -261,7 +264,7 @@ function groupName(files) {
   let n = 0; while (parts.every(p => n < p.length && p[n] === parts[0][n])) n++
   return (parts[0].slice(0, n).slice(-2).join('-') || 'root').toLowerCase().replace(/[^a-z0-9-]+/g, '-')
 }
-const bundleName = u => BUNDLES.length > 1 ? groupName(u.code) : 'all'
+const bundleName = u => groupName(u.code)
 // A preset allowing no code angle, critical's, runs its bound finders alone, +claims or page added to it included.
 const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.some(a => a !== 'claims' && a !== 'page')
 const PACKED = BUNDLES.filter(() => CODE_ON).flatMap(u => slotsOf(u).map(slot => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf: slot === 'xf', bounds: checksBounds(u, slot),
@@ -272,7 +275,17 @@ else if (AUTHOR_POINTS.length) log(`claims: the user named no +claims, so the ${
 if (PAGE) PACKED.push({ kind: 'page', group: 'all', cells: [{ angle: 'page', files: DIFF_FILES.filter(f => /\.(md|mdx|html?|css|tsx?|jsx?)$/.test(f)) }], lines: 0 })
 const filesOf = f => [...new Set(f.cells.flatMap(u => u.files || []))]
 const slotName = f => f.slot === 'xf' ? 'A:xf' : f.slot || f.kind
-for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotName(f)}`) }
+// A label lists the angles the finder walks: lines and removed on A, reach on B, bounds where it checks them, catalog
+// where its files sit in a touched section, the cross-family model's name first: A-lines+removed+catalog, B-reach+bounds, mistral-A-lines+removed.
+const SLOT_ANGLES = { A: ['lines', 'removed'], B: ['reach'], AB: ['lines', 'removed', 'reach'], xf: ['lines', 'removed'] }
+const slotWord = f => {
+  if (!SLOT_ANGLES[f.slot]) return f.kind
+  const files = filesOf(f)
+  const cat = readsCatalog(f) && ALLOWED('catalog') && SECTIONS.some(s => (s.files || []).some(x => files.includes(x)))
+  const angles = [...SLOT_ANGLES[f.slot], ...(f.bounds ? ['bounds'] : []), ...(cat ? ['catalog'] : [])].join('+')
+  return f.slot === 'xf' ? `${String(XF).split(/[-_]/)[0]}-A-${angles}` : `${f.slot}-${angles}`
+}
+for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotWord(f)}`) }
 // The record finder.bundle_lines is measured from, per Sizing in skills/review.md: each finder over code saves it beside
 // its candidates, copied as given, the changed lines of code it was handed and its slot.
 const shareOf = f => f.kind === 'code' ? { model: f.xf ? XF : RUNS_ON('finder'), slot: slotName(f), lines: f.lines } : null
@@ -296,9 +309,12 @@ const uncovered = (topics, cands, rows) => topics.filter(b => !cands.some(c => a
   !rows.some(d => angleKeys(d).includes(b.key) && String(d.settled_by || '').trim() && String(d.output || '').trim()))
 const boundFinder = job => { const f = { kind: 'bound', job: ++JOB, group: job.group, k: job.k, topics: job.topics, cells: job.topics.map(t => ({ angle: t.key, topic: t.topic, bound: true })) }; f.label = uniq(`find:bound-${job.k + 1}:${job.topics.map(t => t.key).join('+')}`); return f }
 const topicFinder = t => ({ kind: 'topic', job: ++JOB, topic: t, group: 'topic', cells: [{ angle: t.key, topic: t.topic }], label: uniq(`find:topic:${t.key}`) })
-// args.only_finders, a measurement rerun: the finders whose labels it lists run, the rest of the packing does not.
+// args.only_finders, a measurement rerun: the finders whose labels it lists run, the rest of the packing does not. A
+// label copied from the workflow view carries its @<model>/<effort>, dropped here; one naming no finder is logged.
+const ONLY = Array.isArray(A.only_finders) ? A.only_finders.map(l => String(l).replace(/@[^@]*$/, '')) : null
 const FINDERS = [...BOUND_JOBS.map(boundFinder), ...PACKED, ...LOOSE_TOPICS.map(topicFinder)]
-  .filter(f => !Array.isArray(A.only_finders) || A.only_finders.includes(f.label))
+  .filter(f => !ONLY || ONLY.includes(f.label))
+for (const l of ONLY || []) if (!FINDERS.some(f => f.label === l)) log(`only_finders: ${l} names no finder of this round`)
 const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
 const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code').length > 1 ? 'pair' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
@@ -454,7 +470,7 @@ ${SAVE('candidates', `find-${f.job}`, shareOf(f) ? `the same object you return p
 // follow its output, which the effort sets.
 const effortOf = f => f.kind === 'code' && !f.bundle.critical && FCFG.effort_off_critical ? { effort: FCFG.effort_off_critical } : {}
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
-const finderAgent = f => agent(finderPrompt(f), { label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), ...effortOf(f), ...(f.xf && XF ? { model: XF, ...(XF_HARNESS ? { harness: XF_HARNESS } : {}), ...(XF_VARIANTS ? { variants: XF_VARIANTS } : {}) } : {}) })
+const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), ...effortOf(f), ...(f.xf && XF ? { model: XF, ...(XF_HARNESS ? { harness: XF_HARNESS } : {}), ...(XF_VARIANTS ? { variants: XF_VARIANTS } : {}) } : {}) }))
   .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
 
 // Every candidate gets a number. Only an exact duplicate merges before judging: the same file, line and band, with its
@@ -584,7 +600,7 @@ ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
 }
 async function judgeOnce(cs, name, label) {
-  const call = () => agent(judgePrompt(cs, name), { label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier') })
+  const call = () => agent(judgePrompt(cs, name), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier') }))
   const why = e => String((e && e.message) || e).slice(0, 120)
   const r = await call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
     .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
@@ -607,11 +623,14 @@ const GROUP_SIZES = []
 async function judgeGroup(cs, tag) {
   if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}`))); return }
   GROUP_SIZES.push(cs.length)
-  const got = await judgeOnce(cs, `judge-${tag}`, uniq(`judge:${tag}`))
+  // The label names the file the batch sits on and the finder that raised it: judge:a.go:B-reach+bounds+catalog.
+  const raiser = (FINDERS.find(f => f.job === cs[0].finder) || {}).label
+  const label = uniq(`judge:${String(cs[0].file || tag).split('/').pop()}:${raiser ? raiser.split(':').pop() : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag}`)
+  const got = await judgeOnce(cs, `judge-${tag}`, label)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   if (left.length && !DISK_LOW) {
-    log(`judge:${tag}: ${left.length} candidate${left.length === 1 ? '' : 's'} without a verdict; a continuation takes ${left.length === 1 ? 'it' : 'them'}`)
-    const more = await judgeOnce(left, `judge-${tag}-more`, uniq(`judge:${tag}:more`))
+    log(`${label}: ${left.length} candidate${left.length === 1 ? '' : 's'} without a verdict; a continuation takes ${left.length === 1 ? 'it' : 'them'}`)
+    const more = await judgeOnce(left, `judge-${tag}-more`, uniq(`${label}:more`))
     got.push(...more); left = left.filter(c => !more.some(v => v.index === c.index))
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
@@ -681,7 +700,7 @@ const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).
 const REFLECTED = await agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, { label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') }).catch(() => null)
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
 const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)

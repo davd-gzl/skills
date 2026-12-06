@@ -494,12 +494,20 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     for u in cut_bundles if code_on else []:
         critical = bool(u['code']) and (critical_path or any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code']))
         slots = (['A', 'B'] + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
-        name = group_name(u['code']) if len(cut_bundles) > 1 else 'all'
+        name = group_name(u['code'])
         # The runner's checksBounds(): B, or the one finder on light, takes the bound angle on a critical bundle.
         framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
+        # The label's angles for the slot, as the runner's slotWord writes them.
+        cat = bool(catalog) and (not isinstance(allowed, list) or 'catalog' in allowed) and any(set(s.get('files', [])) & set(u['files']) for s in touched)
+        def angles(s):
+            bounds = critical and s in ('B', 'AB')
+            reads = cat and (bounds or (s in ('A', 'AB') and not critical))
+            return '+'.join({'A': ['lines', 'removed'], 'B': ['reach'], 'AB': ['lines', 'removed', 'reach'], 'A:xf': ['lines', 'removed']}[s] + (['bounds'] if bounds else []) + (['catalog'] if reads else []))
+        word = {s: f'{s}-{angles(s)}' for s in ('A', 'B', 'AB')}
+        word['A:xf'] = re.split(r'[-_]', str(xf))[0] + f'-A-{angles("A:xf")}'
         for s in slots[:most]:
             out.append({'kind': 'code', 'cells': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s,
-                        'bundle': u['id'], 'critical': critical, 'framing': framing[s] + (', bound angle' if critical and s in ('B', 'AB') else '')})
+                        'word': word[s], 'bundle': u['id'], 'critical': critical, 'framing': framing[s] + (', bound angle' if critical and s in ('B', 'AB') else '')})
     for k in ('claims', 'page'):
         us = [(a, b) for a, b in cells if kind(a) == k]
         if not us: continue
@@ -510,7 +518,7 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     def uniq(base):
         taken[base] = taken.get(base, 0) + 1
         return base if taken[base] == 1 else f'{base}-{taken[base]}'
-    for p in out: p['label'] = uniq(f'find:{p["group"]}:{p["slot"]}')
+    for p in out: p['label'] = uniq(f'find:{p["group"]}:{p.get("word", p["slot"])}')
     bound = [{'kind': 'bound', 'cells': [(f'topic{i + 1}', None) for i in g['topics']], 'files': [], 'lines': 0,
               'label': uniq(f'find:bound-{k + 1}:' + '+'.join(f'topic{i + 1}' for i in g['topics']))} for k, g in enumerate(groups)]
     grouped = {i for g in groups for i in g['topics']}

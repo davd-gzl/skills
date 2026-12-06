@@ -153,6 +153,35 @@ test('the bounds a critical bundle\'s B lists reach the reflector and the result
   assert.deepEqual(r.result.bounds, [{ file: 'pkg/a.go', line: 23, guards: 'one value for many names' }])
 })
 
+test('the bounds the cross-family finder lists reach the reflector where it returns first, and the result always', async () => {
+  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+  const bound = { file: 'pkg/a.go', line: 7, guards: 'the cap on names' }
+  const done = { candidates: [], unfinished: [], dropped: [SETTLED] }, xf = { ...done, bounds: [bound] }
+  const after = v => async () => { await new Promise(res => setTimeout(res, 30)); return v }
+  const first = await go(nargs({ stages, critical_path: true }), ans({ 'find:all:A': after(done), 'find:all:B': after(done), 'find:all:A:xf': xf }))
+  assert.match(first.by('reflect')[0].prompt, /The bounds the finders checked[^\n]*\n- pkg\/a\.go:7, the cap on names/)
+  assert.deepEqual(first.result.bounds, [bound])
+  const late = await go(nargs({ stages, critical_path: true }), ans({ 'find:all:A:xf': after(xf) }))
+  assert.doesNotMatch(late.by('reflect')[0].prompt, /pkg\/a\.go:7/, 'the reflector never waits on it')
+  assert.deepEqual(late.result.bounds, [bound])
+})
+
+test('a reflector line past the end of its file at the head goes to a thin cell, never to a judge; a file outside the diff passes', async () => {
+  const r = await go(nargs({ file_length: { 'pkg/a.go': 20, 'pkg/b.go': 0 } }), ans({ reflect: { other_bugs: [
+    { file: 'pkg/a.go', line: 40, summary: 'past the end', check: 'go test ./pkg' },
+    { file: 'pkg/b.go', line: 1, summary: 'an emptied file', check: 'go test ./pkg' },
+    { file: 'pkg/a.go', line: 20, summary: 'last line', check: 'go test ./pkg' },
+    { file: 'pkg/z.go', line: 500, summary: 'outside the diff', check: 'go test ./pkg' }] } }))
+  const judged = r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt).join('\n')
+  assert.doesNotMatch(judged, /pkg\/a\.go:40|pkg\/b\.go:1 /)
+  assert.ok(r.result.thin.some(c => c.unit === 'an emptied file'), 'a file empty at the head has no line to judge')
+  assert.match(judged, /pkg\/a\.go:20 \[reflect\]/)
+  assert.match(judged, /pkg\/z\.go:500 \[reflect\]/)
+  const why = 'the reflector placed it at line 40, past the 20 lines of pkg/a.go at the head'
+  assert.deepEqual(r.result.thin.filter(c => c.unit === 'past the end'), [{ section: 'none', unit: 'past the end', files: ['pkg/a.go'], why }])
+  assert.ok(r.logs.includes(`reflect: pkg/a.go:40 not judged, ${why}`), r.logs.join('\n'))
+})
+
 test('the reflector asks each catalog line of a touched section, and a line\'s hits come back on the result', async () => {
   const sections = { sections: [{ name: 'VM', files: ['pkg/a.go'], lines: ['a cap one path skips'] }, { name: 'p2p', files: ['p2p/x.go'], lines: ['a peer floods'] }], unmapped: [] }
   const r = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans({

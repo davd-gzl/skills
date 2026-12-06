@@ -170,12 +170,6 @@ the parent's session whole and no subagent, and `skills/reply.md` is read whole
 when a reply ends a piece of work. Another harness's own dotfile, `opencode.json` for one, lists the
 six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. What the harness must enforce is a hook in `.claude/settings.json` calling the publish gate,
 `skills/scripts/skill-gate.py hook-claude`, before every Bash command.
-The harness's user settings, `~/.claude/settings.json` in Claude Code, set
-`permissions.denyInsteadOfPrompting` to `true`: a call it would stop on for a
-prompt comes back refused to the agent that made it, the session or a subagent,
-so no run waits on a permission prompt, and the refusal waits for the end of
-the work per `skills/consent.md`. In auto mode a turn still ends after 20 calls
-in a row the classifier refused.
 No plugin, whose hooks inject rules this corpus never reviewed, and no harness
 memory, `autoMemoryEnabled` off there, since the corpus holds every rule. Every directory
 carrying an `AGENTS.md` gets its adapter. A repo whose own layout differs keeps

@@ -149,7 +149,7 @@ per target: a master, my session or an orchestrator it launches, prepares,
 assembles, writes and ships, and fresh agents find and judge, each reading only
 its own folder skill.
 
-A rule cuts the change into bundles of up to 400 lines of code, and two finders
+A rule cuts the change into bundles of up to 800 lines of code, and two finders
 read each bundle whole, one asking what the change does wrong and one asking
 who it reaches. What a finder returns is a candidate, banded Critical or
 Warning. A judge reruns the candidate's check at the head and the merge base,
@@ -192,7 +192,7 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
 
 ```mermaid
 flowchart TD
-  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
+  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 800 lines of code,<br/>critical where a hot file or a sensitive path]
   S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
   F --> J[judges once the reflector groups duplicates, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]

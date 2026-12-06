@@ -191,12 +191,12 @@ const isHot = f => ((A.risk || {}).hot || []).includes(f)
 const byRisk = files => files.slice().sort((x, y) => (TIER_RANK[tierOf(x)] ?? 2) - (TIER_RANK[tierOf(y)] ?? 2))
 
 // The bundles, per Sizing in skills/review.md, cut by rule and never by an agent: the changed code files grouped by
-// directory, a Go package or a .gno one, merged in path order until the next group would pass finder.bundle_lines, 400;
+// directory, a Go package or a .gno one, merged in path order until the next group would pass finder.bundle_lines, 800;
 // a change under it is one bundle, and a directory over it splits by file. Tests and docs ride with the bundle whose
 // code shares the longest directory with them and never count. A bundle is critical where it holds a file the risk
 // table ranks hot, round risk's critical paths among them, or the change sits on a critical path, args.critical_path.
 // The changed files and their lines are the risk table's, args.file_lines.
-const BUNDLE_LINES = Number(FCFG.bundle_lines) || 400
+const BUNDLE_LINES = Number(FCFG.bundle_lines) || 800
 const DIFF_FILES = Object.keys(A.file_lines || {}).filter(f => !isGenerated(f))
 const linesOfFile = f => Number((A.file_lines || {})[f]) || 0
 function cutBundles() {
@@ -588,16 +588,17 @@ const DISK_MB = 1024
 const DISK = what => `${A.disk_retry ? `Disk retry ${A.disk_retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
 let DISK_LOW = ''
-const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a file and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
+const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a file, or a mechanism across files, and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. Where they share a mechanism, build the harness once and run each one\'s own case on it. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
 function judgePrompt(cs, name) {
   const item = c => `Candidate #${c.index}: ${c.file}:${c.line} [${c.angle}]\nQuoted line: ${c.quote || 'none given'}\nSummary: ${c.summary}\nMechanism: ${c.mechanism || ''}\nTrigger: ${c.trigger || c.failure_scenario || ''}\nCheck named by the finder: ${c.verify_by}\nFinder's band: ${c.band}${c.run ? `\nThe finder ran it. Its evidence: ${c.evidence || ''}${c.repro_path ? `\nIts artifact: ${c.repro_path}` : ''}` : ''}${(c.same || []).map(m => `\nAlso raised as #${m.index} ${m.file}:${m.line} [${m.angle}]: ${m.summary}`).join('')}\n${PRIOR(c)}`
+  const files = [...new Set(cs.map(c => c.file))]
   return `${common('verifier', { who: name })}
-You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${cs[0].file}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
+You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${files.join(' and ')}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
 - The candidate${cs.length === 1 ? '' : 's'} below.
 - Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index, angle and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
 - Head ${A.sha}, worktree ${A.head_worktree}; merge base ${A.base_sha}, worktree ${A.base_worktree}. Your scratch worktree: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/${name} ${A.sha}, removed at the end.
-${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${[...new Set(cs.map(c => c.file))].map(f => `${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
+${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${files.map(f =>`${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n' : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried')}
 ${cs.map(item).join('\n\n')}
@@ -639,22 +640,28 @@ async function judgeGroup(cs, tag) {
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }
+// The candidates of pool a reflector's list names, a member kept only where its file and line are its number's.
+const membersOf = (list, pool) => list.map(m => pool.find(c => c.index === m.index)).filter((c, i) => c && c.file === list[i].file && c.line === list[i].line)
 // The batches: candidates on one file share a judge, which reads that file and builds its package once, up to
-// verifier.batch; a candidate alone on its file has a judge of its own.
+// verifier.batch; then the reflector's kin, candidates sharing one mechanism whatever their file, join their batches
+// where the joined one stays within verifier.batch, so the harness is built once. A candidate alone has a judge of its own.
 const BATCH = Number(((A.stages || {}).verifier || {}).batch) || 3
-const batches = cs => {
+const batches = (cs, kin = []) => {
   const byFile = new Map()
   for (const c of cs) byFile.set(c.file, [...(byFile.get(c.file) || []), c])
-  return [...byFile.values()].flatMap(b => Array.from({ length: Math.ceil(b.length / BATCH) }, (_, i) => b.slice(i * BATCH, (i + 1) * BATCH)))
+  const out = [...byFile.values()].flatMap(b => Array.from({ length: Math.ceil(b.length / BATCH) }, (_, i) => b.slice(i * BATCH, (i + 1) * BATCH)))
+  for (const [head, ...rest] of kin.map(k => membersOf(k, cs))) for (const c of rest) {
+    const a = out.find(b => b.includes(head)), b = out.find(b => b.includes(c))
+    if (a !== b && a.length + b.length <= BATCH) { a.push(...b); out.splice(out.indexOf(b), 1) }
+  }
+  return out
 }
-// The reflector's groups, a member kept only where its file and line are its number's, and groups sharing a member
-// joined, as round assemble joins them from reflect.json: each judged once as its lowest number, the others absorbed
-// into it with the highest band, and assemble puts them on the judged row.
+// The reflector's groups, groups sharing a member joined, as round assemble joins them from reflect.json: each judged
+// once as its lowest number, the others absorbed into it with the highest band, and assemble puts them on the judged row.
 function fold(groups) {
-  const byIndex = new Map(cands.map(c => [c.index, c]))
   const sets = []
   for (const g of groups) {
-    const members = g.map(m => byIndex.get(m.index)).filter((c, i) => c && c.file === g[i].file && c.line === g[i].line)
+    const members = membersOf(g, cands)
     const touching = sets.filter(s => members.some(c => s.has(c)))
     for (const s of touching) sets.splice(sets.indexOf(s), 1)
     sets.push(new Set([...members, ...touching.flatMap(s => [...s])]))
@@ -700,18 +707,20 @@ if (A.finders_only === true) return unjudged('finders_only')
 // The reflector, per Reflect in skills/review-judge/SKILL.md, a fresh agent over the union so far: each lead and each
 // unfinished cell it reads as real becomes a candidate with the check that settles it, and the completeness question
 // adds its own, each catalog line of the touched sections that no candidate covers asked of the changed code.
+const MEMBERS = { type: 'array', items: { type: 'object', properties: { index: { type: 'integer' }, file: { type: 'string' }, line: { type: 'integer' } }, required: ['index', 'file', 'line'] } }
 const REFLECT = { type: 'object', properties: {
   other_bugs: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'integer' }, summary: { type: 'string' },
     check: { type: 'string', description: 'the check that settles it' }, mechanism: { type: 'string', description: 'how the defect works, in one sentence' },
     catalog_line: { type: 'string', description: 'the catalog line it answers, word for word; empty when none' } }, required: ['file', 'line', 'summary', 'check'] } },
-  groups: { type: 'array', description: 'candidates naming the same defect, each a list of them as listed', items: { type: 'array', items: { type: 'object', properties: { index: { type: 'integer' }, file: { type: 'string' }, line: { type: 'integer' } }, required: ['index', 'file', 'line'] } } } }, required: ['other_bugs'] }
+  groups: { type: 'array', description: 'candidates naming the same defect, each a list of them as listed', items: MEMBERS },
+  kin: { type: 'array', description: 'candidates naming different defects that share one mechanism across files, each a list of them as listed', items: MEMBERS } }, required: ['other_bugs'] }
 unreadCells()
 const listed = cands.map(c =>`#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.band}: ${c.summary}${c.mechanism ? ` Mechanism: ${c.mechanism}` : ''}`).join('\n')
 const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).some(f => DIFF_FILES.includes(f))) : []
 const REFLECTED = await agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Last, group the duplicates: candidates above naming the same defect, whatever their wording or finder, go together under groups, each member its number, file and line as listed; candidates differing in what breaks or where stay apart, since a group is judged once. Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Then group the duplicates: candidates above naming the same defect, whatever their wording or finder, go together under groups, each member its number, file and line as listed; candidates differing in what breaks or where stay apart, since a group is judged once. Then list the kin, per step 4 of Reflect. Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
 const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
@@ -721,7 +730,7 @@ const folded = cands.length - live.length
 if (folded) log(`reflect: ${folded} candidate${folded === 1 ? '' : 's'} folded into another naming the same defect`)
 if (A.skip_judges === true) return unjudged('skip_judges')
 // Through parallel, so the judges share the runner's agent slots and one queued behind a low disk never starts.
-await parallel(batches(live).map(b => () => judgeGroup(b, `g${++G}`)))
+await parallel(batches(live, (REFLECTED && REFLECTED.kin) || []).map(b => () => judgeGroup(b, `g${++G}`)))
 log(`judges: ${live.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
 // those report stays on the result for the master, and no third wave runs.

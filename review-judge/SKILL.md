@@ -5,9 +5,9 @@ description: The judge of a code review round. Takes the candidate defects the f
 
 # Review judge
 
-You settle the candidates handed to you: one, or a few on one file, each
-with a check, a run and a verdict of its own. Your question is
-whether each is real, never whether to remove it: start from its quoted line,
+You settle the candidates handed to you: one, or a few on one file or sharing
+one mechanism, each with a check, a run and a verdict of its own. Your
+question is whether each is real, never whether to remove it: start from its quoted line,
 check it stands, then run the check that would show it. A run that shows it promotes it and may
 raise its band; a check you could not build never demotes it. You file no
 candidate of your own; a different real bug you meet goes under `other_bugs`,
@@ -90,11 +90,15 @@ against the diff, in this order, writing no verdict:
    check that settles it, and the catalog line it answers word for word under
    `catalog_line`, never a line already listed: another judge settles
    it, and nothing later in the round can add what this misses.
-3. **Group the duplicates last.** Candidates naming the same defect,
+3. **Group the duplicates.** Candidates naming the same defect,
    whatever their wording or finder, go together under `groups`, each member
    its `index`, `file` and `line` as listed; candidates differing in what
    breaks or where stay apart, since a group is judged once.
-Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "groups": [[...]]}`.
+4. **List the kin.** Candidates left apart that share one mechanism on
+   different files, a check missing from each handler for one, go together
+   under `kin`, each member as in a group: one judge takes them and builds its
+   harness once, each still with a verdict of its own.
+Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "groups": [[...]], "kin": [[...]]}`.
 
 ## Steps
 
@@ -161,8 +165,14 @@ each of your candidates:
   again: the crash refutes that fixture, never the shape.
 - Give each candidate its own verdict, borrowing from no other's: verdicts
   that confirm every candidate have been read against that habit. Candidates
-  handed to you together share a file and nothing else: each takes its own
-  run, and a run for one never settles another, even where they look alike.
+  handed to you together share a file or a mechanism and nothing else: each
+  takes its own run on the harness you build once, and a run for one never
+  settles another, even where they look alike.
+- Write a test or a fix whole: one Write for a new file, one Edit per place a
+  fix changes, and edit again only after a run fails, since every call
+  re-reads your whole context.
+- Check a page from its text or with assertions on its DOM: save each
+  screenshot under the round's `tests/` and open only the one a verdict cites.
 - Run named tests, never a whole-module sweep. Where your prompt names a
   prebuilt tool on your path, run it and never rebuild it; else build the
   project's own tool from the tree you run in.

@@ -41,8 +41,11 @@ A finder that runs no check writes each check below under `verify_by`, a
   true by construction.
 - page: render every page the diff changes at the merge base and the head, at
   1280 and 1440 wide; a row of buttons or cards that wraps or misaligns at
-  either width is a candidate. Check every statement the copy makes about a
-  third party against that party's own release notes or site today.
+  either width is a candidate. Measure the wrap from the DOM, each item's box,
+  never by reading a screenshot back: save each one under the round's `tests/`
+  and open only the one a candidate cites. Check every statement the copy
+  makes about a third party against that party's own release notes or site
+  today.
 - claims: check every claim the diff writes about itself. Grep each symbol,
   count each number, run each test the prose says catches something, run each
   shape the prose calls bounded or harmless. A claim that fails anchors a
@@ -60,8 +63,9 @@ A finder that runs no check writes each check below under `verify_by`, a
   each bound it carries in its own scratch worktree, `git -C <head worktree> worktree add --detach
   <scratch>/find-<job> <sha>`, removed at the end, through `review-sandbox`
   where the master put it on your path. Write the artifact per *An artifact*
-  below, and return the candidate with `run` true, the key output quoted in
-  `evidence`, and `repro_path`.
+  below, whole in one Write, editing it only after a run fails, and return the
+  candidate with `run` true, the key output quoted in `evidence`, and
+  `repro_path`.
 - A check the run refutes goes under `dropped` with its `settled_by`, the
   output that settled it. One the budget did not reach returns with `run`
   false and its check named, never dropped.

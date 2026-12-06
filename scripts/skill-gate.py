@@ -171,14 +171,25 @@ def turn_text(transcript):
     # A turn the API killed never finished: a retry typed after it resumes that turn, so the
     # words given there still hold, however many retries it took. A question asked while the
     # request's work still runs ends no word either, per Consent in skills/core.md.
-    k = len(starts) - 1
-    while k > 0 and (RETRY.match(starts[k][1]) and _died(rows[starts[k - 1][0]:starts[k][0]])
-                     or _status_question(starts[k][1]) and _still_running(rows, raws, starts[k][0])):
+    k, respelt = len(starts) - 1, {}
+    while k > 0:
+        between = rows[starts[k - 1][0]:starts[k][0]]
+        # The message whose words a question may keep is the nearest one before it that is no question itself.
+        j = k - 1
+        while j > 0 and _status_question(starts[j][1]):
+            j -= 1
+        if RETRY.match(starts[k][1]) and _died(between) \
+                or _status_question(starts[k][1]) and _keeps_word(rows, raws, starts[j][0], starts[k][0]):
+            pass
+        elif not any(e.get('type') == 'assistant' for e in between) and _respelling(starts[k - 1][1], starts[k][1]):
+            respelt[k - 1] = _respelling(starts[k - 1][1], starts[k][1])
+        else:
+            break
         k -= 1
     parts = []
     for n, (start, first) in enumerate(starts[k:], k):
         end = starts[n + 1][0] if n + 1 < len(starts) else len(rows)
-        parts.append(first)
+        parts.append(respelt.get(n, first))
         for e in rows[start + 1:end]:
             a = e.get('attachment') or {}
             if e.get('type') == 'attachment' and a.get('type') == 'queued_command' \
@@ -197,23 +208,52 @@ def _died(rows):
     return bool(last and last.get('isApiErrorMessage'))
 
 
-# A question about the work in flight: one line, ending on `?` or opening on a word that asks.
-ASKS = re.compile(r'(?i)(?:why|what|how|did|does|is|are|where|when|wyd|hello|status|all good|ag|still)\b')
+# A question about the work in flight, from this closed list: nothing else ending in `?` is one.
+STATUS_QUESTIONS = {'ag', 'all good', 'why so long', "why it's so long", 'wyd', 'status', 'still running', 'done', 'eta',
+                    'still working'}
 NOTIFIED = re.compile(r'<task-id>([\w-]+)</task-id>|<agent-message from="([\w-]+)"')
+LAUNCHED = re.compile(r'(?:agentId|background with ID|Task ID):\s*([\w-]+)')
+STOPPED = re.compile(r'Successfully stopped task:\s*([\w-]+)')  # TaskStop writes this and no notification
 
 
 def _status_question(text):
-    t = text.strip()
-    return bool(t) and '\n' not in t and (t.endswith('?') or bool(ASKS.match(t)))
+    return re.sub(r'[\s?!.]+$', '', text.strip().lower()) in STATUS_QUESTIONS
 
 
-def _still_running(rows, raws, at):
-    """Work launched before row `at` reports after it: a notification names a task an earlier row holds."""
-    for e in rows[at + 1:]:
-        for task in _notified(e):
-            if any(task in r for r in raws[:at]):
-                return True
-    return False
+def _keeps_word(rows, raws, command, at):
+    """A question at row `at` keeps the words of the message at row `command` only while work launched after that
+    message, named by its task id, has not reported by then: a typed message after finished work means the turn ended."""
+    window = range(command + 1, at)
+    reported = {t for i in window for t in _notified(rows[i]) + STOPPED.findall(raws[i])}
+    launched = {x for i in window for x in LAUNCHED.findall(raws[i])}
+    # A task the launch row does not name by id still reports after the question under the id the row holds.
+    launched |= {t for e in rows[at + 1:] for t in _notified(e) if any(t in raws[i] for i in window)}
+    return bool(launched - reported)
+
+
+def _levenshtein(a, b):
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        prev, row = row, [i]
+        for j, y in enumerate(b, 1):
+            row.append(min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (x != y)))
+    return row[-1]
+
+
+def _respelling(first, second):
+    """`first` with its leading argument replaced by `second`, or None. A one-word message typed after a slash
+    command's line and before any reply is a correction only where the leading argument is no argument of the command,
+    `second` is one, the two are one edit apart and no later argument is one either: `/ws:push redy` then `ready`.
+    `force` is never given this way."""
+    word = second.strip().lower()
+    if not first.startswith(COMMAND) or len(word.split()) != 1 or word == 'force':
+        return None
+    name, *args = first[len(COMMAND):].split()
+    known = FLAGS.get(_command(name.lower()), {})
+    if not args or args[0].lower() in known or word not in known or _levenshtein(args[0].lower(), word) != 1 \
+            or any(a.lower() in known for a in args[1:]):
+        return None
+    return COMMAND + ' '.join([name, word, *args[1:]])
 
 
 def _notified(e):
@@ -507,7 +547,12 @@ def _segments(cmd, depth=0, ops=False, cwd=None, collect=None):
                     break
                 i += 1
             if script is not None:
+                # Its own shell, like a script file: a cd inside it ends with it.
+                if ops:
+                    yield ['\x00(']
                 yield from _segments(script, depth + 1, ops)
+                if ops:
+                    yield ['\x00)']
                 continue
         if os.path.basename(t[0]) in RUNNERS and len(t) > 1 and not t[1].startswith('-'):
             t = t[1:]
@@ -703,6 +748,36 @@ def _post_fix_opens_draft(t, cwd):
     return bool(heads) and all(m and norm_repo(m.group(1)) in standing_publish_draft() for m in heads)
 
 
+# gh api's options that take the next token as their value, which is then no endpoint.
+API_VALUED = {'--jq', '-q', '--template', '-t', '-H', '--header', '-f', '-F', '--field', '--raw-field', '-X', '--method',
+              '--input', '--hostname', '-p', '--preview', '--cache'}
+
+
+def _edits_listed_issue(t, path, repo, cwd, line):
+    """Whether a `gh api` PATCH sets only the body of one issue listed in `standing_issue_edit`: the endpoint is the one
+    token no option takes, with no `..`; no `--input`, header, `--hostname`, or short-flag cluster holding `H`, since a
+    header can override the method; and, for `{owner}/{repo}`, every remote of the repository at hand is the listed one
+    and no `GH_REPO` steers it, from the line or the environment."""
+    args, skip = [], False
+    for x in t[t.index('api') + 1:]:
+        if skip:
+            skip = False
+        elif x in API_VALUED:
+            skip = True
+        elif not x.startswith('-'):
+            args.append(x)
+    flags = [x for x in t if x.startswith('-')]
+    if args != [path] or '..' in path.split('/') or '--input' in t or any(
+            re.match(r'-[A-Za-z]*H', x) or x.startswith(('--header', '--hostname')) for x in flags):
+        return False
+    m = re.search(r'/issues/(\d+)/?$', path)
+    placeholder = '{owner}' in path or '{repo}' in path
+    if not m or (placeholder and ('GH_REPO' in os.environ or 'GH_REPO' in line)):
+        return False
+    edited = _remote_repos(cwd) if placeholder and cwd else {repo}
+    return bool(edited) and all(f'{r}#{m.group(1)}' in standing_issue_edit() for r in edited)
+
+
 def _sends_finished_round(t, cwd):
     """Whether post-review.sh sends one draft with `--as-ai` its one flag, to a repository whose standing word covers a round."""
     args = [x for x in t[1:] if not re.fullmatch(r'\d*>\S*', x)]
@@ -891,6 +966,9 @@ def publish_words(cmd, cwd=None):
             elif body.startswith('@'):
                 # an --input file the gate cannot read could carry anything
                 needs.append({'post'})
+            elif method == 'PATCH' and keys == {'body'} and _edits_listed_issue(t, path, repo, cwd, cmd):
+                # The same edit `gh issue edit --body-file` makes unasked.
+                continue
             elif method == 'POST' and re.search(r'/issues/?$', path):
                 # `{owner}/{repo}` may resolve to any remote, so every one must be the user's own.
                 targets = _remote_repos(cwd) if ('{owner}' in path or '{repo}' in path) and cwd else {repo}
@@ -1122,12 +1200,82 @@ def standing_publish():
         return set()
 
 
+# The git subcommands a subagent may not run at the workspace root: those that rewrite HEAD, the index or the files of
+# its working tree. `branch`, `commit`, `add`, `tag`, `fetch`, `remote`, `config`, `submodule` and `worktree` are not in it.
+GIT_MOVES = {'checkout', 'switch', 'reset', 'restore', 'clean', 'rebase', 'pull', 'merge', 'bisect', 'update-ref',
+             'cherry-pick', 'revert', 'am', 'stash', 'symbolic-ref'}
+
+
+def _git_moves(sub, rest):
+    """Whether a git subcommand with these arguments moves something: `stash list` and `stash show` read, `clean -n`
+    only lists, and `symbolic-ref` writes only with a target or `--delete`."""
+    args = [x for x in rest if not x.startswith('-')]
+    if sub == 'stash':
+        return not args or args[0] not in ('list', 'show')
+    if sub == 'symbolic-ref':
+        return len(args) >= 2 or any(x in ('-d', '--delete') for x in rest)
+    if sub == 'clean' and any(x == '--dry-run' or re.fullmatch(r'-[a-z]*n[a-z]*', x) for x in rest):
+        return False
+    return sub in GIT_MOVES
+
+
+def _moves_shared_tree(cmd, cwd):
+    """Whether a git command on the line moves the root's own working tree, the checkout every session shares: the main
+    working tree, its git dir its own, whose top is the workspace root. A linked worktree, a repository nested in the
+    root and a repository outside it are not it. Where the line leaves the directory unresolved, by a variable,
+    `--git-dir`, `--work-tree`, `GIT_DIR=`, `env -C` or a directory git cannot read, it counts as the root. The shell's
+    own directory follows `cd`, `pushd` and `popd`, a `cd` to a missing directory changes nothing, and a `cd` in
+    parentheses or `bash -c` ends with them."""
+    names, top_dir = _names(cmd), os.path.realpath(root())
+    pinned = bool(re.search(r'\bGIT_(?:DIR|WORK_TREE)=|\benv\b[^;&|\n]*\s(?:-C|--chdir)', cmd))
+    here, saved, pushed = cwd or os.getcwd(), [], []
+
+    def go(arg):
+        new = os.path.join(here, '$OLDPWD' if arg == '-' else _fill(arg, names))
+        return new if '$' in new or os.path.isdir(new) else here
+
+    for t in _segments(cmd, ops=True, cwd=here):
+        if t == ['\x00(']:
+            saved.append((here, list(pushed)))
+        elif t == ['\x00)']:
+            here, pushed = saved.pop() if saved else (here, pushed)
+        elif t[0] in ('cd', 'pushd') and (dirs := [x for x in t[1:] if x == '-' or not x.startswith('-')]):
+            pushed += [here] if t[0] == 'pushd' else []
+            here = go(dirs[0])
+        elif t[0] == 'popd' and pushed:
+            here = pushed.pop()
+        if t[0] != 'git':
+            continue
+        sub, at = _git_sub(t)
+        if not _git_moves(sub, t[at + 1:]) or _dry(t):
+            continue
+        where = here
+        for i, x in enumerate(t[:at]):
+            if x == '-C' and i + 1 < len(t):
+                where = os.path.join(where, _fill(t[i + 1], names))
+            elif x.startswith('-C') and len(x) > 2:
+                where = os.path.join(where, _fill(x[2:], names))
+        if pinned or '$' in where or any(x.split('=')[0] in ('--git-dir', '--work-tree') for x in t[:at]):
+            return True
+        run = subprocess.run(['git', '-C', where, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir',
+                              '--git-common-dir'], capture_output=True, text=True)
+        top = run.stdout.split('\n')
+        if run.returncode != 0 or len(top) < 3:
+            return True
+        if top[1] == top[2] and os.path.realpath(top[0]) == top_dir:
+            return True
+    return False
+
+
 def refusal(cmd, payload):
     """Why this command waits for a word the turn does not carry, or None."""
     for msg in commit_messages(cmd):
         if MARKER.search(msg):
             return ('an AI-authorship marker in a commit or post message: no Co-Authored-By naming a model, no "Generated with", '
                     'no "Assisted by AI", per Invariant 7 of skills/core.md.')
+    if payload.get('agent_id') and _moves_shared_tree(cmd, payload.get('cwd')):
+        return ('a git command moving the branch, index or tree of the shared checkout from a subagent, which every session '
+                'working there stands on; work in a worktree.')
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
         return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'

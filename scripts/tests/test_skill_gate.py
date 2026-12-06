@@ -89,10 +89,12 @@ class PublishWords(GateCase):
         path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
         return str(path)
 
-    def hook(self, command, prompt='fix it', queued=(), cwd=None):
+    def hook(self, command, prompt='fix it', queued=(), cwd=None, agent=None):
         err = io.StringIO()
         payload = {'tool_name': 'Bash', 'tool_input': {'command': command},
                    'transcript_path': self.turn(prompt, queued), 'cwd': cwd or str(self.root)}
+        if agent:
+            payload['agent_id'] = agent
         with redirect_stderr(err), redirect_stdout(io.StringIO()):
             rc = gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
         return rc, err.getvalue()
@@ -357,6 +359,94 @@ class PublishWords(GateCase):
         self.assertNotIn('push once', turn(user('push once you good'), launched('a1b2'), replied,
                                            user('all good?\nand rename the flag'), notified('a1b2')),
                          'a question carrying a task on another line ends it too')
+        # Closed list: a question that is a task, or one asked before any task was launched, ends the word.
+        for task in ('can you open an issue on o/r?', 'is it green now?', 'how does the parser work?', 'hello?'):
+            self.assertNotIn('push once', turn(user('push once you good'), launched('a1b2'), replied, user(task)), task)
+        self.assertNotIn('push once', turn(user('push once you good'), replied, user('all good?')), 'nothing was running')
+        for question in ('Why so long', 'WHY SO LONG?', 'status?', 'Still running?', 'ag!'):
+            self.assertIn('push once', turn(user('push once you good'), launched('a1b2'), replied, user(question)), question)
+        # A task launched in an earlier turn, and reported there, runs nothing for the command after it.
+        self.assertNotIn('push once', turn(user('run the tests'), launched('t0'), notified('t0'), replied,
+                                           user('push once you good'), replied, user('all good?')),
+                         'a notification from an earlier turn is no work in flight')
+        self.assertIn('push once', turn(user('run the tests'), launched('t0'), notified('t0'), replied,
+                                        user('push once you good'), launched('a1b2'), replied, user('all good?')),
+                      'work launched in the command\'s turn still runs')
+        # Each later question re-applies the test against the same command: a finished task ends the word.
+        self.assertIn('push once', turn(user('push once you good'), launched('a1b2'), replied, user('all good?'),
+                                        replied, user('status?')))
+        self.assertNotIn('push once', turn(user('push once you good'), launched('a1b2'), replied, user('all good?'),
+                                           notified('a1b2'), replied, user('status?')), 'it reported before this one')
+
+        def result(text):
+            return {'type': 'user', 'message': {'role': 'user', 'content': [
+                {'type': 'tool_result', 'tool_use_id': 't', 'content': text}]}}
+
+        bash = result('Command running in background with ID: b1x. Output is being written to: /tmp/b1x.output')
+        workflow = result('Workflow launched in background. Task ID: w2y\nSummary: round')
+        stopped = result('{"message":"Successfully stopped task: b1x (sleep)","task_id":"b1x"}')
+        self.assertIn('push once', turn(user('push once you good'), bash, replied, user('status?')), 'a background command')
+        self.assertIn('push once', turn(user('push once you good'), workflow, replied, user('all good?')), 'a workflow')
+        self.assertNotIn('push once', turn(user('push once you good'), bash, stopped, replied, user('status?')),
+                         'TaskStop sends no notification, and the task is over')
+        self.assertIn('push once', turn(user('push once you good'), bash, workflow, stopped, replied, user('status?')),
+                      'the workflow still runs')
+        for question in ('done?', 'ETA', 'still working?'):
+            self.assertIn('push once', turn(user('push once you good'), workflow, replied, user(question)), question)
+
+    def test_a_question_typed_before_the_command_runs_keeps_the_word_of_work_still_in_flight(self):
+        path = self.root / 'inflight.jsonl'
+        post = {'type': 'user', 'origin': {'kind': 'human'}, 'message': {'role': 'user', 'content':
+                '<command-message>ws:post</command-message>\n<command-name>/ws:post</command-name>\n<command-args></command-args>'}}
+        launched = {'type': 'user', 'message': {'role': 'user', 'content': [
+            {'type': 'tool_result', 'tool_use_id': 't', 'content': 'Async agent launched. agentId: a1b2'}]}}
+        replied = {'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'running'}]}}
+
+        def hook(question):
+            rows = [post, launched, replied, {'type': 'user', 'origin': {'kind': 'human'},
+                                              'message': {'role': 'user', 'content': question}}]
+            path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+            payload = {'tool_name': 'Bash', 'tool_input': {'command': 'gh pr comment 5 -R o/r -b hi'},
+                       'transcript_path': str(path), 'cwd': str(self.root)}
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                return gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
+
+        self.assertEqual(hook('all good?'), 0)
+        self.assertEqual(hook('can you open an issue on o/r?'), 2)
+
+    def test_a_one_word_correction_sent_before_any_reply_keeps_the_first_messages_words(self):
+        path = self.root / 'respelt.jsonl'
+
+        def typed(text):
+            return {'type': 'user', 'origin': {'kind': 'human'}, 'message': {'role': 'user', 'content': text}}
+
+        def command(args, name='push'):
+            return typed(f'<command-message>ws:{name}</command-message>\n<command-name>/ws:{name}</command-name>\n'
+                         f'<command-args>{args}</command-args>')
+
+        replied = {'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'done'}]}}
+        queued = {'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': 'ready', 'origin': {'kind': 'human'}}}
+
+        def words(*rows):
+            path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+            return gate.command_words(gate.turn_text(str(path)))
+
+        self.assertEqual(words(command('redy'), typed('ready')), {'push', 'ready'})
+        self.assertEqual(words(command('delet'), typed('delete')), {'push', 'delete'})
+        self.assertEqual(words(command('redy o/r#5'), typed('Ready')), {'push', 'ready'}, 'a target after it stays')
+        for first, second in (('readme', 'ready'), ('already', 'ready'), ('forced', 'force'), ('delete-test', 'delete'),
+                              ('redy', 'ready and delete everything'), ('redy', '/ws:push ready'), ('', 'ready'),
+                              ('ready', 'redy'), ('merge', 'delet'), ('foce', 'force'), ('redy force', 'ready'),
+                              ('redy delete', 'ready'), ('redy merge', 'ready'), ('delet close', 'delete')):
+            self.assertEqual(words(command(first), typed(second)), set(), f'{first!r} then {second!r}: no fold, no word')
+        self.assertEqual(words(command('quickly', 'fix'), typed('quick')), set(), 'two edits apart')
+        self.assertEqual(words(command('redy'), replied, typed('ready')), set(), 'a reply ends the correction')
+        self.assertEqual(words(command('redy'), queued), {'push'}, 'a queued message is not folded in')
+        self.assertEqual(words(typed('push once'), typed('pust')), set(), 'prose gives nothing, so nothing is kept')
+        for first, second in (('forced', 'force'), ('redy force', 'ready')):
+            words(command(first), typed(second))
+            self.assertFalse(gate.gives_force(gate.turn_text(str(path))), 'force is never given by a correction')
+        self.assertEqual(words(command('redy o/r#5'), typed('ready')), {'push', 'ready'}, 'a target after it is no argument')
 
 
 class PublishWordsEdges(PublishWords):
@@ -513,6 +603,58 @@ class PublishWordsEdges(PublishWords):
         for cmd in ('gh issue edit 6 -R up/fixes --body-file b.md', 'gh issue edit 5 -R other/repo --body-file b.md',
                     'gh issue edit 5 -R up/fixes --title x', 'gh issue edit 5 -R up/fixes --add-label x',
                     'gh issue close 5 -R up/fixes', 'gh issue comment 5 -R up/fixes -b x'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+
+    def test_a_listed_issues_body_goes_up_through_the_api_without_post(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_issue_edit': ['Up/Fixes#5']}))
+        for cmd in ('gh api -X PATCH repos/up/fixes/issues/5 -F body=@b.md', 'gh api --method PATCH repos/Up/Fixes/issues/5 -f body=x'):
+            self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        for cmd in ('gh api -X PATCH repos/up/fixes/issues/6 -f body=x', 'gh api -X PATCH repos/other/repo/issues/5 -f body=x',
+                    'gh api -X PATCH repos/up/fixes/issues/5 -f title=x', 'gh api -X PATCH repos/up/fixes/issues/5 -f body=x -f title=y',
+                    'gh api -X PATCH repos/up/fixes/issues/5 -f body=x -f state=closed',
+                    'gh api -X POST repos/up/fixes/issues/5/comments -f body=x'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        # A header can override the method, so any header takes the word back.
+        for header in ('-H "X-HTTP-Method-Override: DELETE"', '--header "X-HTTP-Method-Override: DELETE"',
+                       '--header="X-HTTP-Method-Override: DELETE"', '-H"X-HTTP-Method-Override: DELETE"',
+                       '-H "Accept: application/json"'):
+            cmd = f'gh api -X PATCH repos/up/fixes/issues/5 -f body=x {header}'
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        # --input carries fields the gate reads as a body alone; it is refused by the PATCH check, the file being readable.
+        extra = self.root / 'extra.json'
+        extra.write_text('{"title": "x", "labels": ["y"]}')
+        for cmd in (f'gh api -X PATCH repos/up/fixes/issues/5 --input {extra}',
+                    f'gh api -X PATCH repos/up/fixes/issues/5 -f body=x --input {extra}'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        self.assertEqual(gate.publish_words(f'gh api -X PATCH repos/up/fixes/issues/5 -f body=x --input {extra}'), [{'post'}])
+        # `{owner}/{repo}` is every remote of the repository at hand, and each must be the listed one.
+        placeholder = 'gh api -X PATCH repos/{owner}/{repo}/issues/5 -f body=x'
+        here = self.repo('https://github.com/up/fixes.git')
+        self.assertEqual(self.hook(placeholder, cwd=here)[0], 0)
+        # GH_REPO steers `{owner}/{repo}` wherever it is set; an explicit endpoint it does not touch.
+        for cmd in (f'GH_REPO=other/repo {placeholder}', f'export GH_REPO=other/repo; {placeholder}',
+                    f'env GH_REPO=other/repo {placeholder}'):
+            self.assertEqual(self.hook(cmd, cwd=here)[0], 2, cmd)
+        with mock.patch.dict(os.environ, {'GH_REPO': 'other/repo'}):
+            self.assertEqual(self.hook(placeholder, cwd=here)[0], 2, 'GH_REPO in the environment')
+            self.assertEqual(self.hook('gh api -X PATCH repos/up/fixes/issues/5 -f body=x')[0], 0)
+        subprocess.run(['git', '-C', here, 'remote', 'add', 'other', 'https://github.com/other/repo.git'], check=True)
+        self.assertEqual(self.hook(placeholder, cwd=here)[0], 2, 'a second remote that is not listed')
+
+    def test_the_api_endpoint_is_the_token_no_option_takes(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_issue_edit': ['Up/Fixes#5']}))
+        listed = 'repos/up/fixes/issues/5'
+        for cmd in (f'gh api -X PATCH --jq .number {listed} -f body=x', f'gh api -X PATCH -q .number {listed} -f body=x',
+                    f'gh api -X PATCH {listed} -f body=x --jq repos/other/repo'):
+            self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        for cmd in (f'gh api -X PATCH --jq {listed} repos/other/repo/issues/9 -f body=x',
+                    f'gh api -X PATCH --template {listed} repos/other/repo/issues/9 -f body=x',
+                    f'gh api -X PATCH {listed} repos/other/repo/issues/9 -f body=x',
+                    'gh api -X PATCH repos/up/fixes/../../other/repo/issues/5 -f body=x',
+                    f'gh api --hostname ghe.corp -X PATCH {listed} -f body=x',
+                    f'gh api -X PATCH {listed} -f body=x --hostname=ghe.corp',
+                    f'gh api -X PATCH {listed} -f body=x -iH "X-HTTP-Method-Override: DELETE"',
+                    f'gh api -X PATCH {listed} -f body=x -iHAccept:x'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
 
     def test_every_change_still_waits_on_an_own_repository_that_asks_for_it(self):
@@ -843,6 +985,83 @@ class PublishWordsRoundEleven(PublishWordsRoundTen):
         os.mkfifo(fifo)
         self.assertEqual(self.hook(f'bash {fifo}')[0], 0)
         self.assertIn(self.hook('bash /tmp/a\x00b.sh; git push origin x')[0], (0, 2))
+
+
+class SharedCheckoutBranch(PublishWords):
+    """A subagent moves no branch at the shared checkout's root; the parent, a linked worktree and a scratch repository stay free."""
+
+    GIT = ['git', '-c', 'user.name=t', '-c', 'user.email=t@t']
+
+    def setUp(self):
+        super().setUp()
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(self.root)], check=True)
+        subprocess.run([*self.GIT, '-C', str(self.root), 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+        self.tree = self.root / '.worktrees' / 'w'
+        subprocess.run(['git', '-C', str(self.root), 'worktree', 'add', '-q', '-b', 'w', str(self.tree)], check=True)
+        # A project checkout nested in the root, and a repository inside the linked worktree, as a submodule is.
+        self.nested = self.root / 'projects' / 'p' / 'checkout'
+        self.inside = self.tree / 'skills'
+        for repo in (self.nested, self.inside):
+            repo.mkdir(parents=True)
+            subprocess.run(['git', 'init', '-q', '-b', 'main', str(repo)], check=True)
+            subprocess.run([*self.GIT, '-C', str(repo), 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+        self.scratch = tempfile.TemporaryDirectory()
+        subprocess.run(['git', 'init', '-q', self.scratch.name], check=True)
+
+    def tearDown(self):
+        self.scratch.cleanup()
+        super().tearDown()
+
+    def refused(self, cmd, cwd=None):
+        rc, err = self.hook(cmd, cwd=cwd, agent='a1')
+        self.assertEqual(rc, 2, cmd)
+        self.assertIn('shared checkout', err, cmd)
+        self.assertEqual(self.hook(cmd, cwd=cwd)[0], 0, f'{cmd}: the parent\'s own call passes')
+
+    def test_a_subagent_moving_the_shared_checkout_is_refused_and_the_parent_is_not(self):
+        root, tree = self.root, self.tree
+        for cmd in ('git checkout -d', 'git checkout -b x', 'git checkout -- AGENTS.md', 'git switch main', 'git reset HEAD~1',
+                    'git reset --hard', 'git restore AGENTS.md', 'git stash', 'git stash pop', 'git clean -fd', 'git rebase main',
+                    'git pull', 'git merge w', 'git bisect start', 'git update-ref refs/heads/main HEAD',
+                    'git symbolic-ref HEAD refs/heads/w', 'git symbolic-ref -d HEAD', 'git cherry-pick w', 'git revert HEAD',
+                    'git am p.patch', 'git status; git checkout main', f'git -C {root} checkout -d',
+                    f'cd {root} && git switch -c x', f'(cd {root}; git checkout -d)', f'/usr/bin/git -C {root} checkout -d',
+                    f'env git -C {root} checkout -d', f'bash -c "cd {root} && git checkout -d"', f'sh -c \'git -C {root} switch -c y\'',
+                    f'git -C {tree} -C {os.path.relpath(root, tree)} checkout -d',
+                    # The shell's own directory: a missing one, a subshell, `bash -c`, and pushd with its popd leave it put.
+                    'cd nowhere; git checkout -d', f'(cd {tree}); git checkout -d', f'bash -c "cd {tree}"; git checkout -d',
+                    f'pushd {tree}; popd; git checkout -d', f'cd {tree} && cd {root} && git checkout -d'):
+            self.refused(cmd)
+        self.refused(f'git -C {root} checkout -d', cwd=str(tree))
+        self.refused(f'cd {os.path.relpath(root, tree)} && git checkout -d', cwd=str(tree))
+        self.refused('git reset --hard', cwd=str(root / 'projects'))
+        self.refused('git checkout -d', cwd=str(root / 'nonexistent'))  # a directory git cannot read is not cleared
+
+    def test_a_target_the_gate_cannot_resolve_counts_as_shared_for_a_subagent(self):
+        root, tree = self.root, self.tree
+        for cmd in ('cd "$WSROOT" && git checkout -d', 'git -C "$WSROOT" checkout -d', 'git -C ${WSROOT}/projects switch x',
+                    f'git --git-dir={root}/.git --work-tree={root} checkout -d', f'git --git-dir {root}/.git checkout -d',
+                    f'GIT_DIR={root}/.git GIT_WORK_TREE={root} git checkout -d', f'export GIT_DIR={root}/.git; git reset --hard',
+                    f'env -C {root} git checkout -d'):
+            self.refused(cmd, cwd=str(tree))
+        self.assertEqual(self.hook('git -C "$WSROOT" status', cwd=str(tree), agent='a1')[0], 0, 'a read is still free')
+
+    def test_a_subagent_elsewhere_or_reading_passes(self):
+        for cmd in ('git status', 'git log -1', 'git checkout --help', 'git reset -h', 'git diff', 'git branch --show-current',
+                    'git stash list', 'git stash show', 'git symbolic-ref --short HEAD', 'git rev-parse HEAD',
+                    f'git -C {self.root} status', f'cd {self.root} && git log -1', 'git merge-base main w',
+                    'git clean -n', 'git clean -fdn', 'git clean --dry-run',
+                    # A nested project checkout is not the root's own tree, and a cd that moves into a worktree counts.
+                    'git -C projects/p/checkout checkout -d', 'git -C projects/p/checkout pull --ff-only',
+                    f'(cd {self.tree}; git checkout -d)', f'pushd {self.tree}; git checkout -d'):
+            self.assertEqual(self.hook(cmd, agent='a1')[0], 0, cmd)
+        self.assertEqual(self.hook('git reset --hard origin/main', cwd=str(self.nested), agent='a1')[0], 0, 'a nested checkout')
+        for cwd, cmd in ((self.tree, 'git checkout -d'), (self.tree, 'git stash'), (self.tree, 'git reset --hard'),
+                         (self.inside, 'git checkout -d'), (self.root, f'git -C {self.tree} reset --hard'),
+                         (self.root, f'git -C {self.inside} switch -c x'), (self.root, f'cd {self.tree} && git rebase main')):
+            self.assertEqual(self.hook(cmd, cwd=str(cwd), agent='a1')[0], 0, f'{cmd} in {cwd.name}: a linked worktree and what it holds')
+        for cmd in ('git switch -c x', f'git -C {self.scratch.name} reset --hard'):
+            self.assertEqual(self.hook(cmd, cwd=self.scratch.name, agent='a1')[0], 0, 'a repository outside the root')
 
 
 class DraftPullRequestPush(GateCase):

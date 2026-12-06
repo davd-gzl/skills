@@ -87,10 +87,12 @@ the workspace's own files.
    pull request, comment, review, merge, branch delete or ready-marking is asked
    for in its own reply and answered in that turn. No word carries to a second
    action, a second artifact in the same turn, or a later turn, and a list of
-   pending targets named earlier never widens it. One exception: a `merge`
+   pending targets named earlier never widens it. Two exceptions: a `merge`
    typed with no target covers each pull request the `merge` lines of the
    reply before it name, else the one pull request that reply names, on the
-   conditions `skills/commands/ws/merge.md` sets. Two possible readings means
+   conditions `skills/commands/ws/merge.md` sets, and a `post all` covers each
+   draft the `post` lines of the reply before it name, on the conditions
+   `skills/commands/ws/post.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    While the consumer's `workspace.json` sets `merges` to anything but `true`,
    the gate refuses every pull request merge a session's agent runs that no

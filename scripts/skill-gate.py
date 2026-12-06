@@ -277,7 +277,7 @@ COMMANDS = {
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
-    'post': {'ai': set()},
+    'post': {'ai': set(), 'all': set()},
     'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }

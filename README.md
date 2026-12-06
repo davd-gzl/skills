@@ -257,6 +257,15 @@ In Claude Code, the workspace's settings file wires it: the hook before `Bash`
 calls `skill-gate.py hook-claude`. Another harness wires its before-command hook
 the same way.
 
+### No prompt stops a run
+
+A permission prompt holds the agent that raised it, the session or a subagent,
+until I answer. In Claude Code, my user settings, `~/.claude/settings.json`,
+set `permissions.denyInsteadOfPrompting` to `true`: a call that would prompt
+comes back refused instead, and `consent.md` has the agent carry on and ask
+every refused call together at the end of the work. In auto mode a turn still
+ends after 20 calls in a row the classifier refused.
+
 ### The git hooks
 
 [`scripts/git-hooks/`](scripts/git-hooks/) holds them, and they run whatever

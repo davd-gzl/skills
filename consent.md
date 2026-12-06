@@ -27,9 +27,12 @@ where each review finds another hole of the same kind the last round's fixes
 did not close, which ends the turn on the user's opinion of the design
 before another fix of that feature. The tell is a reply closing on
 `say go` or `nothing is applied until you ask` over work that publishes nothing.
-A word, a fact or a choice the task needs mid-way is held, whether or not the
-user is present: finish every part it does not block, then ask them all
-together in the reply that finishes the work.
+A word, a fact or a choice the task needs mid-way, or a call the harness
+refused, is held whether or not the user is present: finish every part it does
+not block, then ask them all together in the reply that finishes the work, or
+in a subagent's report. Each refused call is named by its command and the step
+it serves, and the user runs it or allows it before the agent carries on from
+its result.
 
 **A push happens only on `push`, or on the `post` whose draft links it, given
 in the turn, but where `workspace.json` lets it go unasked**: to a repository

@@ -28,6 +28,19 @@ def git(d, *a):
     env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
     return subprocess.run(['git', '-C', str(d), *a], capture_output=True, text=True, check=True, env=env).stdout.strip()
 
+class Backend(unittest.TestCase):
+    def test_the_backend_is_named_and_none_is_exit_2(self):
+        r = subprocess.run([SCRIPT, '--backend'], capture_output=True, text=True)
+        if usable():
+            self.assertEqual((r.returncode, r.stdout), (0, 'bwrap\n'), r.stderr)
+        # A PATH holding uname alone reaches neither bwrap nor docker.
+        with tempfile.TemporaryDirectory() as d:
+            os.symlink(shutil.which('uname'), f'{d}/uname')
+            r = subprocess.run([shutil.which('bash'), SCRIPT, '--backend'], capture_output=True, text=True,
+                               env={**os.environ, 'PATH': d})
+        self.assertEqual((r.returncode, r.stdout), (2, ''), r.stderr)
+
+
 @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
 class Sandbox(unittest.TestCase):
     def setUp(self):
@@ -114,6 +127,22 @@ class Sandbox(unittest.TestCase):
         for t in (self.tree, other):
             key = hashlib.sha256(f'{t}\n{git(t, "rev-parse", "HEAD")}'.encode()).hexdigest()[:40]
             shutil.rmtree(STATE / 'gocache' / key, ignore_errors=True)
+
+    def test_a_warm_cache_seeds_the_tree_s_own_with_a_copy_a_planted_object_never_reaches(self):
+        warm = self.d / 'warm'; warm.mkdir(); (warm / 'obj').write_text('built\n')
+        # A run with no warm cache, the warm build's own, leaves the tree's cache empty, which is still seeded.
+        self.assertEqual(self.sh('true').returncode, 0)
+        r = self.sh('cat "$GOCACHE/obj" && echo planted > "$GOCACHE/obj" && echo new > "$GOCACHE/zz"', SANDBOX_GOCACHE=str(warm))
+        self.assertEqual(r.stdout, 'built\n', r.stderr)
+        self.assertEqual(sorted(p.name for p in warm.iterdir()), ['obj'])
+        self.assertEqual((warm / 'obj').read_text(), 'built\n')
+        # The tree's cache keeps its writes from run to run, never seeded again; another tree's starts from the warm one.
+        self.assertEqual(self.sh('cat "$GOCACHE/obj" "$GOCACHE/zz"', SANDBOX_GOCACHE=str(warm)).stdout, 'planted\nnew\n')
+        other = self.d / 'other'; other.mkdir()
+        self.assertEqual(self.sh('cat "$GOCACHE/obj"', tree=other, SANDBOX_GOCACHE=str(warm)).stdout, 'built\n')
+        r = self.sh('true', SANDBOX_GOCACHE=str(self.d / 'missing'))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('no directory at SANDBOX_GOCACHE', r.stderr)
 
     def test_no_kernel_keyring_is_reachable(self):
         if not shutil.which('keyctl'):

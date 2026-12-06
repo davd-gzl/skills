@@ -16,17 +16,6 @@
 set -euo pipefail
 repo=${1:?usage: scrub-text <owner/repo> [<file>]}
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
-workspace_root() {
-  local d
-  if [ -n "${WORKSPACE_ROOT:-}" ]; then (cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P); return; fi
-  if [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then (cd "$(dirname "$0")/.." && pwd -P); return; fi
-  d=$(pwd -P)
-  while [ "$d" != / ]; do
-    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { echo "$d"; return; }
-    d=$(dirname "$d")
-  done
-  return 1
-}
 # Read whole before any exit, so a writer piping in never meets a closed pipe under pipefail.
 text=$(cat "${2:-/dev/stdin}")
 private=$(gh api "repos/$repo" --jq .private 2>/dev/null) || private=""
@@ -40,7 +29,7 @@ eval "$(grep -m1 '^secrets=' "$here/scrub.sh")"
 [ -n "$secrets" ] || { echo "scrub-text: no secrets= line in $here/scrub.sh, so nothing is sent" >&2; exit 1; }
 file=${SCRUB_NAMES:-}
 if [ -z "$file" ]; then
-  root=$(workspace_root) || { echo "scrub-text: no workspace to read private_names from: set WORKSPACE_ROOT or SCRUB_NAMES, or call this through the workspace's scripts/ link; nothing is sent" >&2; exit 2; }
+  root=$("$here/workspace-root" "$0") || { echo "scrub-text: no workspace to read private_names from: set WORKSPACE_ROOT or SCRUB_NAMES, or call this through the workspace's scripts/ link; nothing is sent" >&2; exit 2; }
   file=$root/workspace.json
 fi
 names=$(python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1])).get("private_names",[])))' "$file") \

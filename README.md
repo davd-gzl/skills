@@ -325,8 +325,11 @@ root, so a workspace links each one there, `scripts/<name>` to
 of its own links each file in it to `../../skills/scripts/workflows/<name>`
 instead. A script finds
 its siblings beside its own file, followed through that link, and never takes
-the workspace from where it sits: the workspace is `WORKSPACE_ROOT`, else the
-nearest directory at or above the current one that mounts `skills/scripts/`.
+the workspace from where it sits: the workspace is what
+[`scripts/workspace-root`](scripts/workspace-root) prints for every script,
+`WORKSPACE_ROOT`, else the directory above the `scripts/` link it was called
+through, else the nearest directory at or above the current one that mounts
+`skills/scripts/`.
 From there it reads the workspace's own config: `skills_repo`, `private_names`
 and `rates` in `workspace.json`, `models.json` and `opencode.json`. A script
 made for one project or one machine stays in the workspace.

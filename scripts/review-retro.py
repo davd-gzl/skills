@@ -24,7 +24,7 @@ when the directory holds no agent transcript, rather than a table of zeros price
 --model; 1, an agent off --model, on two models or stopped as a refusal, no agent transcript, or no
 workflow directory named, which prints this text.
 """
-import collections, glob, json, os, re, sys
+import collections, glob, json, os, re, subprocess, sys
 
 
 def label_of(text):
@@ -99,18 +99,10 @@ def agent_stats(path):
 
 
 def workspace_root():
-    """The consumer's root: WORKSPACE_ROOT, else the directory above the scripts/ link this file was called through,
-    else the nearest directory at or above the current one whose skills/scripts is this file's own directory; None
-    with none. Never a directory merely holding skills/scripts/, which a nested worktree can hold."""
-    if os.environ.get('WORKSPACE_ROOT'): return os.path.realpath(os.environ['WORKSPACE_ROOT'])
-    called = os.path.abspath(__file__)
-    if os.path.islink(called) and os.path.basename(os.path.dirname(called)) == 'scripts':
-        return os.path.realpath(os.path.dirname(os.path.dirname(called)))
-    here, d = os.path.dirname(os.path.realpath(__file__)), os.path.realpath(os.getcwd())
-    while True:
-        if os.path.realpath(os.path.join(d, 'skills', 'scripts')) == here: return d
-        if os.path.dirname(d) == d: return None
-        d = os.path.dirname(d)
+    """The consumer's root, as ./scripts/workspace-root beside this file prints it; None with none."""
+    r = subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), 'workspace-root'), __file__],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 def cost_line(agents, session_model):

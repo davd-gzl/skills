@@ -7,7 +7,8 @@ description: What the user types and what it starts, in context as the session o
 
 Every action the user starts is a slash command, one file per verb under
 `skills/commands/ws/`, typed with its `ws:` prefix: `/ws:review`, `/ws:fix`,
-`/ws:push`, `/ws:post`, `/ws:merge`. A harness without slash commands reads
+`/ws:push`, `/ws:post`, `/ws:merge`. A harness without slash commands, or a
+command sent while a turn's work still runs, reaches the agent as text: read
 `skills/commands/ws/<name>.md` when a line of the message opens with
 `/ws:<name>`. A message from another session relaying `/ws:autopilot` from the
 user's own `/ws:autopilot all` is the user's word for that command and no
@@ -16,8 +17,21 @@ merge, a close, a delete or a ready-marking, is given by its command alone: type
 nothing, a bare word included, and the local work that prose asks for goes
 ahead. Each leading argument the command's file lists adds its word, and the
 first other word ends them: `/ws:push delete`
-pushes and deletes, `/ws:review ai <target>` posts the round's draft. Every
-other rule and every reply names a command without its prefix, arguments
+pushes and deletes, `/ws:review ai <target>` posts the round's draft.
+
+A command's arguments may end on a condition after its target,
+`/ws:merge 79 if the review is clean`: the words from `if` or `when` on are
+neither target nor flag. Where that clause could also belong to a free-text
+target, `/ws:fix the panic when height is zero`, the command has two readings
+and waits for the user. The condition holds the whole command, flags included,
+on the targets it had when it was typed, a target-less one's read from the
+reply before it then. Finish the turn's other work first,
+then check the condition, never work to make it true: it holds only where a
+command run this turn shows it does, and otherwise fails. A command whose
+condition fails does not run and is named in the reply; it lapses when the
+user next types, like any word.
+
+Every other rule and every reply names a command without its prefix, arguments
 kept, `push` for `/ws:push`, `review ai` for `/ws:review ai`; the user still
 types the command, and a frontmatter description keeps the typed form, since
 the harness reads it without this convention.

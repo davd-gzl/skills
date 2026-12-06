@@ -698,17 +698,31 @@ def _drafts_only(t, cwd, line=''):
     return bool(number and repos) and repos <= standing_publish_draft() and all(_own_draft(r, number) for r in repos)
 
 
-def _post_fix_opens_draft(t, cwd):
-    """Whether post-fix.sh opens a pull request alone, on a repository whose standing word covers a draft."""
-    dirs = [Path(cwd or os.getcwd(), x) for x in t[1:] if not x.startswith('-')]
-    if not dirs or ('--pr-only' not in t and any((d / 'issue.md').is_file() for d in dirs)):
+# A line bash reads exactly as written: a path, plain words, and output sent to a stream or a plain file. No quote, $,
+# backtick, glob, #, <, (, ;, | or & anywhere, so nothing on it runs first or hands post-fix.sh other directories.
+POST_FIX_LINE = re.compile(r'([A-Za-z0-9_./-]+)((?: [A-Za-z0-9_./@:+,=-]+)+)(?: [12]?>&[12]| [12]?>[A-Za-z0-9_./-]+)*')
+
+
+def _post_fix_opens_pr(cmd, cwd, repos):
+    """Whether cmd is the workspace's post-fix.sh alone, opening only a pull request on one of repos."""
+    line = POST_FIX_LINE.fullmatch(cmd.strip())
+    if not line or Path(cwd or os.getcwd(), line.group(1)).resolve() != (root() / 'scripts' / 'post-fix.sh').resolve():
+        return False
+    words = line.group(2).split()
+    if '--issue-only' in words:
+        return False
+    dirs = [Path(cwd or os.getcwd(), x) for x in words if not x.startswith('-')]
+    if not dirs or not all(d.is_dir() for d in dirs) \
+            or ('--pr-only' not in words and any((d / 'issue.md').is_file() for d in dirs)):
         return False
     try:
-        bodies = [d / 'pr-body.md' for d in dirs if (d / 'pr-body.md').is_file()]
-        heads = [re.search(r'^Target:\s*https://github\.com/([^/\s]+/[^/\s]+)/compare/', b.read_text(), re.M) for b in bodies]
+        bodies = [(d / 'pr-body.md').read_bytes() for d in dirs if (d / 'pr-body.md').is_file()]
     except OSError:
         return False
-    return bool(heads) and all(m and norm_repo(m.group(1)) in standing_publish_draft() for m in heads)
+    # The first Target line by newline alone, as post-fix.sh reads it.
+    targets = [next((x for x in b.split(b'\n') if x.startswith(b'Target:')), b'') for b in bodies]
+    heads = [re.match(rb'Target:\s*https://github\.com/([^/\s]+/[^/\s]+)/compare/', x) for x in targets]
+    return bool(heads) and all(m and norm_repo(m.group(1).decode()) in repos for m in heads)
 
 
 def _sends_finished_round(t, cwd):
@@ -753,10 +767,11 @@ def publish_words(cmd, cwd=None):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
             continue
         name = os.path.basename(t[0])
-        # A draft on a repository listed in standing_publish_draft waits for no word, per the workspace's *Standing words*.
-        pos = [x for x in t[1:] if not x.startswith('-')]
-        if name == 'post-fix.sh' and _post_fix_opens_draft(t, cwd):
+        # A pull request on a repository standing_publish lists and word_for_every_change does not, or a draft on one in
+        # standing_publish_draft, waits for no word, per the workspace's *Standing words*.
+        if name == 'post-fix.sh' and _post_fix_opens_pr(cmd, cwd, own | standing_publish_draft()):
             continue
+        pos = [x for x in t[1:] if not x.startswith('-')]
         # --record-read writes the body's hash into the local draft and exits before any call to GitHub.
         if name == 'post-fix.sh' and '--record-read' in t:
             continue

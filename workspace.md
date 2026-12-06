@@ -5,8 +5,9 @@ description: How a workspace mounting these skills runs: its layout, which skill
 
 # Workspace
 
-The Principles, the Invariants and Consent are `skills/core.md`, which every
-agent inherits; nothing here is inherited, so nothing here binds a subagent.
+The Principles and the Invariants are `skills/core.md`, what waits for a word
+`skills/consent.md`; nothing here is inherited, so nothing here binds a
+subagent.
 The workspace's own `workspace.md` adds its night runs, its sync, its commit
 identities, its machine and the facts naming its repositories.
 
@@ -108,7 +109,7 @@ A finding about the workflow, an upgrade to it, a stale rule, a script that
 misbehaves, is fixed in the turn it is found only where it blocks or breaks the
 task in hand, or where the user asks for that fix. The rule or the script
 changes per `skills/authoring.md`, in a commit of its own beside the task's once
-its review under *Consent* in `skills/core.md` ends. A change to a path the
+its review under `skills/consent.md` ends. A change to a path the
 workspace `AGENTS.md` sends to a pull request goes on that branch and pull
 request, and a `skills/` one per
 *Where a push goes* in `skills/git.md`. A mistake the
@@ -125,8 +126,8 @@ which it searches one at a time, and read every hit: where an open issue
 already names the finding, nothing is filed and the reply names that issue.
 Otherwise `./scripts/todo add <title> <body file>` opens one, labelled
 `finding`, unasked, and the reply shows its text: a title naming the target and
-what was seen, and a body opening on `> AI issue, <model>` per *Consent* in
-`skills/core.md`, then carrying where it was seen, the cause as far as
+what was seen, and a body opening on `> AI issue, <model>` per
+`skills/consent.md`, then carrying where it was seen, the cause as far as
 traced, the check that settles it, and `Waits:` with what it waits on. A
 finding Invariant 6 makes a disclosure goes to the user before anything is
 filed, and a night run lists it under the change's `## Waiting on a human`
@@ -156,13 +157,12 @@ is disclosed.
 
 A harness
 adapter beside `AGENTS.md` holds the
-imports and no rule, `@skills/core.md`, `@AGENTS.md` and `@skills/claims.md`, which bind every
-agent. A subagent inherits every import and re-reads it on every call, so what
+imports and no rule, `@skills/core.md`, `@skills/consent.md`, `@AGENTS.md` and `@skills/claims.md`. A subagent inherits every import and re-reads it on every call, so what
 the parent alone needs goes in none of them: `skills/short-form.md`, `skills/shortcuts.md` and
 `skills/thinking.md` come through one SessionStart hook each, `./scripts/session-context.py`, whose text reaches
 the parent's session whole and no subagent, and `skills/reply.md` is read whole
 when a reply ends a piece of work. Another harness's own dotfile, `opencode.json` for one, lists the
-five skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. What the harness must enforce is a hook in `.claude/settings.json` calling the publish gate,
+six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. What the harness must enforce is a hook in `.claude/settings.json` calling the publish gate,
 `skills/scripts/skill-gate.py hook-claude`, before every Bash command.
 No plugin, whose hooks inject rules this corpus never reviewed, and no harness
 memory, `autoMemoryEnabled` off there, since the corpus holds every rule. Every directory

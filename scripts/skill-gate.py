@@ -170,7 +170,7 @@ def turn_text(transcript):
         return ''
     # A turn the API killed never finished: a retry typed after it resumes that turn, so the
     # words given there still hold, however many retries it took. A question asked while the
-    # request's work still runs ends no word either, per Consent in skills/core.md.
+    # request's work still runs ends no word either, per skills/consent.md.
     k = len(starts) - 1
     while k > 0 and (RETRY.match(starts[k][1]) and _died(rows[starts[k - 1][0]:starts[k][0]])
                      or _status_question(starts[k][1]) and _still_running(rows, raws, starts[k][0])):
@@ -774,7 +774,7 @@ def publish_words(cmd, cwd=None):
             repos = _gh_repos(t, cwd, cmd)
             if repos and repos <= own:
                 continue
-        # A new issue on a repository the user's login owns, no fork, waits for no word, per Consent in core.md.
+        # A new issue on a repository the user's login owns, no fork, waits for no word, per consent.md.
         if verb == ('issue', 'create'):
             repos = _gh_repos(t, cwd, cmd)
             if repos and all(_own_unforked(r) for r in repos):
@@ -815,7 +815,7 @@ def publish_words(cmd, cwd=None):
             # which Invariant 8 never allows.
             needs.append({'\x00never'} if '--force' in t else {'push'})
         elif verb == ('pr', 'edit') and (_gh_repos(t, cwd, cmd) & strict or _edits_beyond_body(t)):
-            # Consent lets an open pull request's body go up unasked; a title, a label, a reviewer or a
+            # consent.md lets an open pull request's body go up unasked; a title, a label, a reviewer or a
             # base on it, and any change where every change takes the word, wait for post.
             needs.append({'post'})
         elif r[0] == 'api':
@@ -861,7 +861,7 @@ def publish_words(cmd, cwd=None):
             method = method or ('POST' if fields or has_input else 'GET')
             if method == 'GET':
                 continue
-            # An open pull request's own body or title edit goes up unasked, per Consent in skills/core.md.
+            # An open pull request's own body or title edit goes up unasked, per skills/consent.md.
             keys = {v.split('=', 1)[0] for v in fields}
             repo = norm_repo('/'.join(path.lstrip('/').split('/')[1:3])) if path.lstrip('/').startswith('repos/') else ''
             if '{owner}' in path or '{repo}' in path:
@@ -1168,7 +1168,7 @@ def refusal(cmd, payload):
                     'covers a draft pull request\'s branch alone, per the workspace\'s standing words.')
         if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
-                    'turn does not name with push, per Consent in skills/core.md.')
+                    'turn does not name with push, per skills/consent.md.')
     return None
 
 

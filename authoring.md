@@ -36,7 +36,7 @@ never moves.
 | --- | --- |
 | A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of `skills/core.md`, naming no repository; the repository a guard names goes in the workspace `AGENTS.md` |
 | The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of `skills/core.md` |
-| What waits for a word, whatever the task, and which repo a push may reach | `skills/core.md` for the rule; each repository's standing word in the workspace `AGENTS.md` |
+| What waits for a word, whatever the task, and which repo a push may reach | `skills/consent.md` for the rule; each repository's standing word in the workspace `AGENTS.md` |
 | One task, whatever the repository: reviewing, drafting a body, filing an issue, a guard on a step only that task takes included, a wait for a word aside | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |
 | What the user types and what it starts | `skills/shortcuts.md`, and each command's file under `skills/commands/` |
@@ -157,7 +157,9 @@ one pass.
   one line per section naming the moment it is read.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
-  agent is imported, `skills/core.md` and `skills/claims.md`; a file only the user's
+  agent, or every agent that publishes, is imported, `skills/core.md`,
+  `skills/consent.md` and `skills/claims.md`;
+  a file only the user's
   chat needs comes whole through a SessionStart hook, which reaches that session
   and no subagent.
 - A subagent gets the skills its own artifact needs and no others. It answers
@@ -274,8 +276,8 @@ Precedence, when a conflict survives a rewrite:
 1. The user's instruction in the current turn.
 2. The Invariants and Principles of `skills/core.md`.
 3. The workspace `AGENTS.md`, whose standing words reach only as far as the
-   Invariants let them, and whose narrowing of *Consent* wins.
-4. *Consent* in `skills/core.md`.
+   Invariants let them, and whose narrowing of `skills/consent.md` wins.
+4. `skills/consent.md`.
 5. `projects/<repo>/AGENTS.md`, the delta for the repository being worked in.
 6. The task skill in `skills/`.
 7. `skills/writing-style.md` for prose, which the task skill defers to.

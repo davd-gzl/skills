@@ -1,8 +1,8 @@
 // NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
 //! `round stop`: whether a fix loop stops, from a round's `claims.md` or a pass's own list and
 //! the diff the pass before wrote. It stops when no Critical or Warning survives, or when every
-//! one sits on a line `git diff -U0 -M <prev> <head>` changed, per *Fix* step 8 in
-//! `skills/change.md`. With `--prior <slug dir>`, a Warning whose Mechanism cell names the
+//! one sits on a line `git diff -U0 -M <prev> <head>` changed, per *Own PR* in
+//! `skills/review/own-pr.md`. With `--prior <slug dir>`, a Warning whose Mechanism cell names the
 //! mechanism of an earlier round's unrefuted row counts as on the fix too, per
 //! `skills/review/own-pr.md`: the loop is patching one mechanism shape by shape.
 use super::{command, dir_name, options, Hunk, LineMap, USAGE};
@@ -34,7 +34,7 @@ static ROW: LazyLock<Regex> = LazyLock::new(|| {
 static BLOCKING_BAND: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(Critical|Warning)\b").unwrap());
 
-/// A step-8 pass's own list: one `<Band> <file:line>` per line, or `none`.
+/// A pass's own list: one `<Band> <file:line>` per line, or `none`.
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(Critical|Warning|Suggestion|Nit|Missing test)\s+(\S+)$").unwrap()
 });

@@ -180,8 +180,9 @@ agent of step 6 starts from here: the builder returns after its own newcomer
 read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
-and runs step 7. Step 8 runs here; the builder, continued the same way, applies
-each finding this session confirmed and then runs step 9. A step whose
+and runs step 7. Steps 8 and 10 run here; the builder, continued the same way,
+applies each step 8 finding this session confirmed, and runs step 9 between
+them. The session applies a round's fixes, per `skills/review/own-pr.md`. A step whose
 check is refuted twice moves one profile up the `build` task's list, and past
 its end waits for the user on an `Upgrade:` line, per `skills/models.md`. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
@@ -232,8 +233,13 @@ file reads.
    git -C .worktrees/<repo>-fix-<id> checkout -b <branch>
    ```
    `<id>` is the issue number where one exists, a short slug otherwise. Run it
-   from the workspace root, and keep the path absolute: `-C` resolves a
-   relative one inside the checkout. Then run the tests step 2 listed, in the
+   from the root of the tree the session edits in: the workspace root, or,
+   where the harness runs the session in a worktree of its own, that worktree,
+   since the harness's edit hook refuses a path under the base checkout from
+   there. `<checkout>` is then the base workspace's absolute
+   `projects/<repo>/checkout` path, since a session's own tree holds that
+   submodule empty and `-C` on it reaches the workspace repository itself. Keep
+   the path absolute: `-C` resolves a relative one inside the checkout. Then run the tests step 2 listed, in the
    worktree, and note which fail before any edit. Before the first edit, run
    `./scripts/snapshot <worktree>`: its sha is the fix's base for step 10.
 5. **Weigh each finding before building it.** Name what implementing one costs
@@ -249,9 +255,11 @@ file reads.
    the area the title names, keeps the pull request's class label, and no
    other open pull request covers that path, step 1's search run on the
    sibling's own symbol. On an open pull request it runs only where the user
-   asks for that item. A fix added after step 7 reopens steps 7 and 8. For
+   asks for that item. A fix added after step 7 gets step 7's mutations and step
+   8's attack on its own lines, then step 10's loop goes on; step 9 does not
+   rerun. For
    that item this overrides the sentence above on transitions nobody has met, the smallest-diff sizing under *Spec and plan*,
-   step 8's sentence sending out-of-scope code to its own branch, the line of
+   step 10's sentence sending out-of-scope code to its own branch, the line of
    `skills/review/own-pr.md` holding back an observable behaviour
    change and a fix to a defect predating the branch, and any delta sending a
    follow-up to an issue draft. What needs new machinery or a design
@@ -323,22 +331,21 @@ file reads.
    because another guard, an earlier refusal, the garbage collector or a
    timeout gives the same outcome is rewritten until it does, or dropped. A
    test of a refusal asserts the guard's own error, never only that one
-   occurred. A later pass mutates only the guards its own fix changed.
+   occurred. A fix added later mutates only the guards it changed.
    Once green, run the issue's own repro from step 2 again, the way its
    reporter hit it.
-8. **Loop over the whole diff, green, until a pass returns no Critical or
-   Warning, or only ones on lines the pass before it changed.** Read it as a
-   reviewer who did not write it, with the checks of
+8. **Attack the fix yourself, once, green, in this session.** Read the whole
+   diff as a reviewer who did not write it, with the checks of
    `skills/review-finder/verify.md` and the bands of
-   `skills/review-judge/calibration.md`. The first pass opens one topic per
-   bound the body names and per guard or premise the plan leans on, and runs
-   each, never argues it, on every axis that reaches it: summed over a batch, a
+   `skills/review-judge/calibration.md`. Open one topic per
+   bound the body names and per guard or premise the plan leans on, and run
+   each, never argue it, on every axis that reaches it: summed over a batch, a
    loop or a value shared at many places; many identities from one host; two
    callers at once; state that never expires; every return and call shape that
    reaches the guard; the largest input the deployed configuration admits, its
    configured limit or size cap, never one workload's figure; each setting the
    guard reads, at every value a deployment sets, from the deployment configs
-   the project's `AGENTS.md` names, never its code default alone. An axis it
+   the project's `AGENTS.md` names, never its code default alone. An axis you
    cannot run goes to the plan as an open call with its measured cost, except the
    deployed limit, which runs or has its growth curve run per *Every check* in
    `skills/review-finder/verify.md`. A fix that caps, charges, adds work per call or per byte,
@@ -350,51 +357,19 @@ file reads.
    run several times per side and compared statistically, `benchstat` in Go. A
    rise is fixed, or, where only the user can weigh it against what the fix
    buys, becomes a numbered open call carrying its numbers. Apply
-   each, re-run the checks, read again. The
-   first pass reads in this session; every later pass, one step 10's round reopens
-   included, runs in a fresh agent given only the user's own words for the
-   change, the diff and this file's path, told to return findings and edit
-   nothing. A later pass carrying the plan's bounds runs as a critical pass,
-   its bounds grouped per *The critical pass* in
-   `skills/review/critical-pass.md`. Another model family the consumer's
-   config names reads the change only as a critical bundle's extra framing-A
-   finder, under `run-local.mjs`, per *Sizing* in `skills/review.md`. This
-   session judges every finding a pass returns before anything is applied,
-   refuting what the code contradicts, and the builder applies only what it
-   confirmed, each fix landing with a test that turns from red to green.
-   Each pass starts by snapshotting the worktree, `./scripts/snapshot
-   <worktree>`, whose sha is that pass's head. `round stop <list> --repo
-   <worktree> --prev <the pass before's head> --head <this pass's head>`
-   settles the stop, the list one `<Band> <file:line>` line per Critical and
-   Warning the pass returned, or a round's `claims.md`; it exits 0 to stop,
-   and counts every commit between the two heads as the fix.
-   `<first rebased fix commit>^` stands in for the pass before's head after a
-   rebase. Apply the closing pass's findings too; it runs unasked and gates
-   the handover. Step 10's round is the closing pass, and no fresh-agent pass
-   runs before it: both read the same diff, and a finding the round returns
-   reopens this step anyway.
-   A commit landing after the closing pass, a check moved or a line added,
-   reopens this step and step 7's mutations for every guard it touches, and
-   every review count the body states is measured again, never carried over.
-   Never hand a finding back as a suggestion, and never park one as an open
-   question to keep the report tidy. A Warning on code the diff neither
-   changes, sweeps the class of, freezes nor makes reachable, per *Older
-   defects* in `skills/review-judge/calibration.md`, is out of scope: it becomes its own change on its own
-   branch, per *Spec and plan*, rather than the issue draft a review sends it
-   to, is named in the handover, and reopens nothing here. Every other Warning
-   reopens this step.
-   What survives unapplied needs a decision only the user can make, and each is
-   named as a decision rather than a leftover. A measurement
+   each with a test that turns from red to green and re-run the checks. No
+   fresh agent repeats this pass: step 10's round reads the same diff. A measurement
    that moves a claim, or a change that makes one false, a line `plan.md`
    quotes from an earlier design or decision record included, is swept over
    the whole artifact by the claim's own words, every restatement included,
    with `git grep` on its key words over every tracked file and no pathspec,
    the command and its hits written into `plan.md`. Each line the diff adds is
-   read against the lead of the section it sits under, since the loop reads
+   read against the lead of the section it sits under, since a round reads
    only the diff.
-9. **Simplify, last.** Once the loop closes, run the harness simplification
+9. **Simplify, once, before any round,** so every round reads the final code.
+   Run the harness simplification
    pass, `/simplify` with the worktree's absolute path in its argument, over
-   the whole final diff: reuse, fewer lines for the same behaviour, a value
+   the whole diff step 8 leaves: reuse, fewer lines for the same behaviour, a value
    computed once. A hunk that undoes a step 6 rewrite is reverted, whichever
    finding made it. A subagent running the fix calls `/simplify` itself and
    follows it in its own thread: reviewer agents it launches in the background
@@ -407,24 +382,35 @@ file reads.
    mutation of the code it covers turns it red, run per step 7; drop the rest.
    Apply what holds, re-run the checks, and report the behaviour unchanged only
    from the suite and the issue's repro run after the pass, never from a read
-   of the diff. The pass runs unasked, its trigger every fix handed back and
-   not only a change's end: a turn reporting a behaviour change done runs it
-   before reporting. Step 10's round reads the diff it leaves, so what the pass
-   changed reopens step 8 only through a finding of that round.
-10. **After the simplify pass, run a `review light` round over the fix's own
-    diff, unasked, never over the branch's or the feature's.** The base
+   of the diff. The pass runs unasked: a turn reporting a behaviour change
+   done runs it before reporting, and no round's fixes run it again.
+10. **After the simplify pass, run the review loop of
+    `skills/review/own-pr.md` over the fix's own diff, unasked, never over the
+    branch's or the feature's.** The base
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
-    light` and the review runner by `scriptPath`, in Own PR mode per
-    `skills/review/own-pr.md`, whose author check is the branch itself where no
-    pull request exists yet. A finding reopens step 8. On `push review` the round
+    <the preset the stakes set>` and the review runner by `scriptPath`, in Own PR
+    mode, whose author check is the branch itself where no pull request exists
+    yet. The preset is `light`, or the one the user's words or the pace the
+    project's `CONTEXT.md` sets name, per *Cost* in `skills/review.md`, and a
+    fix guarding against an attack launches with the plan's bounds grouped, per
+    `skills/review/critical-pass.md`. The
+    file's rounds, fixes, stop and handover are the loop. On `push review` the round
     reads the whole branch diff instead, at the `light` or `critical` preset,
-    before the push; `push` with no argument runs no further round. A review round's fixes take
-    the loop of `skills/review/own-pr.md` instead, whose rounds
-    already read the fixes alone. Its verdict goes on a `Verdict: <verdict> at
-    <snapshot sha>` line of the change's `README.md`, beside a `Worktree:` line
-    naming the worktree it read.
+    before the push; `push` with no argument runs no further round. Never hand
+    a finding back as a suggestion, and never park one as an open question to
+    keep the report tidy. A Warning on code the diff neither changes, sweeps the
+    class of, freezes nor makes reachable, per *Older defects* in
+    `skills/review-judge/calibration.md`, is out of scope: it becomes its own
+    change on its own branch, per *Spec and plan*, rather than the issue draft
+    a review sends it to, and is named in the handover. Every other Warning is
+    fixed in the loop. What survives unapplied needs a decision only the user
+    can make, and each is named as a decision rather than a leftover. A fix
+    touching a guard reopens step 7's mutations for it, and every review count
+    the body states is measured again, never carried over. The last round's
+    verdict goes on a `Verdict: <verdict> at <snapshot sha>` line of the
+    change's `README.md`, beside a `Worktree:` line naming the worktree it read.
 11. **Report** the changed files and what each change does. Before the
     report, run `./scripts/dropped-findings.py --worktree <worktree> <each
     round's claims.md> <plan.md>`; on exit 1, apply each `claims.md` row it
@@ -434,12 +420,15 @@ file reads.
     session id, a harness that sets none, leaves the pass unchecked: name it so
     in the report.
 12. **Keep the worktree.** It carries review feedback, rebases and follow-up
-    work until the pull request merges.
+    work until the pull request merges. One made in a session's own tree moves
+    to the base checkout's `.worktrees/` with `git worktree move` before that
+    session ends: `./scripts/prune-worktrees.sh` scans only that directory, and
+    the session's tree may be removed with it.
 
 ## Presenting the change
 
 A fix is presented once every item in its own `plan.md` is done and verified,
-or once the loop above closes where there is no plan.
+or once step 10's loop closes where there is no plan.
 An item that stayed undone is named, with the decision it needs. The reply
 proposing a pull request carries
 `https://github.com/<upstream>/compare/<base>...<fork-owner>:<repo>:<branch>`

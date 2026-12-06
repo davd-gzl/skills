@@ -11,8 +11,8 @@ sentence a single check can refute. The master writes each bound from the
 description, the vulnerability's write-up where the project's delta names the
 tracker holding it, and the guard's code: what it promises on every call shape
 reaching the guarded value, every case it exempts, and every consumer the
-change reaches across the trees it ships to. Step 8 of *Fix* in
-`skills/change.md` runs this pass on a fix of its own.
+change reaches across the trees it ships to. Step 10 of *Fix* in
+`skills/change.md` launches a fix of its own with these bounds.
 
 - Group the bounds by what one finder can break in its budget, and pass each group as `--group <what its finder reads>` then its `--topic`s: a finder per group carrying that group's bounds, each run, and the judges over every candidate and held run; the round note names any left unrun.
 - A pass run after a round closes takes the `critical` preset, its surviving bounds grouped the same way: no general angle, the judges over every candidate.

@@ -6,4 +6,4 @@ A test that sleeps a fixed time before checking async work guesses how long the 
 
 Source: [condition-based-waiting, Real-World Impact](https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/condition-based-waiting.md#real-world-impact).
 
-Changes: *Write tests for test-shaped findings* in `skills/review/target.md` has a test that waits on async work poll its condition under a timeout.
+Changes: *An artifact* in `skills/review-finder/verify.md` has a test that waits on async work poll its condition under a timeout.

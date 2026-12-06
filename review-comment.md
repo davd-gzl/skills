@@ -17,12 +17,10 @@ A target with no PR, a branch or a repository-level failure, gets a GitHub issue
 
 Auto-SKIP duplicates: when another reviewer, or the posting account itself, already raised a finding, prefix its header with `SKIP` while drafting, attribute the reviewer in `claims.md`, and make `Already raised: <comment-url>` the section's first body line. A section bundling an already-raised finding with a novel one is split so the novel part posts. Where the raised finding is one case of a broader one being posted, name that case in the broader sentence, linked to the original, instead of splitting.
 
-Sections, and the moment each is read: *Body rules* and *General rules*,
-the writer; *Building each inline comment* and *Visible-text style*, the writer
-and the text pass; *Answering a finding on your own pull request*, a reply on
-the user's own change; *Repros*, the writer; *Rounds & regeneration*, a second
-round or an edit of a posted draft; *Posting*, `post`; *Final check*,
-the parent before the handover.
+The master of `skills/review.md` reads this file whole before drafting.
+*Answering a finding on your own pull request* is for a reply on the user's
+own change, *Rounds & regeneration* for a second round or an edit of a posted
+draft, and *Posting* for `post`.
 
 Format:
 
@@ -30,7 +28,7 @@ Format:
 # Review: [#<number>](https://github.com/<repo>/pull/<number>)
 Event: APPROVE | REQUEST_CHANGES | COMMENT
 Verdict: APPROVE | REQUEST CHANGES | NEEDS DISCUSSION | CLOSE, then one sentence naming the open concerns
-Model: <model>, <preset> review <— quick, standard or deep, the preset the round ran under>
+Model: <model>, <preset> review <— light, standard or heavy, the preset the round ran under>
 Commit: <short-sha> (latest, or stale — +N commits since)
 Overview: [overview](../overview.md)
 Open the code: <github.dev and vscode.dev links at the head repository and the reviewed sha>
@@ -71,9 +69,13 @@ Round: <n>. <the round note, re-review rounds only>
 - **Stateless: state the code's current property, never its history.** History includes the round, a prior draft, a sibling pull request, a competing branch, how somebody else solved it, and every sha, message, ordering and count of what landed when; a comparison stays in `claims.md`. Where the branch's own sequencing is the finding, the finding is what the code does now and what a reader has to split to fix it. Search a finding for `this change`, `this fix`, `now`, `still` and `no longer` before it ships, and rewrite it on what the highlighted line does.
 - Nothing about CI reaches the comment, in any check state, except the stale-base sentence named below.
 - When a Body check asserts a property a committed test could assert, write the test instead.
+- A finding the description already names is one sentence at most, and often none. What is left to say is the consequence the author may not have pictured, and a clip says that better than a paragraph.
+- A diff spanning several packages or directories is summarized by area first, then its critical paths in depth.
 
 ### General rules
 
+- A PLAUSIBLE Warning names the check still to run as a statement, never a question; a PLAUSIBLE Nit or Suggestion ships `SKIP`.
+- Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
 - `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, NEEDS DISCUSSION and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
 - Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself; the body's `## Review`, per `skills/pr-body.md`, names only the one to three that cost most. What the diff read back turns up goes in the change's `plan.md`.
 - Two defects where fixing one leaves the other are two sections, never one clause. The test is the author's next edit: if applying the first still ships the second, the second has its own anchor.
@@ -86,9 +88,9 @@ Round: <n>. <the round note, re-review rounds only>
 ### Building each inline comment
 
 1. Anchor. One `## <path>:<line>` section per finding, every severity; ranges `## <path>:<start>-<end>`. Line numbers reference the head commit, side RIGHT. Read those exact lines first, and anchor on the shortest run that shows the code the claim is about: GitHub prints the anchor and a few lines above it, so a `func` line shows its doc comment and none of its body, and a whole block pushes the diff off the screen. Pick the switch, the guard or the list the sentence is about, and stop there.
-2. Opener. `Critical:` / `Nit:` / `Suggestion:` prefix matching the verifier's band, then the TL;DR. A Warning gets NO prefix. **A finding on code the diff did not introduce, whose symptom the merge base already shows, opens `Related:` in front, `Related critical:` or `Related suggestion:` with a band**, an inline comment and a Body bullet alike. A symptom the merge base lacks is the branch's own, whatever file holds the line to edit: no `Related`, and the first clause says what the branch now does. **The first clause names what the highlighted line does**, the `true` argument, the `init()`, the parameter, before any function the line does not show. A missing-test finding opens `Missing test:` plus the uncovered scenario. **A finding proposing an edit to test code opens `Test:`**, in place of its band on an inline comment and in front of a Body bullet, since a change confined to tests carries no production risk. No bracketed priority tags.
+2. Opener. `Critical:` / `Nit:` / `Suggestion:` prefix matching the judge's band, then the TL;DR. A Warning gets NO prefix. **A finding on code the diff did not introduce, whose symptom the merge base already shows, opens `Related:` in front, `Related critical:` or `Related suggestion:` with a band**, an inline comment and a Body bullet alike. A symptom the merge base lacks is the branch's own, whatever file holds the line to edit: no `Related`, and the first clause says what the branch now does. **The first clause names what the highlighted line does**, the `true` argument, the `init()`, the parameter, before any function the line does not show. A missing-test finding opens `Missing test:` plus the uncovered scenario. **A finding proposing an edit to test code opens `Test:`**, in place of its band on an inline comment and in front of a Body bullet, since a change confined to tests carries no production risk. No bracketed priority tags.
 3. Sentences. One visible sentence, two only when the second carries a fact the first does not; code blocks, `<details>` and the `Proposed fix:` line do not count; no headers, and no bold but the `Proposed fix:` label. Order: gap and stake, evidence, then the `Proposed fix:` line where one goes. Over one: cut evidence, never the gap. What ships is the defect, the anchor and the repro: the reasoning, the prototyping cost and the verification pins stay in `claims.md`.
-4. Fix line. **A section carries a fix only where its judge applied it and the rerun ended on `fix: fixed`**, per *Verifiers* in `skills/review/stages.md`. That fix is a proposal, its own paragraph closing the visible text, `**Proposed fix:** <the change>`, one sentence above any `<details>` and above a SKIP section's `Not posted:` line, over the no-fix default of `skills/writing-style.md`: `**Proposed fix:** check the token's expiry on each request.` Every other section states the problem and stops, with no fix line, no direction and no `for instance`. A refactor's `suggestion` block, banded only once its rewrite passed the tests, is its own proof, its line naming the edit in a few words above the block.
+4. Fix line. **A section carries a fix only where its judge applied it and the rerun ended on `fix: fixed`**. That fix is a proposal, its own paragraph closing the visible text, `**Proposed fix:** <the change>`, one sentence above any `<details>` and above a SKIP section's `Not posted:` line, over the no-fix default of `skills/writing-style.md`: `**Proposed fix:** check the token's expiry on each request.` Every other section states the problem and stops, with no fix line, no direction and no `for instance`. A refactor's `suggestion` block, banded only once its rewrite passed the tests, is its own proof, its line naming the edit in a few words above the block.
    - Before stating a fix to a script that runs in a container, run it in the image the deployment runs: pulled where it ships ready-made, built from its Dockerfile's final stage otherwise, or that stage's `FROM` image where the build cannot run here.
 
 ### Visible-text style
@@ -113,8 +115,9 @@ paragraph.
 Every reply names the pushed sha and stops, with no range or compare link
 after it.
 
-### Repros (comment.md deltas)
+### Repros
 
+- A repro is a fenced `bash` block opening on `# from a local clone of <repo>:`, followed by its observed output in a second fenced block, trimmed to the 5 to 20 lines carrying the signal. A grep or a read of the source is no repro. Run the block from the draft verbatim, extracted from the file, and take every number in the prose from that run.
 - Attempt a repro for every Critical and Warning before drafting. No run proof: word it as an observation, never "I ran X". Source-visible facts: cite the anchor, drop the block.
 - A repro whose check also fails at the merge base says so inside its block, with the base's output beside the head's.
 - A repro lives in exactly one file: the draft owns it for findings anchored there; `claims.md` states the result and links it. Line-specific repros stay with their comment; suite-wide ones go in a Body `<details>` block, pointed to.
@@ -128,10 +131,20 @@ after it.
   gh api repos/<repo>/pulls/<n> --jq '"\(.state) \(.merged)"'
   gh api --paginate repos/<repo>/pulls/<n>/reviews --jq '.[]|select(.user.login=="<login>")|.state'
   ```
+- Open every full re-review round with a `Round:` line in the draft's header: `Round <n>.`, how the head moved, what changed, which prior findings and `SKIP` sections were resolved or carried.
 - **A second pass over a head whose review is already posted writes its own draft**, `comment_<model>-take2.md` beside the first, and the posted file goes back byte-for-byte to what went out.
 - Port carried findings verbatim; change only shas, repro URLs, and stale anchors. No round-relative phrasing.
 - A carried finding whose thread from an earlier round is still open is not posted again, as neither a new inline section nor a reply restating it. The Body names it unresolved in one clause and stops, each carried finding a hyperlink on its own words pointing at its thread. Two clauses means two findings, and a paragraph there is the finding posted twice. List the open threads before showing the draft, `gh api --paginate repos/<repo>/pulls/<n>/comments --jq '.[]|select(.user.login=="<login>" and .in_reply_to_id==null)|"\(.id) \(.path):\(.line)"'`, and drop every section anchored on one.
 - A SKIPped finding stays SKIPped when ported, with a one-line note, until the user un-SKIPs it. Before regenerating, read the existing file and preserve every surviving `SKIP` marker.
+
+### Links and citations
+
+- Strip links from `claims.md` and `overview.md` when a delta file says so, never from `comment_<model>.md`, a private reviewed repo included: the no-blob-link rule covers artifacts living outside the reviewed repo.
+- Every `file:line` reference is a link to a blob at the reviewed sha: `` [`file:line`](https://github.com/<head-owner>/<repo>/blob/<sha>/<path>#L<line>) ``, ranges `#L<a>-L<b>`. Take the owner from `gh pr view <n> --json headRepositoryOwner`: a fork's commits live in the fork, so the upstream form can 404 on a cross-fork pull request. This covers every reference, including files and tests cited by name. Never a bare backticked `file:line`.
+- A blob link into a rendered file such as `.md` needs `?plain=1` before the `#L` anchor.
+- A link must prove the exact clause it anchors. Read the cited lines and confirm the number, symbol, or behavior appears in the range. One claim per anchor: two numbers, two links. For a pinned tag, fetch the file at that tag.
+- Attribute a behavior to what guarantees it: a toolchain detail cites the toolchain, never a spec that does not require it. When the spec guarantees less than observed, say so.
+- A bare sha autolinks only in the repository holding that commit. Prose in `comment_<model>.md` writes the reviewed repo's shas bare; `claims.md` keeps its own shas as they are, since the reviewed repo's sha resolves to nothing in the workspace repo.
 
 ### Posting
 
@@ -155,13 +168,11 @@ Verify each line before handing over:
 2. The Body names at most three checks, each runtime-only, none CI-visible, none recapping anchored findings past the opening summary.
 3. No repro block has a passing run as its only output.
 4. Every non-Warning inline comment opens with its band; Warnings open with the TL;DR. Every comment names a problem the author should act on, and carries a `**Proposed fix:**` line only where its judge's rerun ended on `fix: fixed`, or above a refactor's `suggestion` block.
-5. `./scripts/prose-check.py <draft>` counts the sentences per section, its `**Proposed fix:**` line out of every count, the code names per sentence, the Body's lines and the sentences of the `Verdict:` line: a hit is rewritten in plain words, naming only the symbols the claim needs. Each section carries one distinct problem. Count the `<details>` blocks too, and delete the one attached to a merge conflict or to anything the author confirms by opening the app.
+5. `./scripts/prose-check.py <draft>` counts the sentences per section, its `**Proposed fix:**` line out of every count, the code names per sentence, the Body's lines and the sentences of the `Verdict:` line: a hit is rewritten in plain words, naming only the symbols the claim needs. A row kept on purpose is acknowledged by a line above the draft's first section, which never posts, quoting the row's last line, `<!-- prose-check: <that line> -->`: `scripts/post-review.sh` refuses a draft holding a row neither fixed nor acknowledged. Each section carries one distinct problem. Count the `<details>` blocks too, and delete the one attached to a merge conflict or to anything the author confirms by opening the app.
 6. No verdict restating the `Event:` line outside the opening summary, no bold but the `Proposed fix:` label, no imported emphasis caps, every `skills/writing-style.md` rule holds.
 7. Every `Suggestion:` was applied in a worktree and run both ways, the case the finding is about and the case the current code already handles. Run the path carrying no user action: the page load, the reconnect, the re-render. The current code guards that path and the finding is about the path with a click in it, so a fix that drops the guard becomes the bug it was written against. Name every result in `claims.md`.
 8. Every finding names the set it holds for, and the band follows the size of that set. One example value standing in for the set understates both: "a French browser" where every non-English browser fails is a Critical wearing a Warning's clothes.
 9. Open every link and read the lines it lands on: each must contain the number, symbol, or behavior claimed. `./scripts/round links` proves that every link resolves at the pinned ref and that its range fits the file; the claim on the lines is read.
 10. Re-run every claim against the tree before the draft is shown, including the ones carried from an earlier revision. Print the code beside the sentence.
 
-Then the text pass, once, over the finished draft. An edit after the text pass gets the parent's own pass over the edited section, its cited lines re-read, and a run only where the edit adds or changes a claim, that run's row going to `claims.md`.
-
-- **The text pass**: one agent with the draft, `overview.md`, the checkout and *Visible-text style* in `skills/review-comment.md`, running the three steps of *Text pass* in `skills/review/stages.md`. Its one delta: the per-link row saying whether the landed lines carry the claim stays in `links.md` and never enters `claims.md`.
+An edit after this check re-reads the edited section's cited lines, and runs only where the edit adds or changes a claim, that run's row going to `claims.md`.

@@ -48,12 +48,15 @@ never moves.
 | What this machine can do | No file. It is a command, see *Capabilities* in the workspace's own `workspace.md` |
 | A rule a harness offers to keep in its own memory store | No file it owns. The corpus holds every rule, so it takes whichever row here names its subject |
 | A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
-| A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them |
+| A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them. One exception: a model's measured behaviour on a review stage goes in that model's note under `skills/knowledge/models/`, under `## Measured here`, with its date, its sample and its limits, since the next `models.json` choice reads it there |
 
 One home each. A rule worth stating in two files is one rule stated in the
 broader file and linked from the narrower, and the lint reports the copy. A
 prompt delegating a task to an agent names the skill file and never restates
-its steps.
+its steps. It opens on the user's own words for that task, quoted verbatim,
+before any instruction of the delegator's, since a paraphrase loses what the
+user meant: a subagent prompt, a workflow agent's prompt and a session brief
+alike.
 
 ## The shape
 
@@ -150,8 +153,8 @@ one pass.
 - The prose under an example carries only what the example cannot show, and
   semantics come first: the shape, the command, the values. A sentence restating
   what the block above already displays is the one to cut.
-- A table of contents at the head of a file a reader opens for one section,
-  `skills/review.md` for one: one line per section naming the moment it is read.
+- A table of contents at the head of a file a reader opens for one section:
+  one line per section naming the moment it is read.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
   agent is imported, `skills/core.md` and `skills/claims.md`; a file only the user's
@@ -204,8 +207,8 @@ A fact with a command behind it goes to `AGENTS.md` beside it instead.
   stretch, and what it is trying to become, in two or three lines.
 - The people: one line per login, how they work and what they want from a
   review, a test in every finding, no nits, the decision in the first line.
-- The review pace: what the phase sets, in the terms *Fetch & understand*
-  in `skills/review/target.md` reads: how many rounds, how fast, on which path.
+- The review pace: what the phase sets, in the terms *Cost* in
+  `skills/review.md` reads: how many rounds, how fast, on which path.
 
 The file is private, per Invariant 5 in `skills/core.md`. Every change
 to it gets a dated entry at the top of `context-log.md` beside it, one or two
@@ -341,7 +344,8 @@ from it is measured here before it is trusted.
   `skills/change.md` does. A change that ran step 9 takes no second pass.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`
   and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
-  It warns and never blocks: a rough rule lands, and a later pass fixes it.
+  It warns, so a rough rule lands and a later pass fixes it, and blocks only a
+  folder skill naming a file outside its folder, per Invariant 13.
 - **Before a change to a rule file, or a script or hook a rule names, is
   pushed, review it.** Hand a fresh agent the diff and the change's purpose,
   never the author's conclusions; it runs only commands that write nothing and

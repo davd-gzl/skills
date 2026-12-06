@@ -25,9 +25,8 @@ profile of a task's `try` list, with its model, harness and effort.
   an `effort` and a `why`. A subagent's wording takes `wording`, a check that
   only reads and compares `read_check`, a plan `plan`, a fix's code `build`,
   and a judgment of what a rule, a design or code means `judge`. The review
-  runner's stages take `review_<stage>`, its read judges `review_read`, and
-  the critical pass's second family `review_cross_family`, whose `after`
-  names the review words its pass follows.
+  runner's stages take `review_<stage>`, and the extra finder of a critical
+  bundle `review_cross_family`.
 - The `merge_judge` task lists exactly two `judges` profiles, read by
   `skills/agents/merger/SKILL.md`; `pick` does not apply to it.
 - The agent moves one profile up a task's list when a result is refuted

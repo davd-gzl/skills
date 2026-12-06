@@ -1,13 +1,14 @@
----
-name: review/overview
-description: The overview.md a review round or a change writes for a reader who knows the project and has not seen the change. Read by the overview agent.
----
+# The review overview
 
-# The round's explainer
-
-## Overview (`overview.md`)
-
-Write one for every target, first: its own agent, dispatched at step 1 while the parent prepares the round, so it is on disk and linked before a finder starts; a run launched without `overview_exists` starts that agent itself beside the finders. Its reader knows the project and has not seen the change, and one read of the overview alone explains every topic the change touches, in plain words: what the change does and why each part is built that way, never what the project is. It teaches rather than lists: a stated fact with no reason beside it is the line to rewrite.
+Read by the master of `skills/review.md` when it writes `overview.md` beside
+the draft, for every target, every round. `scripts/post-review.sh` links it on
+an `--as-ai` post where its `Overview:` line is a github.com URL, or a file
+in a public repository, and `skills/change.md` requires it for every change. Its
+reader knows the project and has not seen the change, and one read of the
+overview alone explains every topic the change touches, in plain words: what
+the change does and why each part is built that way, never what the project
+is. It teaches rather than lists: a stated fact with no reason beside it is
+the line to rewrite.
 
 The skeleton, filled per subject:
 
@@ -32,7 +33,6 @@ PR: [<owner>/<repo>#<n>](<url>)
 ```
 
 - **After the TLDR, give every concept the change uses its own `##` section.** A concept is a value, a check or a mechanism the reader must hold to follow the change; its section says what it is, how it behaves and what the change does to it, in the order the reader needs them, each building on the one above. A concept section explains the mechanism, never the body's argument for merging it. The tell is an overview that is a TLDR and a glossary table: each row of that table was a section. The why and how sections are for a change whose mechanism is new to that reader or whose parts interact, and a section restating the body's Problem or Fix is cut whole, never shortened.
-
 - Below the TLDR, name things as the code does, the function, the class, the setting, the endpoint. For those sections that overrides the reader's-words bullet of *The rules* in `skills/writing-style.md`. Every name a reader new to the change would look up gets one row in `## Words used here`, the last section: the name, then what it is in one sentence, with the condition a reader can check, an endpoint's method and path, a setting's default, how often a client calls it.
 - The TLDR is two or three simple sentences a reader understands without opening the code or knowing any concept below it: what was wrong or missing, what the change does about it, and what that means for whoever uses it, in the reader's words, per *Write the reader's words* in `skills/writing-style.md`. A code name goes in it only where no plain word names the thing. The tell is a TLDR the user asks to have explained.
 - A feature opens for a reader who has never seen it: what it is in the user's terms, then how it works in numbered steps carrying one concrete example of the data passed between them, then a table naming each part, its file and its job. It takes no `## Before and after` and never describes itself by its absence: the reader already knows the product without it.

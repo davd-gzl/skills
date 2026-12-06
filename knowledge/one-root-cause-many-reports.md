@@ -8,4 +8,4 @@ Reports of one defect cluster, a few causes account for most reports, and groupi
 
 Source: [Debugging in the (Very) Large](https://cs.uwaterloo.ca/~m2nagapp/courses/CS846/1171/papers/glerum_sosp09.pdf), [GPTrace](https://arxiv.org/abs/2512.01609).
 
-Changes: the *Reflector* in `skills/review/stages.md` groups candidates sharing a root cause, and the *Verifiers* run each group's check once with a verdict per member.
+Changes: none; no stage of the review groups candidates by root cause.

@@ -3,8 +3,10 @@
 //! output it reproduces line for line: the golden test under tests/lint holds that output over
 //! a fixture corpus exercising every check.
 //!
-//! Nothing here blocks. Every finding is a warning: a rough rule lands, and a later pass fixes
-//! it. A warning answered by raising its threshold is the pollution this lint exists to catch.
+//! One check blocks: a folder skill naming a file outside its folder, which a later pass cannot
+//! fix since its agent reads no other file. Every other finding is a warning: a rough rule lands,
+//! and a later pass fixes it. A warning answered by raising its threshold is the pollution this
+//! lint exists to catch.
 //!
 //! The pieces, in reading order: `patterns` holds every regex with what it catches; `text` cuts
 //! a file into the prose lines, rule units and sentences the checks read; `checks` is one
@@ -33,12 +35,15 @@ pub struct Finding {
     pub message: String,
 }
 
-/// What a finding would be in a lint that blocked. Every finding prints as `warn`; the level
-/// records which are the contract's defects and which are leads, and the tests read it.
+/// What a finding would be in a lint that blocked. Every finding but a `Fail` prints as `warn`;
+/// the level records which are the contract's defects and which are leads, and the tests read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Warn,
     Error,
+    /// A finding that blocks: printed as `error`, and the run exits 1. A folder skill naming a
+    /// file outside its folder, per Invariant 13 in `core.md`.
+    Fail,
 }
 
 /// The health row of one file, what the table at the end of a run prints.

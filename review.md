@@ -227,7 +227,7 @@ it, and so does a pass run after a round per *The critical pass*.
 
 - Answer from the description, its linked issue, the diff and the merge-base reproduction of step 3, and run the check that settles each doubt: the alternative tried where one run shows it.
 - A sound design gets one line in the reply, `Design: sound`, then why in one clause, and the round runs as configured.
-- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. Under `review plan` steps 1 to 3 still run and the case goes ahead of the questions. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/`, the loop of *Own PR*, and the turn-ending cases of `skills/consent.md`.
+- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. Under `review plan` steps 1 to 3 still run and the case goes ahead of the questions. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`. On the user's own pull request nothing is held: the loop of *Own PR* applies the design the check favours, per `review/own-pr.md`.
 - The user's answer to the talk ends the post a `review ai` carried, per `skills/consent.md`; the round then runs as their word sets it, a design objection they uphold reaching the stages through `--notes`.
 
 ## The run's return
@@ -265,7 +265,7 @@ Run the `round assemble` command the run returned, which carries
 | 3 | a disclosure, and nothing was written: per *Disclosures and older defects* |
 
 - Read the `Verdict:` line against the findings: a Warning the change improves on over its base is the one case the tool cannot see, and a surviving Warning against an APPROVE is reconciled before shipping, either its band was wrong and it is a Nit, or the verdict moves.
-- A pull request combining several reviewed apart, a backport or a release branch, keeps Criticals and Warnings alone: set `args.combined` true, and every other finding ships `SKIP` with `Not posted: a combined pull request carries its Criticals and Warnings alone`, the reviewer's own applying those fixes alone. This overrides `skills/review-comment.md` where severity never gates a post, and *Own PR* where every mechanical fix is applied.
+- A pull request combining several reviewed apart, a backport or a release branch, keeps Criticals and Warnings alone: set `args.combined` true, and every other finding ships `SKIP` with `Not posted: a combined pull request carries its Criticals and Warnings alone`, the reviewer's own applying those fixes alone. This overrides `skills/review-comment.md` where severity never gates a post, and *Own PR* where every fix is applied.
 
 ## The draft
 

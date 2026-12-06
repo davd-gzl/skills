@@ -78,12 +78,16 @@ class Tally(unittest.TestCase):
             {'file': 'c.go', 'line': 2, 'band': 'Warning', 'by': 'reflect'},
             {'file': 'b.go', 'line': 5, 'band': 'Critical', 'by': 'find:all:B'},
             {'file': 'z.go', 'line': 9, 'band': 'Warning', 'by': 'find:all:A:xf'},
-            {'file': 'y.go', 'line': 4, 'band': 'Warning', 'by': 'find:p:B-2'}]})
+            {'file': 'y.go', 'line': 4, 'band': 'Warning', 'by': 'find:p:B-2'},
+            {'file': 'x.go', 'line': 3, 'band': 'Warning', 'by': 'find:p:B-reach+bounds'},
+            {'file': 'w.go', 'line': 7, 'band': 'Warning', 'by': 'find:p:mistral-A-lines+removed'}]})
         rows = self.rows()
-        self.assertEqual((rows['reflect']['confirmed'], rows['B']['confirmed'], rows['A']['confirmed']), (1, 2, 1),
+        self.assertEqual((rows['reflect']['confirmed'], rows['B']['confirmed'], rows['A']['confirmed']), (1, 3, 2),
                          'the record replaces the line join: a.go:10 and a.go:12 are not in it, z.go:9 counts for A, '
-                         'and B-2, a split bundle\'s second B, counts for B')
+                         'B-2, a split bundle\'s second B, counts for B, and a label naming its angles counts for its '
+                         'slot, the cross-family one for A')
         self.assertNotIn('B-', rows)
+        self.assertNotIn('B-reach+bounds', rows)
 
     def test_a_line_judged_on_its_own_keeps_its_verdict_beside_a_confirmed_neighbour(self):
         write(self.round / 'candidates' / 'find-1.json', {'candidates': [

@@ -32,7 +32,7 @@ profile of a task's `try` list, with its model, harness and effort.
 - The agent moves one profile up a task's list when a result is refuted
   twice. An agent that finds its step beyond it ends on `UPGRADE: <why, and
   what it found>`, and the next profile continues from that, never a blind
-  retry. A wait *Consent* in `skills/core.md` names finishes every part that
+  retry. A wait `skills/consent.md` names finishes every part that
   does not need it, then asks on an `Upgrade: <task> from <profile>, <why>,
   proposing <what would unblock it>` line.
 - The notes under `skills/knowledge/models/` are read whole only when

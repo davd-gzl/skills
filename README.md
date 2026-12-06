@@ -60,7 +60,7 @@ workspace imports for every agent, since they bind whoever acts:
 Nothing reaches anyone without my word, `/ws:post`, `/ws:push` or
 `/ws:merge`, typed in the turn or given ahead for one repository and one kind
 of action. `go`, `ok` and `yes` authorise nothing, and every draft is shown
-before it goes. Those rules sit in `core.md` too; the words given ahead sit in
+before it goes. Those rules sit in `consent.md`; the words given ahead sit in
 the workspace's `AGENTS.md`. Each
 command is one file under [`commands/ws/`](commands/ws/), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.

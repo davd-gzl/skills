@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|deep|critical] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,

@@ -123,7 +123,7 @@ class PublishWords(GateCase):
     def test_review_ai_carries_the_post_of_its_draft(self):
         post = './scripts/post-review.sh r/comment_m.md --as-ai'
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)
-        self.assertEqual(self.hook(post, prompt='/ws:review deep ai o/r#5')[0], 0, 'a preset before it keeps it')
+        self.assertEqual(self.hook(post, prompt='/ws:review heavy ai o/r#5')[0], 0, 'a preset before it keeps it')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
@@ -177,7 +177,7 @@ class PublishWords(GateCase):
 
     def test_review_never_merges(self):
         merge = 'gh pr merge 5 -R o/r --match-head-commit abc1234'
-        for prompt in ('/ws:review merge o/r#5', '/ws:review deep ai merge o/r#5', '/ws:review ai o/r#5', '/ws:review o/r#5'):
+        for prompt in ('/ws:review merge o/r#5', '/ws:review heavy ai merge o/r#5', '/ws:review ai o/r#5', '/ws:review o/r#5'):
             self.assertEqual(self.hook(merge, prompt=prompt)[0], 2, f'{prompt} merges nothing')
         mutation = 'gh api graphql -f query="mutation { mergePullRequest(input: {}) { clientMutationId } }"'
         for prompt in ('/ws:review merge ai o/r#5', '/ws:post'):

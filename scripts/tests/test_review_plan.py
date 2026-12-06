@@ -38,9 +38,9 @@ class Packing(unittest.TestCase):
 
     def test_a_critical_bundle_adds_the_cross_family_finder(self):
         m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
-        xf = self.cfg('deep'); xf['cross_family'] = {'model': 'other-large'}
+        xf = self.cfg('heavy'); xf['cross_family'] = {'model': 'other-large'}
         self.assertEqual([p['label'] for p in rp.finders(xf, m, risk=risk)], ['find:all:A', 'find:all:B', 'find:all:A:xf'])
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('deep'), m, risk=risk)], ['find:all:A', 'find:all:B'])
+        self.assertEqual([p['label'] for p in rp.finders(self.cfg('heavy'), m, risk=risk)], ['find:all:A', 'find:all:B'])
 
     def test_the_critical_path_makes_a_bundle_critical_as_a_hot_file_does(self):
         m, risk = self.shape_conn()
@@ -73,7 +73,7 @@ class Packing(unittest.TestCase):
 
     def test_conn_gives_two_finders_at_deep_and_one_at_light_and_none_for_the_tests_alone(self):
         m, risk = self.shape_conn()
-        deep = rp.finders(self.cfg('deep'), m, risk=risk)
+        deep = rp.finders(self.cfg('heavy'), m, risk=risk)
         self.assertEqual([p['label'] for p in deep], ['find:all:A', 'find:all:B'], 'no tests angle: test-check runs the tests')
         for p in deep:
             self.assertEqual(sorted(p['files']), ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b.go', 'pkg/conn/b_test.go'])
@@ -82,7 +82,7 @@ class Packing(unittest.TestCase):
 
     def test_an_excluded_file_and_a_claims_only_list_project_no_code_finder_as_in_the_runner(self):
         m, risk = self.shape_conn()
-        excl = rp.finders(self.cfg('deep'), m, risk=risk, excluded={'pkg/conn/b.go'})
+        excl = rp.finders(self.cfg('heavy'), m, risk=risk, excluded={'pkg/conn/b.go'})
         self.assertEqual([p['lines'] for p in excl], [100, 100], 'the excluded file counts toward no bundle')
         claims_only = rp.finders(self.cfg('critical', angles=['claims']), m, risk=risk)
         self.assertEqual([p['label'] for p in claims_only if p.get('kind') == 'code'], [], 'the claims finder alone')
@@ -90,7 +90,7 @@ class Packing(unittest.TestCase):
     def test_a_generated_or_excluded_file_is_in_no_finder_s_files_as_the_runner_s_diff_files_drop_them(self):
         m, risk = self.shape_conn()
         risk['files'].append({'path': 'pkg/conn/conn.pb.go', 'kind': 'generated', 'added': 900, 'deleted': 0, 'tier': 'cold'})
-        named = self.cfg('deep'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
+        named = self.cfg('heavy'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
         m = dict(m, prose_lines=1, claim_files=['pkg/conn/b.go', 'pkg/conn/conn.pb.go'])
         packing = rp.finders(named, m, risk=risk, excluded={'pkg/conn/b.go'})
         self.assertEqual([(p['label'], sorted(p['files'])) for p in packing],
@@ -101,9 +101,9 @@ class Packing(unittest.TestCase):
     def test_the_catalog_angle_runs_only_where_the_diff_touches_a_section(self):
         m, risk = self.shape_conn()
         sections = [{'name': 'P2P transport', 'files': ['pkg/conn/a.go'], 'lines': ['a peer making a read grow without bound']}]
-        touched = rp.finders(self.cfg('deep'), m, catalog='/w/catalog.md', risk=risk, sections=sections)
+        touched = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk, sections=sections)
         self.assertEqual([p['label'] for p in touched], ['find:all:A', 'find:all:B'])
-        none = rp.finders(self.cfg('deep'), m, catalog='/w/catalog.md', risk=risk)
+        none = rp.finders(self.cfg('heavy'), m, catalog='/w/catalog.md', risk=risk)
         self.assertEqual([p['label'] for p in none], ['find:all:A', 'find:all:B'], 'the catalog adds no finder')
 
     def test_one_small_file_a_bundle_takes_one_finder_and_no_design_which_only_the_planner_knows(self):
@@ -115,9 +115,9 @@ class Packing(unittest.TestCase):
     def test_claims_runs_on_no_preset_and_on_plus_claims_one_finder_over_the_claim_files(self):
         m, risk = self.shape_conn()
         m = dict(m, prose_lines=2, claim_files=['pkg/conn/a_test.go', 'pkg/conn/b.go'])
-        for preset in ('light', 'standard', 'deep'):
+        for preset in ('light', 'standard', 'heavy'):
             self.assertFalse([p for p in rp.finders(self.cfg(preset), m, risk=risk) if p['kind'] == 'claims'], preset)
-        named = self.cfg('deep'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
+        named = self.cfg('heavy'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
         claims = [p for p in rp.finders(named, m, risk=risk) if p['kind'] == 'claims']
         self.assertEqual([(p['label'], p['files'], p['cells']) for p in claims], [('find:all:claims', ['pkg/conn/a_test.go', 'pkg/conn/b.go'], [('claims', 'claims')])])
 
@@ -161,7 +161,7 @@ class Stages(unittest.TestCase):
 
     def test_the_agents_are_the_finders_and_the_judges_alone(self):
         # A rule cuts the bundles, so no planner row; the master assembles and writes the draft and the overview in the session.
-        for preset in ('light', 'standard', 'deep', 'critical'):
+        for preset in ('light', 'standard', 'heavy', 'critical'):
             rows, agents = rp.project(self.cfg(preset), 8, None, MAT, 0, 2)[:2]
             self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
             self.assertEqual(agents, sum(r[5] for r in rows), preset)

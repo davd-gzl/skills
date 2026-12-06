@@ -149,16 +149,17 @@ per target: a master, my session or an orchestrator it launches, prepares,
 assembles, writes and ships, and fresh agents find and judge, each reading only
 its own folder skill.
 
-A finder reads one part of the change, the whole diff unless the planner splits
-it, for its angles, each a kind of defect to hunt. What it returns is a candidate, banded Critical, Warning,
-Suggestion, Nit or Missing test. A judge reruns the candidate's check or reads
-the code, and keeps it as a finding or refutes it.
+A rule cuts the change into bundles of up to 400 lines of code, and two finders
+read each bundle whole, one asking what the change does wrong and one asking
+who it reaches. What a finder returns is a candidate, banded Critical or
+Warning. A judge reruns the candidate's check at the head and the merge base,
+and keeps it as a finding or refutes it.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review light <target>` | code I know | no planner, one finder per bundle, Criticals and Warnings alone |
+| `/ws:review light <target>` | code I know | one finder per bundle, asking both questions |
 | `/ws:review <target>` | any change | the standard round |
-| `/ws:review deep <target>` | code that is complex or unknown | Missing tests kept too |
+| `/ws:review heavy <target>` | code that is complex or unknown | the standard round, run by an orchestrator agent |
 
 [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) defines each command, and `/ws:review cost`
 prints a round's stages and projected cost for a given diff before
@@ -176,8 +177,8 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
    whether the design is a good idea before any finder runs, and a doubtful
    one waits for a talk with me.
 3. **Reproduce.** The project's own suites, once per tree state.
-4. **Launch.** The plan prints, then the workflow runs the planner, the
-   finders and the judge. A change fixing a reported vulnerability gets a
+4. **Launch.** The plan prints, then the workflow runs the finders, the
+   reflector and the judges. A change fixing a reported vulnerability gets a
    critical pass bounded to that fix.
 5. **Assemble and write.** `round assemble` turns the verdicts into the claims
    table, and the master writes the draft and the overview.
@@ -191,8 +192,8 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
 
 ```mermaid
 flowchart TD
-  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[planner: the bound questions,<br/>the parts split only where unrelated]
-  S --> F[finders: two per part, every changed line read,<br/>what they leave kept for the next round]
+  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
+  S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
   F --> J[judges as each finder returns, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
@@ -211,7 +212,7 @@ projects/<repo>/reviews/<slug>/
                          draft put it, then each candidate with its check and output
     findings.md          the draft's skeleton, one block per anchored line in posting order
     links.md             every link of the draft and the overview, resolved at its sha
-    planner.md           the bundles and bound questions, and the parts
+    thin.json            what the finders left unfinished or unread, for the next round
     tests/               every artifact a finder or a judge ran
     candidates/          what each finder returned, as JSON
     verdicts/            what each judge returned, as JSON

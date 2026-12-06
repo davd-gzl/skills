@@ -218,7 +218,7 @@ class Setup(unittest.TestCase):
         # The catalog angle runs only where a catalog is named, so the plan's finder rows and the runner's finders agree
         # with and without one, on every general preset.
         catalog = self.dir / 'catalog.md'; catalog.write_text('# Catalog\n\n## Bounds\nEvery bound is proven.\n')
-        for extra in ((*p, *c) for p in (('--preset', 'light'), ('--preset', 'standard'), ('--preset', 'deep')) for c in ((), ('--catalog', str(catalog)))):
+        for extra in ((*p, *c) for p in (('--preset', 'light'), ('--preset', 'standard'), ('--preset', 'heavy')) for c in ((), ('--catalog', str(catalog)))):
             r = self.setup(*extra)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual([l.split('|')[2].strip() for l in self.finder_rows(r.stdout)], [label for label, _ in self.runner_finders()], f'{extra}: {r.stdout}')
@@ -402,7 +402,7 @@ class Setup(unittest.TestCase):
         self.assertFalse(log.exists())
 
     def test_the_launch_words_name_their_presets(self):
-        for word, preset in (('review', 'standard'), ('light review', 'light'), ('deep', 'deep')):
+        for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy')):
             r = self.setup('--preset', word)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.load(open(self.scratch / 'args.json'))['preset'], preset)
@@ -607,7 +607,7 @@ esac
         self.assertFalse(self.scratch.exists())
 
     def test_suite_min_reaches_the_plan(self):
-        r = self.setup('--preset', 'deep', '--suite-min', '45')
+        r = self.setup('--preset', 'heavy', '--suite-min', '45')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('45', r.stdout + r.stderr)
 

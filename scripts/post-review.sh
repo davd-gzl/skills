@@ -395,17 +395,18 @@ for s in json.load(open(sys.argv[1])).values():
 print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json beside $DRAFT is not a JSON object of stages, so the marker cannot name the models that ran"
     [ -z "$served" ] || MODEL=$served
   fi
-  # The preset the round ran under, light, standard or deep, per skills/writing-style.md; an older
-  # draft naming quick, light's earlier name, or a tier still posts, its marker carrying what it names.
+  # The preset the round ran under, light, standard or heavy, per skills/writing-style.md; an older
+  # draft naming quick or deep, the earlier names of light and heavy, or a tier still posts, its marker
+  # carrying what it names.
   TIER=""
-  if [[ $mline =~ (light|quick|standard|deep)[[:space:]]+review ]]; then
+  if [[ $mline =~ (light|quick|standard|heavy|deep)[[:space:]]+review ]]; then
     TIER="${BASH_REMATCH[1]} review"
   elif [[ $mline =~ effort[[:space:]]+([a-z]+) ]]; then
     TIER="at ${BASH_REMATCH[1]}"
   elif [[ $mline =~ \(([^\)]*)\) ]]; then
     for tok in ${BASH_REMATCH[1]//,/ }; do case "$tok" in low|medium|high|xhigh|max) TIER="at $tok"; break ;; esac; done
   fi
-  [ -n "$TIER" ] || die "no preset in the Model: field of $SRC: skills/writing-style.md wants the model and its preset, light, standard or deep"
+  [ -n "$TIER" ] || die "no preset in the Model: field of $SRC: skills/writing-style.md wants the model and its preset, light, standard or heavy"
   # The reviewed commit, from the draft's Commit: line, linked on the pull request so a fork's sha resolves.
   csha=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Commit:/{sub(/^Commit:[[:space:]]*/,""); gsub(/`/,""); print $1; exit}' "$DRAFT")
   [[ $csha =~ ^[0-9a-f]{7,40}$ ]] || die "no sha on the Commit: line of $DRAFT: the marker names the reviewed commit"

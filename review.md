@@ -66,7 +66,7 @@ folder skill.
 
 ## The orchestrator agent
 
-A fresh agent running this file for a long round, `deep` or several targets,
+A fresh agent running this file for a long round, `heavy` or several targets,
 so the round does not carry the session's chat. It runs on the consumer's
 `orchestrator` task, per `skills/models.md`, else on the session's model.
 
@@ -84,14 +84,14 @@ resumes there:
 A preset sets the finders and which `scripts/test-check` bands are kept. Of its
 angle list the runner reads only `catalog`, `claims` and `page`, and a list
 holding no angle but `claims` or `page` runs no code finder. The word picks it: `review light` takes `light`, `review`
-takes `standard`, `review deep` takes `deep`, and a security concern takes
+takes `standard`, `review heavy` takes `heavy`, and a security concern takes
 `critical`, per *The critical pass*.
 
 | Preset | Finders |
 | --- | --- |
 | `light` | one a bundle, on both framings, `second: false`; test-check's candidates below Warning dropped |
 | `standard` | framings A and B a bundle, and a critical bundle's extras, per *Sizing* |
-| `deep` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
+| `heavy` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
 | `critical` | the bound finders alone, the bounds written from the advisory |
 
 Every finder returns Criticals and Warnings alone. Every changed line is read
@@ -128,7 +128,7 @@ A rule cuts the round, never an agent and never the word:
 - **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `light` unless the user names another word.
 - `./scripts/review-plan.py --preset <word> --diff <repo> <base> <head>` prints the projection in dollars that the launch reply carries.
 - **A projection past the ceiling in `skills/reply.md` goes to the user before the launch.** Below it, the round launches on the review word in the same turn: no question about cost, shape or preset goes to the user. A doubtful design talks first, per *Design first*.
-- Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `deep` word.
+- Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `heavy` word.
 
 ## Prepare
 
@@ -203,7 +203,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | `./scripts/workflows/args-script.py <scratch>/args.js <scratch>/args.json [<key>=<file.json> ...]` | 0 | after any edit to `args.json` |
 | Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
 
-- `--preset` takes `light`, `standard`, `deep`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
+- `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
 - Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.
@@ -361,7 +361,7 @@ this is where each acts in the round.
 
 | Word | Acts at |
 | --- | --- |
-| `light`, `deep` | *Presets* |
+| `light`, `heavy` | *Presets* |
 | `ai` | the session, after the orchestrator's second stop, on the conditions the command's file names |
 | `all` | *Several targets* in `review/modes.md` |
 | `plan` | *Briefing and simplify* in `review/modes.md` |

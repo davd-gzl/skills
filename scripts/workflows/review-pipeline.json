@@ -64,7 +64,7 @@
   "cache_write_share": 0.035
  },
  "presets": {
-  "_doc": "The word picks the preset: review light takes light, review standard, review deep deep, and a security concern critical, per Presets in skills/review.md. Of a preset's angle list the runner reads only catalog, claims and page, and a list holding no angle but claims or page runs no code finder; the other names are labels. light: one finder per bundle, second false, test-check's candidates below Warning dropped. standard: two finders per bundle. deep: the same as standard in the runner, its missing_test reaching no finder, whose bands are Critical and Warning alone. critical: no code finder, args.topics carrying the bounds to bound finders by group.",
+  "_doc": "The word picks the preset: review light takes light, review standard, review heavy heavy, and a security concern critical, per Presets in skills/review.md. Of a preset's angle list the runner reads only catalog, claims and page, and a list holding no angle but claims or page runs no code finder; the other names are labels. light: one finder per bundle, second false, test-check's candidates below Warning dropped. standard: two finders per bundle. heavy: the same as standard in the runner, its missing_test reaching no finder, whose bands are Critical and Warning alone. critical: no code finder, args.topics carrying the bounds to bound finders by group.",
   "light": {
    "finder": {
     "angles": [
@@ -93,7 +93,7 @@
     ]
    }
   },
-  "deep": {
+  "heavy": {
    "finder": {
     "missing_test": true,
     "angles": [

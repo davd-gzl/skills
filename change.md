@@ -249,20 +249,22 @@ file reads.
    the area the title names, keeps the pull request's class label, and no
    other open pull request covers that path, step 1's search run on the
    sibling's own symbol. On an open pull request it runs only where the user
-   asks for that item. A fix added after step 7 reopens steps 7 and 8. For
+   asks for that item or a round of the loop in `skills/review/own-pr.md`
+   finds it. A fix added after step 7 reopens steps 7 and 8. For
    that item this overrides the sentence above on transitions nobody has met, the smallest-diff sizing under *Spec and plan*,
-   step 8's sentence sending out-of-scope code to its own branch, the line of
-   `skills/review/own-pr.md` holding back an observable behaviour
-   change and a fix to a defect predating the branch, and any delta sending a
-   follow-up to an issue draft. What needs new machinery or a design
-   call stays a `## Not fixed` bullet. The tell is a `## Not fixed` bullet
+   step 8's sentence sending out-of-scope code to its own branch, and any delta
+   sending a follow-up to an issue draft. What needs new machinery or a design
+   call stays a `## Not fixed` bullet, except where the loop of
+   `skills/review/own-pr.md` applies it. The tell is a `## Not fixed` bullet
    whose fix is a few lines in a file the pull request already changes.
 6. **Implement** inside the worktree. A defect met on the way is fixed in the
    same worktree and named in the body. Comments follow `skills/writing-style.md`,
    and a comment stating what the code does is a claim, run before it is written.
    An existing test's expectation changes only as a named open call in the
    plan, written where none exists yet, with the line and what the issue says
-   against it, never to turn a job green: the issue outranks the tests. A
+   against it, never to turn a job green: the issue outranks the tests. The
+   review loop of `skills/review/own-pr.md` changes one that a behaviour change
+   it applies requires, on that change's `Decided:` line. A
    rename or a moved fixture carrying the same expectation is no call.
    Before step 7, and over every line a later step adds, read the change as a
    newcomer who knows the codebase's vocabulary and nothing of the change, and

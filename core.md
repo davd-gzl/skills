@@ -34,14 +34,13 @@ Five rules that outrank every skill and come before every task.
   its fix is written, every other action an Invariant keeps still waits for its
   word, and a finding in a review of someone else's pull request stays a review
   comment. A fix holding a call whose wrong pick costs more than redoing it asks
-  the user that call, per `skills/consent.md`. A request for ideas stays read-only.
+  the user that call, per `skills/consent.md`, except in the review loop of
+  `skills/review/own-pr.md`, which applies it. A request for ideas stays
+  read-only.
 
-  For every other bug fixed in the turn, this rule outranks the line of
-  `skills/review/own-pr.md` holding back a
-  fix to a defect predating the branch, and the ask clause of step 5 of *Fix*
-  in `skills/change.md`. It also outranks two phrases of the Automatic list
-  of `skills/consent.md`:
-  "only what that turn asked for" and "What that mode holds back still waits".
+  For every other bug fixed in the turn, this rule outranks the ask clause of
+  step 5 of *Fix* in `skills/change.md`, and the phrase "only what that turn
+  asked for" of the Automatic list of `skills/consent.md`.
   *Build what the task asks for* still bars every line the fix does not need.
 
 - **Build what the task asks for and nothing speculative, YAGNI and KISS.** Before building any
@@ -88,10 +87,12 @@ the workspace's own files.
    pull request, comment, review, merge, branch delete or ready-marking is asked
    for in its own reply and answered in that turn. No word carries to a second
    action, a second artifact in the same turn, or a later turn, and a list of
-   pending targets named earlier never widens it. One exception: a `merge`
+   pending targets named earlier never widens it. Two exceptions: a `merge`
    typed with no target covers each pull request the `merge` lines of the
    reply before it name, else the one pull request that reply names, on the
-   conditions `skills/commands/ws/merge.md` sets. Two possible readings means
+   conditions `skills/commands/ws/merge.md` sets, and a `post all` covers each
+   draft the `post` lines of the reply before it name, on the conditions
+   `skills/commands/ws/post.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    While the consumer's `workspace.json` sets `merges` to anything but `true`,
    the gate refuses every pull request merge a session's agent runs that no
@@ -133,8 +134,8 @@ the workspace's own files.
    current turn, and the token is not the guard.** No push, branch, issue, pull
    request, comment or review; a fork the user owns is free, a push to it
    waiting for `push`, or the `post` whose draft links it, like every push the
-   `standing_push` list of `skills/consent.md`
-   does not name, the revised body, title and class label of the user's own
+   push lists `skills/consent.md` names in `workspace.json` do not cover, the
+   revised body, title and class label of the user's own
    open pull request the post that file gives them, each item of the
    Invariant 3 list in *Invariant exceptions* in the workspace `AGENTS.md` the
    post its row gives it,

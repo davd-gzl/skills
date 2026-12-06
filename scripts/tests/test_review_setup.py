@@ -208,10 +208,11 @@ class Setup(unittest.TestCase):
                 self.assertFalse((self.scratch / 'args.json').exists())
 
     def runner_finders(self):
-        """The first-wave finders the runner starts from the args.json setup wrote, as [label, prompt], through the harness."""
+        """The first-wave finders the runner starts from the args.json setup wrote, as [label, prompt], through the harness,
+        each label without the @<model>/<effort> the runner appends at launch, which the plan does not print."""
         js = ('import fs from "node:fs"; const { run } = await import(process.argv[1]);'
               'const r = await run(JSON.parse(fs.readFileSync(process.argv[2], "utf8")), (p, o) => String(o.label).startsWith("find:") ? { candidates: [], unfinished: [] } : null);'
-              'console.log(JSON.stringify(r.calls.filter(c => /^find2?:/.test(String(c.opts.label)) && !/:unfinished$/.test(String(c.opts.label))).map(c => [c.opts.label, c.prompt])))')
+              'console.log(JSON.stringify(r.calls.filter(c => /^find2?:/.test(String(c.opts.label)) && !/:unfinished$/.test(String(c.opts.label))).map(c => [String(c.opts.label).replace(/@[^@]*$/, ""), c.prompt])))')
         harness = self.root / 'scripts' / 'workflows' / 'tests' / 'harness.mjs'
         r = subprocess.run(['node', '--input-type=module', '-e', js, str(harness), str(self.scratch / 'args.json')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-500:])

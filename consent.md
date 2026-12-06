@@ -32,14 +32,17 @@ user is present: finish every part it does not block, then ask them all
 together in the reply that finishes the work.
 
 **A push happens only on `push`, or on the `post` whose draft links it, given
-in the turn.** Each automatic bullet below commits and reports the shas, and
-holds the push unless it names its own; `push` sends what the turn finished,
-and `post` what its draft links. A push goes up unasked only to a
-repository `standing_push` in `workspace.json` names, a forced one never, and
-`./scripts/skill-gate.py` refuses every other push without the word; every rule
-in this corpus that pushes unasked holds only while that list names the
-repository. The gate catches accidents and is no boundary, since the agent runs
-as the user: the rule binds where the gate misses.
+in the turn, but where `workspace.json` lets it go unasked**: to a repository
+`standing_push` names, and to a draft pull request's branch on one
+`standing_push_draft` names, the default branch of either excepted where
+`standing_push_branches` names it too; a forced push never. `push` sends what the
+turn finished, whatever the branch, and `post` what its draft links; each
+automatic bullet below commits and reports the shas, and holds the push unless
+it names its own. `./scripts/skill-gate.py` refuses every other push without
+the word, and every rule in this corpus that pushes unasked holds only while
+those lists name the repository. The gate catches accidents and is no
+boundary, since the agent runs as the user: the rule binds where the gate
+misses.
 
 A word given with a request holds until the user types something else. A
 notification of work the request started ends nothing, and neither does a
@@ -74,11 +77,6 @@ Before opening any other issue, show its whole text and wait for the user's
 authorisation of that issue, in a reply to that text. This holds each time, for
 several issues one by one: `push` never opens one, and neither does a `post`
 given with the request or any other standing word.
-
-**A push to the branch of a pull request, draft or ready, waits for `push`, or
-for the `post` whose draft links it, like every push to a repository
-`standing_push` does not name.** `push` always
-pushes whatever the branch.
 
 A change to a project's code, in a worktree, a fix branch or a `checkout/`, is
 committed only on `push`, or on the `post` whose draft links it, in the
@@ -154,11 +152,9 @@ the workspace `AGENTS.md` adds:
 - Applying a review round's findings to a pull request the reviewer authored, in
   the round's own turn, per `skills/review/own-pr.md`: to a worktree
   of the pull request's head repository, then committed and pushed there on
-  `push` once the local CI is green; the revised body waits for `post`. What that
-  mode holds back still waits, an observable behaviour change, a fix to a defect
-  predating the branch, a design decision, each named in the handover, except
-  a `## Not fixed` item step 5 of *Fix* in `skills/change.md` allows, which is
-  applied within that step's limits.
+  `push` once the local CI is green; the revised body waits for `post`. An
+  observable behaviour change, a fix to a defect predating the branch and a
+  design decision are applied too, each named in the handover, per that file.
 - Running a review through the workflow runner,
   `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
   `skills/review.md`. The stages are agents by design: a serial round holds

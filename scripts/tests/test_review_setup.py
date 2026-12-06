@@ -1,6 +1,6 @@
 """review-setup.sh: the fixed part of a review launch, run over a two-commit repository in a stand-in workspace that
 mounts this repository as skills/."""
-import json, os, pathlib, re, shutil, subprocess, tempfile, unittest
+import json, os, pathlib, re, shutil, signal, subprocess, tempfile, time, unittest
 # The skills repository, whatever path the test was reached by.
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
@@ -440,6 +440,33 @@ class Setup(unittest.TestCase):
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['pr_head'], '1' * 40)
         self.assertIn('pull request head 1111111111111111111111111111111111111111 differs from', r.stdout)
 
+    def test_an_early_exit_leaves_no_forge_read_running(self):
+        # A forge whose pull request matches the head, so both background reads start, and whose every other call hangs;
+        # an own commit that resolves to nothing then stops setup before either read is drained.
+        b = self.dir / 'fakebin'; b.mkdir()
+        head = git(self.head, 'rev-parse', 'HEAD')
+        (b / 'gh').write_text(f'#!/bin/sh\ncase "$1 $2" in "pr view") echo "alice fix/x {head} t";; '
+                              f'"api user") echo bob;; *) exec sleep 31.7;; esac\n')
+        (b / 'gh').chmod(0o755)
+        # Output to a file, not a pipe: a pipe stays open while a read runs, so capturing it would wait the read out. A
+        # session of its own, so every process setup started, and nothing else, is in the process group checked after.
+        out = self.dir / 'out.txt'
+        env = {**{k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}, 'PATH': f'{b}:{os.environ["PATH"]}'}
+        with open(out, 'w') as f:
+            p = subprocess.Popen([str(self.root / 'scripts' / 'review-setup.sh'), str(self.head), str(self.base), str(self.scratch),
+                                  '--repo', 'o/r', '--target', '7', '--own-commits', 'nosuchsha'],
+                                 cwd=self.root, stdout=f, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+            rc = p.wait(timeout=25)
+        time.sleep(0.3)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+            left = True
+        except ProcessLookupError:
+            left = False
+        self.assertEqual(rc, 2, out.read_text())
+        self.assertIn('own commit nosuchsha resolves to nothing', out.read_text())
+        self.assertFalse(left, 'a forge read outlived setup')
+
     def test_related_pull_requests_are_searched_open_first_then_closed_then_in_full_text(self):
         # A forge holding an open pull request on the changed file, a merged and a closed one, one on another file, and
         # full-text hits, one in another repository; every call is logged, so the flags each search ran with are read back.
@@ -455,8 +482,7 @@ class Setup(unittest.TestCase):
         (b / 'gh').write_text(f'''#!/bin/sh
 printf '%s\\n' "$*" >> {log}
 case "$*" in
-  "pr view 7 -R o/r --json title --jq .title") echo 'fix(a): A returns two repo:other/repo';;
-  "pr view"*) echo "alice fix/x 1111111111111111111111111111111111111111";;
+  "pr view"*) echo "alice fix/x 1111111111111111111111111111111111111111 fix(a): A returns two repo:other/repo";;
   "api user"*) echo bob;;
   "pr list -R o/r --state open"*) echo '{opened}';;
   "pr list -R o/r --state closed"*) echo '{closed}';;
@@ -470,7 +496,9 @@ esac
         self.assertIn('pr list -R o/r --state open --limit 300 --json number,state,title,files', calls)
         self.assertIn('pr list -R o/r --state closed --limit 300 --json number,state,title,files', calls)
         self.assertIn('search prs --repo o/r --limit 30 --json number,state,title,repository -- A returns two', calls)
-        rows = [l for l in r.stdout.splitlines() if 'also changes' in l or 'title words' in l]
+        # The title comes with the author and the head, in the one pull request read.
+        self.assertEqual(len([c for c in calls if c.startswith('pr view')]), 1, calls)
+        rows =[l for l in r.stdout.splitlines() if 'also changes' in l or 'title words' in l]
         self.assertEqual(rows, [':: open o/r#6 also changes 1 of these files, a.go: an open twin',
                                 ':: merged o/r#3 also changes 1 of these files, a.go: an older fix',
                                 ':: closed o/r#4 also changes 1 of these files, a.go: a dropped fix',
@@ -578,6 +606,30 @@ esac
         env = json.load(open(self.scratch / 'args.json'))['toolchain_env']
         # The workspace the sandbox finds, and the script beside setup's own file, followed through the workspace's link.
         self.assertIn(f'export WORKSPACE_ROOT={self.root} SANDBOX={self.root}/skills/scripts/sandbox-run.sh SANDBOX_BIN={self.scratch.resolve()}/bin', env)
+
+    def test_a_go_head_s_warm_cache_is_built_by_test_check_and_named_to_every_sandbox_even_where_nothing_built_it(self):
+        (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
+        self.fake_test_check(2)
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        warm = self.scratch.resolve() / 'gocache'
+        self.assertIn(f'--warm {warm}', (self.dir / 'tc.args').read_text())
+        self.assertIn(f'SANDBOX_GOCACHE={warm}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
+        # The fake built nothing, and sandbox-run refuses a SANDBOX_GOCACHE that does not exist.
+        self.assertTrue(warm.is_dir())
+
+    def test_the_open_and_the_closed_pull_requests_are_read_at_once(self):
+        b = self.dir / 'fakebin'; b.mkdir(); log = self.dir / 'gh.log'
+        (b / 'gh').write_text(f'''#!/bin/sh
+case "$*" in
+  "pr view"*) echo "alice fix/x 1111111111111111111111111111111111111111 a title";;
+  "pr list"*) echo "start $5" >> {log}; sleep 1; echo "end $5" >> {log}; echo '[]';;
+esac
+''')
+        (b / 'gh').chmod(0o755)
+        r = self.setup('--repo', 'o/r', '--target', '7', env={'PATH': f'{b}:{os.environ["PATH"]}'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l.split()[0] for l in log.read_text().splitlines()], ['start', 'start', 'end', 'end'])
 
     def test_a_critical_round_folds_into_a_parent_only_where_its_claims_are_on_disk(self):
         rd = f'projects/demo/reviews/1-guard/1-{git(self.head, "rev-parse", "HEAD")[:8]}'

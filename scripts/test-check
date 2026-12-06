@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The tests angle of a review, run rather than read: what a Go change's own tests cover and pin.
 
-    ./scripts/test-check <head worktree> <base worktree> <round dir> [--sandbox <sandbox-run.sh>]
+    ./scripts/test-check <head worktree> <base worktree> <round dir> [--sandbox <sandbox-run.sh> [--warm <dir>]]
 
 Reads `git diff <base>..<head>` between the two worktrees' HEADs and lists the Go code lines the diff adds
 or changes in non-test files, and the TestXxx functions whose header or body it touches in _test.go files.
@@ -18,6 +18,14 @@ removed after.
 
 Every `go test` runs the change author's code. --sandbox runs each as `<sandbox-run.sh> <tree> -- ...`;
 a caller without a sandbox runs that untrusted code on its own machine, with its own home and network.
+
+--warm builds <dir> into a Go build cache first, `go test -c` over each package holding a changed Go file
+at the head, inside the sandbox with <dir> writable: compiling reads files too, a cgo package's
+assembly among them, so it sees nothing the tests may not. <dir> is held to the sandbox's rule for a
+writable directory. Every sandboxed run then reads it as SANDBOX_GOCACHE, and so can a later
+caller's: a tree at another path reuses the dependencies, and the head its own packages too. A
+package that fails to build is left to its run. Under Docker, which reads no warm cache, it builds
+nothing.
 
 Writes <round dir>/candidates/tests.json as {"candidates": [...]}, each in the finder's candidate shape,
 angle `tests`, band `Missing test`, numbered from 8001 in `index`, its `evidence` the command and its key
@@ -105,6 +113,31 @@ def go_test(sandbox, tree, mod, script, args):
     return r.returncode, out.split(MARK, 1)[1], shlex.join(['go', 'test', *args])
 
 
+def warm(sandbox, tree, pkgs, cache):
+    """Builds the test binaries of pkgs, a module at a time, into the Go build cache at cache, inside the sandbox, so
+    its entries carry the environment every later sandboxed build has. One package at a time: two sharing a last path
+    element fail together under one -o. Binaries are dropped. Under Docker, which reads no warm cache, it builds
+    nothing."""
+    os.makedirs(cache, exist_ok=True)
+    if subprocess.run([sandbox, '--backend'], capture_output=True, text=True).stdout.strip() == 'docker':
+        print(':: warm: skipped, the Docker sandbox reads no warm cache', file=sys.stderr)
+        return
+    by_mod = {}
+    for pkg in pkgs:
+        mod = module_root(tree, pkg)
+        if mod is not None: by_mod.setdefault(mod, []).append(pkg_arg(mod, pkg))
+    # No SANDBOX_GOCACHE: this run fills it, and would seed the head's own cache with it still empty.
+    env = {k: v for k, v in os.environ.items() if k != 'SANDBOX_GOCACHE'}
+    env['SANDBOX_RW'] = ':'.join(x for x in (env.get('SANDBOX_RW'), cache) if x)
+    script = 'c=$1; shift; f=0; for p; do GOCACHE=$c go test -c -o /dev/null "$p" >/dev/null 2>&1 || f=$((f+1)); done; echo "$f"'
+    for mod, args in sorted(by_mod.items()):
+        r = subprocess.run([sandbox, str(tree), '--', 'sh', '-c', script, 'sh', cache, *sorted(args)], cwd=tree / mod,
+                           env=env, capture_output=True, text=True)
+        failed = r.stdout.strip() if r.returncode == 0 else f'all, the sandbox refused: {key_line(r.stderr, r".")}'
+        print(f':: warm: go test -c over {len(args)} package(s){f" in {mod}" if str(mod) != "." else ""}'
+              f'{"" if failed == "0" else f", {failed} failed to build"}', file=sys.stderr)
+
+
 def build_failed(rc, out):
     if re.search(r'\[(build|setup) failed\]', out): return True
     return rc != 0 and not re.search(r'^(--- FAIL|ok\s|FAIL\s)', out, re.M)
@@ -160,12 +193,13 @@ def span(a, b):
 
 def main(argv):
     if argv[:1] in (['-h'], ['--help']): print(__doc__.strip()); return 0
-    sandbox, pos, i = None, [], 0
+    sandbox, cache, pos, i = None, None, [], 0
     while i < len(argv):
         if argv[i] == '--sandbox' and i + 1 < len(argv): sandbox = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i] == '--warm' and i + 1 < len(argv): cache = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i].startswith('-'): raise Stop(2, __doc__.strip())
         else: pos.append(argv[i]); i += 1
-    if len(pos) != 3: raise Stop(2, __doc__.strip())
+    if len(pos) != 3 or (cache and not sandbox): raise Stop(2, __doc__.strip())
     head, base, round_dir = (pathlib.Path(p).resolve() for p in pos)
     for p in (head, base, round_dir):
         if not p.is_dir(): raise Stop(2, f'test-check: no directory at {p}')
@@ -185,6 +219,9 @@ def main(argv):
             # A deletion sits after its line, so one after the closing brace is outside the function.
             if any(a <= l <= b for l in v['added']) or any(a <= l < b for l in v['touched']):
                 tests.setdefault(os.path.dirname(p) or '.', []).append((name, p))
+    if cache:
+        warm(sandbox, head, sorted({os.path.dirname(p) or '.' for p in diff if (head / p).is_file()}), cache)
+        os.environ['SANDBOX_GOCACHE'] = cache
 
     cands = []
     # Coverage, one run per package holding changed code, naming that package's changed tests alone.

@@ -55,20 +55,10 @@ import os from 'node:os'
 import path from 'node:path'
 
 const HERE = path.dirname(fs.realpathSync(new URL(import.meta.url).pathname))
-// The workspace: WORKSPACE_ROOT, else the directory above the scripts/ link this file was called through, as
-// process.argv[1] names it unresolved, else the nearest directory at or above the current one whose
-// skills/scripts/workflows is this file's own directory; with none the run refuses. Never a directory merely holding
-// skills/scripts/, which a nested worktree can hold.
+// The workspace, as ./scripts/workspace-root above this file prints it for process.argv[1]; with none the run refuses.
 const workspaceRoot = () => {
-  if (process.env.WORKSPACE_ROOT) return fs.realpathSync(path.resolve(process.env.WORKSPACE_ROOT))
-  const called = path.resolve(process.argv[1] || '')
-  const up = path.dirname(path.dirname(called))
-  if (fs.existsSync(called) && fs.realpathSync(called) !== called && path.basename(path.dirname(called)) === 'workflows' && path.basename(up) === 'scripts') return fs.realpathSync(path.dirname(up))
-  for (let d = fs.realpathSync(process.cwd()); ; d = path.dirname(d)) {
-    const mine = path.join(d, 'skills', 'scripts', 'workflows')
-    if (fs.existsSync(mine) && fs.realpathSync(mine) === HERE) return d
-    if (path.dirname(d) === d) return null
-  }
+  try { return execFileSync(path.join(HERE, '..', 'workspace-root'), [process.argv[1] || ''], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() }
+  catch { return null }
 }
 const ROOT = workspaceRoot()
 if (!ROOT) { console.error('run-local: no workspace found: set WORKSPACE_ROOT, call this through the workspace\'s scripts/ link, or run it from inside the workspace'); process.exit(2) }

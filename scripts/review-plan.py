@@ -61,19 +61,11 @@ import models  # noqa: E402  each stage's model, per Invariant 11
 
 
 def workspace_root():
-    """The consumer's root: WORKSPACE_ROOT, else the directory above the scripts/ link this file was called through,
-    else the nearest directory at or above the current one whose skills/scripts is this file's own directory; None
-    with none, and the plan then runs without the workspace's rates and models.json and says so. Never a directory
-    merely holding skills/scripts/, which a nested worktree can hold."""
-    if os.environ.get('WORKSPACE_ROOT'): return os.path.realpath(os.environ['WORKSPACE_ROOT'])
-    called = os.path.abspath(sys.argv[0] if __name__ == '__main__' else __file__)
-    if os.path.realpath(called) != called and os.path.basename(os.path.dirname(called)) == 'scripts':
-        return os.path.realpath(os.path.dirname(os.path.dirname(called)))
-    d = os.path.realpath(os.getcwd())
-    while True:
-        if os.path.realpath(os.path.join(d, 'skills', 'scripts')) == HERE: return d
-        if os.path.dirname(d) == d: return None
-        d = os.path.dirname(d)
+    """The consumer's root, as ./scripts/workspace-root beside this file prints it; None with none, and the plan then
+    runs without the workspace's rates and models.json and says so."""
+    r = subprocess.run([os.path.join(HERE, 'workspace-root'), sys.argv[0] if __name__ == '__main__' else __file__],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
 
 # The angles a preset may list, which the projection prices by count: no tests angle, since ./scripts/test-check runs
 # a Go change's own tests in setup. The runner no longer deals angles by name; this list only sizes the estimate.

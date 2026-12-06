@@ -91,10 +91,10 @@ every skill file and the workspace's own files.
    conditions `skills/commands/ws/merge.md` sets. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    While the consumer's `workspace.json` sets `merges` to anything but `true`,
-   the gate refuses every pull request merge a session's agent runs, the
-   user's own merge commands included, and the user merges by hand or sets it
-   back to `true`; the repository's own rules decide who can merge. No agent
-   merges on its own initiative but the merger agent of
+   the gate refuses every pull request merge a session's agent runs that no
+   `merge` or `push merge` of the turn asks for, a `fix quick` merge
+   included, and every `--auto` merge; the repository's own rules decide who
+   can merge. No agent merges on its own initiative but the merger agent of
    `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
    labels and comments on the pull requests it handles under its own account.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a

@@ -60,17 +60,7 @@ set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # Never a directory merely holding skills/scripts/: a nested worktree or a tree under review can hold one.
-ROOT=""
-if [ -n "${WORKSPACE_ROOT:-}" ]; then ROOT=$(cd "$WORKSPACE_ROOT" 2>/dev/null && pwd -P) || { echo "review-setup: no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
-elif [ -L "$0" ] && [ "$(basename "$(dirname "$0")")" = scripts ]; then ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
-else
-  d=$(pwd -P)
-  while [ "$d" != / ]; do
-    [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && { ROOT=$d; break; }
-    d=$(dirname "$d")
-  done
-fi
-[ -n "$ROOT" ] || { echo "review-setup: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
+ROOT=$("$HERE/workspace-root" "$0") || { echo "review-setup: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
 cd "$ROOT"
 HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]; --help for them}; BASE_WT=${2:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; SCRATCH=${3:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; shift 3
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
@@ -138,17 +128,26 @@ case "$TARGET" in \#[0-9]*|[0-9]*) [ -n "$REPO" ] && [ -z "${TARGET//[#0-9]/}" ]
 # args.pr_head, what a later read of the forge is compared with to see whether another push moved it mid-round.
 # The number is the target's first #<n>, so a target carrying its title after the number still resolves.
 n=$(printf '%s' "$TARGET" | grep -oE '#[0-9]+' | head -1 | tr -d '#' || true)
-[ -n "$n" ] || n=$(printf '%s' "$TARGET" | grep -oE '[0-9]+$' || true); author=""; BRANCH=""; PR_HEAD=""
+[ -n "$n" ] || n=$(printf '%s' "$TARGET" | grep -oE '[0-9]+$' || true); author=""; BRANCH=""; PR_HEAD=""; title=""
 if [ -n "$REPO" ] && [ -n "$n" ]; then
-  read -r author BRANCH PR_HEAD < <(gh pr view "$n" -R "$REPO" --json author,headRefName,headRefOid --jq '.author.login + " " + .headRefName + " " + .headRefOid' 2>/dev/null || true) || true
+  read -r author BRANCH PR_HEAD title < <(gh pr view "$n" -R "$REPO" --json author,headRefName,headRefOid,title --jq '.author.login + " " + .headRefName + " " + .headRefOid + " " + .title' 2>/dev/null || true) || true
 fi
 [ -n "$BRANCH" ] || BRANCH=$(git -C "$HEAD_WT" symbolic-ref --short -q HEAD || true)
-# Where the threads sit, read from the forge: a pull request with none says so, so no stage spends a call finding out.
-THREADS=""
-if [ -n "$PR_HEAD" ] && [ -z "$BLIND" ]; then
-  nt=$(( $(gh api "repos/$REPO/issues/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/reviews" --jq length 2>/dev/null || echo 1) ))
-  [ "$nt" = 0 ] && THREADS="none: the pull request has no comment, review or inline comment"
-fi
+# The forge's other answers are read in the background while the local steps run, each drained where it is used.
+# An exit before a read is drained stops it and every process it started, rather than leaving gh running.
+# A parent dies before its children are reaped, so it starts no next step; and only a read still setup's own child is
+# reaped, never a process that took a finished read's PID. Never failing: under set -e a failed kill in the trap would
+# replace setup's own exit status.
+reap() { local p k; for p; do k=$(pgrep -P "$p" || true); kill "$p" 2>/dev/null || true; reap $k; done; }
+reap_reads() { local p; for p; do [ "$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')" != $$ ] || reap "$p"; done; }
+trap 'reap_reads ${threads_pid-} ${related_pid-}' EXIT
+# Where the threads sit: a pull request with none says so, so no stage spends a call finding out.
+exec {threads_fd}< <(
+  if [ -n "$PR_HEAD" ] && [ -z "$BLIND" ]; then
+    nt=$(( $(gh api "repos/$REPO/issues/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/reviews" --jq length 2>/dev/null || echo 1) ))
+    [ "$nt" != 0 ] || echo "none: the pull request has no comment, review or inline comment"
+  fi)
+threads_pid=$!
 # Own PR: the round stops at findings.md where the reviewer wrote the target.
 if [ "$OWN_PR" = auto ]; then
   OWN_PR=no
@@ -220,13 +219,15 @@ echo ":: head $HEAD_SHA base $BASE_SHA"
 # that finding into a link to it. Open and closed are two queries, so a long closed history never pushes an open
 # duplicate past the limit. The title stands in for the symbol the change fixes, which no finder has named yet: its
 # conventional-commit prefix, fix(scope):, is dropped, and so is any word holding a colon, a qualifier such as repo:
-# that would widen the search. Each row names owner/repo#n, which links wherever it is pasted.
-if [ -n "$REPO" ] && [ -z "$BLIND" ]; then
+# that would widen the search. Each row names owner/repo#n, which links wherever it is pasted. The queries run in the
+# background, both lists at once, and their rows print after test-check.
+exec {related_fd}< <(if [ -n "$REPO" ] && [ -z "$BLIND" ]; then
   git -C "$HEAD_WT" diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$SCRATCH/changed-paths.txt"
   for st in open closed; do
-    gh pr list -R "$REPO" --state $st --limit 300 --json number,state,title,files > "$SCRATCH/related-$st.json" 2>/dev/null \
-      || { echo ":: $st pull requests unread: gh pr list failed"; echo '[]' > "$SCRATCH/related-$st.json"; }
+    { gh pr list -R "$REPO" --state $st --limit 300 --json number,state,title,files > "$SCRATCH/related-$st.json" 2>/dev/null \
+      || { echo ":: $st pull requests unread: gh pr list failed"; echo '[]' > "$SCRATCH/related-$st.json"; }; } &
   done
+  wait
   python3 -I -c '
 import json, sys
 paths = set(open(sys.argv[1]).read().split()); me, repo = sys.argv[2], sys.argv[3]
@@ -241,7 +242,6 @@ for f, kind in ((sys.argv[4], "open"), (sys.argv[5], "closed or merged")):
         print(":: %d more %s pull requests change one or more of these files" % (len(rows) - 6, kind))
 ' "$SCRATCH/changed-paths.txt" "$n" "$REPO" "$SCRATCH/related-open.json" "$SCRATCH/related-closed.json"
   if [ -n "$n" ]; then
-    title=$(gh pr view "$n" -R "$REPO" --json title --jq .title 2>/dev/null || true)
     # One argument a word: gh quotes an argument holding a space, which makes the search an exact phrase.
     read -ra all <<<"$(printf '%s' "$title" | sed -E 's/^[[:alnum:]_-]+(\([^)]*\))?!?:[[:space:]]*//')"
     words=(); for w in "${all[@]}"; do case "$w" in *:*) ;; *) words+=("$w");; esac; done
@@ -257,7 +257,8 @@ if len(rows) > 6:
 ' "$n" "$REPO" || echo ":: full-text search unread: gh search prs failed"
     fi
   fi
-fi
+fi)
+related_pid=$!
 # --own-commits: the risk table and the plan measure DIFF_BASE..DIFF_HEAD, each named commit's
 # `git diff <sha>^ <sha>` applied in history order onto the oldest one's parent. A commit sitting on the one before it
 # is taken as is, so a contiguous run is its own real pair; any other is cherry-picked in memory, and a conflict stops
@@ -317,10 +318,11 @@ if rounds:
     # One batch resolves every round's sha prefix; a round of another repository resolves to nothing here.
     q = ''.join(os.path.basename(r).split('-', 1)[1] + '^{commit}\n' for r in rounds)
     out = subprocess.run(['git', '-C', head_wt, 'cat-file', '--batch-check'], input=q, capture_output=True, text=True).stdout.split('\n')
-    anc = lambda a, b: subprocess.run(['git', '-C', head_wt, 'merge-base', '--is-ancestor', a, b], capture_output=True).returncode == 0
+    # The commits the head holds and neither base does, read once rather than tested a round at a time.
+    between = set(subprocess.run(['git', '-C', head_wt, 'rev-list', head, '--not', base, own_base], capture_output=True, text=True).stdout.split())
     for r, line in zip(rounds, out):
         sha, kind = (line.split(' ') + [''])[:2]
-        if kind == 'commit' and anc(sha, head) and not anc(sha, base) and (own_base == base or not anc(sha, own_base)):
+        if kind == 'commit' and sha in between:
             slugs.setdefault(os.path.realpath(os.path.dirname(r)), set()).add(os.path.basename(r))
 # A rewritten branch leaves no ancestor behind, and its name survives in the heading; a default branch names no change.
 if branch and branch not in ('main', 'master'):
@@ -426,6 +428,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
   mv "$SCRATCH/private-names.tmp" "$SCRATCH/private-names.txt"
 fi
 disk_floor "after setup's own writes"
+THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
 CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
@@ -453,7 +456,7 @@ cap = f'ulimit -d {mem_kb // 5}; ' if mem_kb else ''
 args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
-    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
+    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.path.abspath(S) + "/gocache")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
     'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
     'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
@@ -571,13 +574,15 @@ json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
 # test-check: on a Go head, the change's own tests run under the sandbox, what they leave uncovered and what they fail
 # to pin, written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges
-# take like an analyzer's. The finders carry no tests angle.
+# take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache every agent's
+# sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists even where test-check stops before building it.
 if [ -f "$HEAD_WT/go.mod" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)
+  mkdir -p "$SCRATCH/gocache"
   tc_rc=0
   tc_out=$(cd / && PATH="${GO_BIN:+$GO_BIN:}$PATH" WORKSPACE_ROOT="$ROOT" SANDBOX_BIN="$SCRATCH/bin" "$HERE/test-check" "$(cd "$HEAD_WT" && pwd -P)" \
-    "$(cd "$BASE_WT" && pwd -P)" "$tc_round" --sandbox "$HERE/sandbox-run.sh" 2>&1) || tc_rc=$?
+    "$(cd "$BASE_WT" && pwd -P)" "$tc_round" --sandbox "$HERE/sandbox-run.sh" --warm "$(cd "$SCRATCH/gocache" && pwd -P)" 2>&1) || tc_rc=$?
   case $tc_rc in
     0|1) python3 -I - "$SCRATCH/args.json" "$tc_round/candidates/tests.json" <<'PY'
 import json, sys
@@ -592,6 +597,7 @@ PY
     *) echo ":: test-check ran nothing, exit $tc_rc: ${tc_out##*$'\n'}";;
   esac
 fi
+cat <&"$related_fd"; exec {related_fd}<&-; unset related_pid
 # What earlier rounds of this change ran and closed, read by the finders and the judge: round prior over the slug, when
 # one exists and the round is not blind. Then the script the workflow loads, so the launch is the Workflow call alone.
 PRIOR=()

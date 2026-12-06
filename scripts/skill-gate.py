@@ -604,7 +604,8 @@ def own_login():
 
 def merges_off():
     """Whether the consumer's workspace.json sets `merges` to anything but true: then this gate refuses every merge
-    command it sees, whatever word. With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
+    command no `merge` word of the turn asks for, and every auto-merge it can read.
+    With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
     workspace.json that is not a valid JSON object, turns them off."""
     try:
         return json.loads((root() / 'workspace.json').read_text()).get('merges', True) is not True
@@ -618,17 +619,24 @@ def merges_off():
 MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
                          r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
 UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
+# A merge that lands later on its own, or a GraphQL query the gate cannot read: no `merge` word lets it through.
+AUTO_MERGE = re.compile(r'--auto\b|\b(enablePullRequestAutoMerge|enqueuePullRequest)\b|'
+                        r'\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
 
 
-def merge_refused(cmd, needs):
-    """The refusal under merges off, else None; turning auto-merge off is no merge and stays allowed."""
+def merge_refused(cmd, needs, payload):
+    """The refusal under merges off, else None: the user's own `merge` still merges now, and turning auto-merge off is
+    no merge and stays allowed."""
     if UNMERGE_ONLY.match(cmd) or not merges_off():
         return None
     calls_out = re.search(r'(^|[|;&(]|&&|\|\|)\s*(\S+=\S*\s+)*(gh|curl|wget|http)\b', cmd)
-    if any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd)):
-        return ('a pull request merge, which workspace.json turns off with "merges": false, per Invariant 1 of '
-                'skills/core.md; the user merges it by hand or sets the key back.')
-    return None
+    if not (any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd))):
+        return None
+    if not AUTO_MERGE.search(cmd) and gives(turn_text(payload.get('transcript_path') or '') or '', 'merge'):
+        return None
+    return ('a merge no `merge` of this turn asks for, or an auto-merge, which workspace.json turns off with '
+            '"merges": false, per Invariant 1 of skills/core.md; the user types merge, merges by hand '
+            'or sets the key back.')
 
 
 def _own_unforked(repo):
@@ -690,17 +698,31 @@ def _drafts_only(t, cwd, line=''):
     return bool(number and repos) and repos <= standing_publish_draft() and all(_own_draft(r, number) for r in repos)
 
 
-def _post_fix_opens_draft(t, cwd):
-    """Whether post-fix.sh opens a pull request alone, on a repository whose standing word covers a draft."""
-    dirs = [Path(cwd or os.getcwd(), x) for x in t[1:] if not x.startswith('-')]
-    if not dirs or ('--pr-only' not in t and any((d / 'issue.md').is_file() for d in dirs)):
+# A line bash reads exactly as written: a path, plain words, and output sent to a stream or a plain file. No quote, $,
+# backtick, glob, #, <, (, ;, | or & anywhere, so nothing on it runs first or hands post-fix.sh other directories.
+POST_FIX_LINE = re.compile(r'([A-Za-z0-9_./-]+)((?: [A-Za-z0-9_./@:+,=-]+)+)(?: [12]?>&[12]| [12]?>[A-Za-z0-9_./-]+)*')
+
+
+def _post_fix_opens_pr(cmd, cwd, repos):
+    """Whether cmd is the workspace's post-fix.sh alone, opening only a pull request on one of repos."""
+    line = POST_FIX_LINE.fullmatch(cmd.strip())
+    if not line or Path(cwd or os.getcwd(), line.group(1)).resolve() != (root() / 'scripts' / 'post-fix.sh').resolve():
+        return False
+    words = line.group(2).split()
+    if '--issue-only' in words:
+        return False
+    dirs = [Path(cwd or os.getcwd(), x) for x in words if not x.startswith('-')]
+    if not dirs or not all(d.is_dir() for d in dirs) \
+            or ('--pr-only' not in words and any((d / 'issue.md').is_file() for d in dirs)):
         return False
     try:
-        bodies = [d / 'pr-body.md' for d in dirs if (d / 'pr-body.md').is_file()]
-        heads = [re.search(r'^Target:\s*https://github\.com/([^/\s]+/[^/\s]+)/compare/', b.read_text(), re.M) for b in bodies]
+        bodies = [(d / 'pr-body.md').read_bytes() for d in dirs if (d / 'pr-body.md').is_file()]
     except OSError:
         return False
-    return bool(heads) and all(m and norm_repo(m.group(1)) in standing_publish_draft() for m in heads)
+    # The first Target line by newline alone, as post-fix.sh reads it.
+    targets = [next((x for x in b.split(b'\n') if x.startswith(b'Target:')), b'') for b in bodies]
+    heads = [re.match(rb'Target:\s*https://github\.com/([^/\s]+/[^/\s]+)/compare/', x) for x in targets]
+    return bool(heads) and all(m and norm_repo(m.group(1).decode()) in repos for m in heads)
 
 
 def _sends_finished_round(t, cwd):
@@ -745,10 +767,11 @@ def publish_words(cmd, cwd=None):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
             continue
         name = os.path.basename(t[0])
-        # A draft on a repository listed in standing_publish_draft waits for no word, per the workspace's *Standing words*.
-        pos = [x for x in t[1:] if not x.startswith('-')]
-        if name == 'post-fix.sh' and _post_fix_opens_draft(t, cwd):
+        # A pull request on a repository standing_publish lists and word_for_every_change does not, or a draft on one in
+        # standing_publish_draft, waits for no word, per the workspace's *Standing words*.
+        if name == 'post-fix.sh' and _post_fix_opens_pr(cmd, cwd, own | standing_publish_draft()):
             continue
+        pos = [x for x in t[1:] if not x.startswith('-')]
         # --record-read writes the body's hash into the local draft and exits before any call to GitHub.
         if name == 'post-fix.sh' and '--record-read' in t:
             continue
@@ -1131,7 +1154,7 @@ def refusal(cmd, payload):
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
         return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'
-    if why := merge_refused(cmd, needs):
+    if why := merge_refused(cmd, needs, payload):
         return why
     standing = {norm_repo(x) for x in standing_push()}
     draft_only, login = standing_push_draft(), own_login()

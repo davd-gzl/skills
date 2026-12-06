@@ -134,8 +134,8 @@ the workspace's own files.
    current turn, and the token is not the guard.** No push, branch, issue, pull
    request, comment or review; a fork the user owns is free, a push to it
    waiting for `push`, or the `post` whose draft links it, like every push the
-   `standing_push` list of `skills/consent.md`
-   does not name, the revised body, title and class label of the user's own
+   push lists `skills/consent.md` names in `workspace.json` do not cover, the
+   revised body, title and class label of the user's own
    open pull request the post that file gives them, each item of the
    Invariant 3 list in *Invariant exceptions* in the workspace `AGENTS.md` the
    post its row gives it,

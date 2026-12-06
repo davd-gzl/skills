@@ -71,6 +71,11 @@ class ClaudeHook(GateCase):
 class PublishWords(GateCase):
     """A publish, a push outside the standing list, a forced push and an AI marker wait for their word."""
 
+    def setUp(self):
+        super().setUp()
+        # Every pull request a body edit names is the user's own and open, unless a test says otherwise.
+        self.enterContext(mock.patch.object(gate, '_own_open', lambda repo, number: True))
+
     def turn(self, prompt, queued=()):
         """A transcript whose last turn opens on `prompt`; one opening on `/` is a slash command, recorded as the
         harness records one: `/ws:push delete` as <command-name>/ws:push</command-name> and
@@ -269,8 +274,16 @@ class PublishWords(GateCase):
     def test_writes_through_the_api_and_the_post_scripts_wait(self):
         for cmd in ('gh api repos/o/r/issues/1/comments -f body=x', "gh api graphql -f query='mutation{x}'",
                     './scripts/post-review.sh d.md', './scripts/post-replies o/r 5 d', 'gh issue create -R o/r -t t -b b',
-                    './scripts/post-fix.sh c', './scripts/post-fix.sh c --pr-only'):
+                    './scripts/post-fix.sh c', './scripts/post-fix.sh c --pr-only',
+                    './scripts/renote o/r 5 --worktree w'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        self.assertEqual(self.hook('./scripts/renote o/r 5 --worktree w --dry-run')[0], 0)
+        conf = json.loads((self.root / 'workspace.json').read_text()) if (self.root / 'workspace.json').exists() else {}
+        (self.root / 'workspace.json').write_text(json.dumps({**conf, 'standing_publish': ['me/own']}))
+        self.assertEqual(self.hook('./scripts/post-replies me/own 5 d')[0], 0, 'thread replies on a standing repository')
+        self.assertEqual(self.hook('./scripts/post-replies o/r 5 d')[0], 2)
+        self.assertEqual(self.hook('./scripts/post-replies --head me/own o/r 5 d')[0], 2, '--head takes a value')
+        self.assertEqual(self.hook('./scripts/renote o/r 5 --worktree w', prompt='/ws:post')[0], 0)
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:post')[0], 2, 'a merge takes merge, not post')
         for cmd in ('gh api -X DELETE repos/o/r/issues/5/labels/class:hardfork',
                     'gh api -X DELETE repos/o/r/pulls/5/requested_reviewers -f "reviewers[]=a"'):
@@ -814,7 +827,20 @@ class PublishWordsRoundNine(PublishWordsRoundEight):
 
     def test_the_rest_path_frees_the_body_alone(self):
         self.assertEqual(self.hook('gh api -X PATCH repos/o/r/pulls/68 -f title="fix: y"')[0], 2)
-        self.assertEqual(self.hook('for n in 67 68; do gh api --method PATCH repos/o/r/pulls/$n -F body=@new_$n.md; done')[0], 0)
+        self.assertEqual(self.hook('gh api --method PATCH repos/o/r/pulls/68 -F body=@new.md')[0], 0)
+        # A number the gate cannot read cannot be checked as the user's own open pull request.
+        self.assertEqual(self.hook('for n in 67 68; do gh api --method PATCH repos/o/r/pulls/$n -F body=@new_$n.md; done')[0], 2)
+
+    def test_a_body_edit_on_a_pull_request_not_the_users_own_open_one_waits(self):
+        with mock.patch.object(gate, '_own_open', lambda repo, number: False):
+            for cmd in ('gh pr edit 5 -R o/r --body x', 'gh api -X PATCH repos/o/r/pulls/5 -F body=@b.md'):
+                self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        self.assertEqual(self.hook('gh pr edit -R o/r --body x')[0], 2, 'no number to check')
+        checked = []
+        with mock.patch.object(gate, '_own_open', lambda repo, number: checked.append(number) or number == '1'):
+            self.assertEqual(self.hook('gh pr edit 5 -R o/r --body https://github.com/o/r/pull/1')[0], 2,
+                             'a link in the body is not the pull request edited')
+        self.assertEqual(checked, ['5'])
 
     def test_help_publishes_nothing(self):
         for cmd in ('./scripts/post-pr-review.py --help', './scripts/post-review.sh -h', './scripts/post --help',
@@ -883,8 +909,8 @@ class PublishWordsRoundEleven(PublishWordsRoundTen):
 
 
 class DraftPullRequestPush(GateCase):
-    """A draft pull request's branch goes up unasked on the user's own repository, and a ready one's waits for push
-    where the standing word covers drafts alone; no pull request, or no answer from GitHub, keeps the standing list's."""
+    """A draft pull request's branch goes up unasked on a repository standing_push_draft lists, and a ready one's waits
+    for push there; no pull request, or no answer from GitHub, keeps the standing list's."""
 
     turn, hook, repo = PublishWords.turn, PublishWords.hook, PublishWords.repo
 
@@ -892,7 +918,7 @@ class DraftPullRequestPush(GateCase):
         super().setUp()
         (self.root / 'workspace.json').write_text(json.dumps({
             'identities': {'public': {'name': 'Me'}},
-            'standing_push': ['me/private', 'me/fixes'], 'standing_push_draft': ['me/fixes']}))
+            'standing_push': ['me/private', 'me/fixes'], 'standing_push_draft': ['me/fixes', 'me/gno']}))
         self.calls = []
 
     def github(self, draft, parent='up/gno', on=None):
@@ -918,6 +944,32 @@ class DraftPullRequestPush(GateCase):
             self.assertEqual(self.push('https://github.com/me/gno.git', refspec='docs/x')[0], 0)
             self.assertEqual(self.push('https://github.com/me/gno.git', refspec='--force HEAD:docs/x')[0], 2,
                              'a forced push still waits for force')
+
+    def test_a_draft_branch_on_an_own_repository_standing_push_draft_does_not_list_waits(self):
+        with self.github(True, parent='', on='me/dotfiles'):
+            self.assertEqual(self.push('https://github.com/me/dotfiles.git')[0], 2)
+            self.assertEqual(self.push('https://github.com/me/dotfiles.git', prompt='/ws:push')[0], 0)
+
+    def test_a_standing_word_on_branches_alone_leaves_the_default_branch_waiting(self):
+        conf = json.loads((self.root / 'workspace.json').read_text())
+        (self.root / 'workspace.json').write_text(json.dumps({**conf, 'standing_push_branches': ['me/private']}))
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: 'main\n' if path == 'repos/me/private' else None):
+            self.assertEqual(self.push('https://github.com/me/private.git')[0], 0, 'a branch of its own')
+            rc, err = self.push('https://github.com/me/private.git', refspec='HEAD:refs/heads/main')
+            self.assertEqual(rc, 2)
+            self.assertIn('default branch', err)
+            self.assertEqual(self.push('https://github.com/me/private.git', refspec='HEAD:main', prompt='/ws:push')[0], 0)
+            for refspec in ('--all', '--branches', 'HEAD:heads/main'):
+                self.assertEqual(self.push('https://github.com/me/private.git', refspec=refspec)[0], 2, refspec)
+            self.assertEqual(self.hook('gh api -X PUT repos/me/private/contents/x.md -f message=m -f content=Y')[0], 2,
+                             'a contents write lands on the default branch')
+            self.assertEqual(self.hook('gh api -X PUT repos/me/private/contents/x.md -f message=m -f content=Y '
+                                       '-f branch=docs')[0], 0)
+            for extra in ('-F branch=@b.txt', '-f branch=docs -f branch=main', '-f branch=docs --input body.json'):
+                self.assertEqual(self.hook('gh api -X PUT repos/me/private/contents/x.md -f message=m -f content=Y '
+                                           + extra)[0], 2, extra)
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: None):
+            self.assertEqual(self.push('https://github.com/me/private.git', refspec='HEAD:main')[0], 2, 'no answer: main')
 
     def test_a_bare_push_asks_for_the_checked_out_branch(self):
         repo = self.repo('https://github.com/me/gno.git')

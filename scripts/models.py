@@ -14,8 +14,10 @@ import json
 import pathlib
 import sys
 
-# absolute, not resolve: a skills checkout linked into the consumer still finds the consumer's root.
-ROOT = pathlib.Path(__file__).absolute().parents[2]
+# absolute, not resolve: a skills checkout linked into the consumer still finds the consumer's root. Called through a
+# consumer's scripts/models.py link, the root is the directory above that scripts/.
+_CALLED = pathlib.Path(__file__).absolute()
+ROOT = _CALLED.parents[1] if _CALLED.is_symlink() and _CALLED.parent.name == 'scripts' else _CALLED.parents[2]
 DEFAULT = ROOT / 'models.json'
 
 

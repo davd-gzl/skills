@@ -1,5 +1,5 @@
 """models.py: a task picks its first available profile, and each review stage takes its model from models.json alone."""
-import contextlib, io, json, pathlib, shutil, sys, tempfile, unittest
+import contextlib, io, json, pathlib, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import models  # noqa: E402
 
@@ -59,6 +59,14 @@ class Models(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(models.main(['pick', 't']), 0)
         self.assertEqual(out.getvalue(), 'a claude-a claude max also:b\n', 'a profile\'s own effort overrides the task\'s')
+
+    def test_a_consumer_calling_through_its_scripts_link_reads_its_own_models_json(self):
+        (self.tmp / 'skills').symlink_to(pathlib.Path(models.__file__).resolve().parents[1])
+        (self.tmp / 'scripts').mkdir()
+        (self.tmp / 'scripts' / 'models.py').symlink_to('../skills/scripts/models.py')
+        for called in ('scripts/models.py', 'skills/scripts/models.py'):
+            run = subprocess.run([sys.executable, self.tmp / called, 'pick', 't'], capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, 'a claude-a claude high also:b\n'), called)
 
 
 if __name__ == '__main__':

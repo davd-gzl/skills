@@ -1,0 +1,19 @@
+{
+  "_doc": "Copy to models.json at the workspace root and set it to the models you can run, per models.md. A profile is one model: model, harness (claude for a claude-* model, else the CLI that runs it), variants (the effort levels that harness takes), ask (runs only on your word), available (false keeps a profile you cannot run yet, never picked) and effort (overrides the task's). A task lists the profiles it tries in order, those it runs also beside the chosen one, its effort, and why; these are the tasks the skills name, review_<stage> sets a review runner stage, and your own rules may add more. merge_judge lists exactly two judges. Without this file every step runs on the session's model. A rule names the task, never the model.",
+  "profiles": {
+    "light": {"model": "claude-sonnet-5-5"},
+    "main": {"model": "claude-opus-5-5"},
+    "heavy": {"model": "claude-fable-5-2", "ask": true},
+    "second": {"model": "<provider/model>", "harness": "<cli>", "variants": ["low", "medium", "high"], "available": false},
+    "third": {"model": "<provider/model>", "harness": "<cli>", "variants": ["low", "medium", "high"], "available": false}
+  },
+  "tasks": {
+    "wording": {"try": ["light", "main"], "effort": "medium", "why": "a subagent's wording"},
+    "read_check": {"try": ["light", "main"], "effort": "medium", "why": "a check that only reads and compares"},
+    "plan": {"try": ["main", "heavy"], "effort": "high", "why": "a plan"},
+    "build": {"try": ["light", "main", "heavy"], "effort": "high", "why": "a cheaper model builds a well-scoped plan"},
+    "judge": {"try": ["main", "heavy"], "effort": "medium", "why": "a judgment of what a rule, a design or code means"},
+    "review_cross_family": {"try": ["second"], "why": "the extra framing-A finder of a critical bundle, on another model family"},
+    "merge_judge": {"judges": ["second", "third"], "why": "the two reviewers the merger runs on a mechanical fix before it merges"}
+  }
+}

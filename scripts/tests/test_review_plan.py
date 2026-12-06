@@ -139,7 +139,7 @@ class Packing(unittest.TestCase):
         self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 2, launch)
         self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
         self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B |', launch)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 critical, 0 cross-family finders.', launch)
+        self.assertIn('Bundles: 1 of at most 800 lines of code, 0 critical, 0 cross-family finders.', launch)
         for old in ('planner', 'lines, reach', 'Angles'):
             self.assertNotIn(old, launch)
         self.assertNotIn('Angles', out.stdout)
@@ -147,7 +147,7 @@ class Packing(unittest.TestCase):
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--critical-path')
         self.assertIn('| 2 | find:all:B | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
+        self.assertIn('Bundles: 1 of at most 800 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))

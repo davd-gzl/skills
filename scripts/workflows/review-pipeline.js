@@ -188,12 +188,12 @@ const isHot = f => ((A.risk || {}).hot || []).includes(f)
 const byRisk = files => files.slice().sort((x, y) => (TIER_RANK[tierOf(x)] ?? 2) - (TIER_RANK[tierOf(y)] ?? 2))
 
 // The bundles, per Sizing in skills/review.md, cut by rule and never by an agent: the changed code files grouped by
-// directory, a Go package or a .gno one, merged in path order until the next group would pass finder.bundle_lines, 400;
+// directory, a Go package or a .gno one, merged in path order until the next group would pass finder.bundle_lines, 800;
 // a change under it is one bundle, and a directory over it splits by file. Tests and docs ride with the bundle whose
 // code shares the longest directory with them and never count. A bundle is critical where it holds a file the risk
 // table ranks hot, round risk's critical paths among them, or the change sits on a critical path, args.critical_path.
 // The changed files and their lines are the risk table's, args.file_lines.
-const BUNDLE_LINES = Number(FCFG.bundle_lines) || 400
+const BUNDLE_LINES = Number(FCFG.bundle_lines) || 800
 const DIFF_FILES = Object.keys(A.file_lines || {}).filter(f => !isGenerated(f))
 const linesOfFile = f => Number((A.file_lines || {})[f]) || 0
 function cutBundles() {

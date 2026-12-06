@@ -457,7 +457,7 @@ args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
     'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.path.abspath(S) + "/gocache")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
-    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
+    'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', **({'slice_pack': f'{S}/slices.md'} if '\n## ' in open(f'{S}/slices.md').read() else {}),
     'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))

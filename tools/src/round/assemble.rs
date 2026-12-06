@@ -237,6 +237,31 @@ fn band_rank(band: &str) -> usize {
         .unwrap_or(BAND_ORDER.len())
 }
 
+/// The reflector's groups of candidates naming one defect, each a list of `file:line`, from any
+/// verdicts file carrying `groups`, groups sharing a member joined as the runner joins them: the
+/// runner judges a group once, so its other members join the judged row.
+fn groups(files: &[(String, Value)]) -> Vec<Vec<(String, usize)>> {
+    let mut out: Vec<Vec<(String, usize)>> = Vec::new();
+    let listed = files
+        .iter()
+        .flat_map(|(_, v)| v.get("groups").and_then(Value::as_array).cloned().unwrap_or_default());
+    for g in listed {
+        let Some(g) = g.as_array() else { continue };
+        let mut merged: Vec<(String, usize)> = g.iter().map(|m| (text(m, "file"), number(m, "line"))).collect();
+        out.retain(|o| {
+            let touches = o.iter().any(|m| merged.contains(m));
+            if touches {
+                merged.extend(o.iter().cloned());
+            }
+            !touches
+        });
+        merged.sort();
+        merged.dedup();
+        out.push(merged);
+    }
+    out
+}
+
 /// The verdicts of every file, a later one on an index replacing the earlier.
 #[cfg(test)]
 fn verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
@@ -410,20 +435,24 @@ fn taken_at(taken: &[bool], c: &Candidate, cands: &[Candidate]) -> bool {
 
 /// Every row of the table: a row per verdict, its Check the one the judge ran, else the one the
 /// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED for a
-/// Nit or a Suggestion and PLAUSIBLE with its check still to run for anything above. Numbered by
-/// the verdict's index where the runner gave one, the rest after the highest.
+/// Nit or a Suggestion and PLAUSIBLE with its check still to run for anything above, except one
+/// grouped with a judged candidate, which joins that row's angle. Numbered by the verdict's index
+/// where the runner gave one, the rest after the highest.
 fn rows(
     verdicts: &[Verdict],
     cands: &[Candidate],
     dropped: &[Dropped],
+    groups: &[Vec<(String, usize)>],
     tiers: &HashMap<String, String>,
 ) -> Vec<Row> {
     let mut taken = vec![false; cands.len()];
+    let mut row_of = vec![None; cands.len()];
     let mut out = Vec::new();
     for v in verdicts {
         let joined = join_candidate(v, cands, &taken);
         if let Some(i) = joined {
             taken[i] = true;
+            row_of[i] = Some(out.len());
         }
         let cand = joined.map(|i| &cands[i]);
         // The check the judge says it ran, before the one the finder proposed: a judge that could
@@ -477,6 +506,17 @@ fn rows(
     for (i, c) in cands.iter().enumerate() {
         let settled = dropped.iter().any(|d| d.file == c.file && d.line == c.line);
         if taken[i] || settled {
+            continue;
+        }
+        let at = |f: &String, l: &usize| *f == c.file && *l == c.line;
+        let judged = groups
+            .iter()
+            .filter(|g| g.iter().any(|(f, l)| at(f, l)))
+            .flatten()
+            .find_map(|(f, l)| (0..cands.len()).find(|&j| taken[j] && cands[j].file == *f && cands[j].line == *l))
+            .and_then(|j| row_of[j]);
+        if let Some(r) = judged {
+            out[r].angle = format!("{} + {} at {}:{}", out[r].angle, c.angle, c.file, c.line);
             continue;
         }
         let small = c.band == "Nit" || c.band == "Suggestion";
@@ -1452,7 +1492,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         strip_local_paths(&mut cands, &mut verdicts, &mut dropped, repo);
         strip_local_paths(&mut [], &mut unused, &mut [], repo);
     }
-    let mut rows = rows(&verdicts, &cands, &dropped, &tiers);
+    let mut rows = rows(&verdicts, &cands, &dropped, &groups(&verdict_files), &tiers);
     rows.extend(orphans(&unused, &verdicts, &cands, &tiers));
     number_rows(&mut rows);
     if evidence {
@@ -1540,6 +1580,36 @@ mod tests {
         let got = verdicts(&files);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].state, "CONFIRMED");
+    }
+
+    #[test]
+    fn a_candidate_grouped_with_a_judged_one_joins_its_row_and_no_other() {
+        let cands = vec![("c/a.json".to_string(), serde_json::json!({"candidates": [
+            {"file": "pkg/a.go", "line": 10, "angle": "A", "summary": "cap skipped", "band": "Warning"},
+            {"file": "pkg/a.go", "line": 30, "angle": "B", "summary": "the same cap, reworded", "band": "Warning"},
+            {"file": "pkg/a.go", "line": 40, "angle": "B", "summary": "another defect", "band": "Warning"}
+        ]}))];
+        let verdict_files = vec![
+            ("v/g1.json".to_string(), serde_json::json!({"verdicts": [
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10}
+            ]})),
+            ("v/reflect.json".to_string(), serde_json::json!({"other_bugs": [], "groups": [[
+                {"index": 1, "file": "pkg/a.go", "line": 10}, {"index": 2, "file": "pkg/a.go", "line": 30}
+            ]]})),
+        ];
+        let (cands, dropped) = candidates(&cands);
+        let got = rows(&verdicts(&verdict_files), &cands, &dropped, &groups(&verdict_files), &HashMap::new());
+        let shape: Vec<(usize, &str, &str)> = got.iter().map(|r| (r.line, r.state.as_str(), r.angle.as_str())).collect();
+        assert_eq!(shape, vec![(10, "CONFIRMED", "A + B at pkg/a.go:30"), (40, "PLAUSIBLE", "B")]);
+    }
+
+    #[test]
+    fn groups_sharing_a_member_join_so_a_chained_member_reaches_the_judged_row() {
+        let m = |line: usize| serde_json::json!({"file": "pkg/a.go", "line": line});
+        let files = vec![("v/reflect.json".to_string(), serde_json::json!({"groups": [[m(20), m(30)], [m(10), m(20)], [m(40)]]}))];
+        let got = groups(&files);
+        let lines: Vec<Vec<usize>> = got.iter().map(|g| g.iter().map(|(_, l)| *l).collect()).collect();
+        assert_eq!(lines, vec![vec![10, 20, 30], vec![40]]);
     }
 
     /// A round directory with two finders' candidates, one reflector drop and two verifiers'

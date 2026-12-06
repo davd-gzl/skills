@@ -34,14 +34,13 @@ Five rules that outrank every skill and come before every task.
   its fix is written, every other action an Invariant keeps still waits for its
   word, and a finding in a review of someone else's pull request stays a review
   comment. A fix holding a call whose wrong pick costs more than redoing it asks
-  the user that call, per `skills/consent.md`. A request for ideas stays read-only.
+  the user that call, per `skills/consent.md`, except in the review loop of
+  `skills/review/own-pr.md`, which applies it. A request for ideas stays
+  read-only.
 
-  For every other bug fixed in the turn, this rule outranks the line of
-  `skills/review/own-pr.md` holding back a
-  fix to a defect predating the branch, and the ask clause of step 5 of *Fix*
-  in `skills/change.md`. It also outranks two phrases of the Automatic list
-  of `skills/consent.md`:
-  "only what that turn asked for" and "What that mode holds back still waits".
+  For every other bug fixed in the turn, this rule outranks the ask clause of
+  step 5 of *Fix* in `skills/change.md`, and the phrase "only what that turn
+  asked for" of the Automatic list of `skills/consent.md`.
   *Build what the task asks for* still bars every line the fix does not need.
 
 - **Build what the task asks for and nothing speculative, YAGNI and KISS.** Before building any

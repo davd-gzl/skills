@@ -3,9 +3,9 @@
 # Refuse text bound for a public repository that carries a secret or a private name.
 # The scan is scrub.sh's, beside this file: its secret shapes, read from its own line, and the
 # private_names of the consumer's workspace.json, whole words, any case. scrub.sh reads commits
-# only, so a script that sends text, post-review.sh among them, pipes it here first. Exit 1 on a
-# hit, naming each, or when the visibility cannot be read; 2 when no workspace is found to read
-# the names from; 0 otherwise, a private repository unscanned.
+# only, so a script that sends text, post-review.sh and the consumer's renote among them, pipes
+# it here first. Exit 1 on a hit, naming each, or when the visibility cannot be read; 2 when no
+# workspace is found to read the names from; 0 otherwise, a private repository unscanned.
 #
 #   ./scripts/scrub-text <owner/repo> [<file>]     the text on stdin, or in <file>
 #

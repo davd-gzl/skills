@@ -180,8 +180,8 @@ if (HARNESSES.has('vibe')) for (const r of REPOS) {
 }
 const TREES = [...new Set([...DIRS.filter(d => !inOut(d)), ...REPOS])]
 // The private-names list stays out: it names exactly what a stage must not learn.
-// Every file args names at any depth, a bundle's diff included, relative to the workspace or not, and the rules
-// directory; never another directory, which would open whole. Paths relative to the target, a bundle's files, the
+// Every file args names at any depth, the diffs included, relative to the workspace or not, and the rules
+// directory; never another directory, which would open whole. Paths relative to the target, the changed files, the
 // material and the risk table, are skipped: resolved here they would name the workspace's own file of that name.
 const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
 const paths = (v, k) => typeof v === 'string' ? (v && !/\s/.test(v) && v.length < 1024 ? [[v, k]] : [])

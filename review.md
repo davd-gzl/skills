@@ -20,10 +20,11 @@ One word per thing, everywhere in a round:
 
 - the *master* is the agent running this file: the user's session, or the orchestrator that session launched;
 - the *session* is the user's own session, the one that takes every word;
-- a *unit* is the changed code one set of finders reads together, per *Sizing*, tests and docs riding with it;
-- a *framing* is what one finder of a unit walks, A or B, per `review-finder/SKILL.md`;
+- a *bundle* is the changed code one set of finders reads together, per *Sizing*, tests and docs riding with it;
+- a *framing* is what one finder of a bundle walks, A or B, per `review-finder/SKILL.md`;
 - a *lead* is a `{file, line, question}` a finder returns, carried to the next round in `thin.json`;
-- a *finder* is a fresh agent running `review-finder/SKILL.md` over the units packed for it;
+- a *finder* is a fresh agent running `review-finder/SKILL.md` over the bundle packed for it;
+- a *cell* is one part of a finder's work, its framing over its files or one bound or topic it carries, which goes to `thin.json` when left unfinished;
 - a *candidate* is what a finder returns;
 - a *judge* is a fresh agent running `review-judge/SKILL.md`, never the finder of what it judges;
 - a *finding* is a candidate a judge kept;
@@ -45,7 +46,7 @@ targets wrap this per *Several targets* in `review/modes.md`.
 2. Run the *Re-review rounds* gate when a prior round exists; a base-only move ends the round there.
 3. *Reproduce the failure*.
 4. Run setup, per *Launch*.
-5. The runner cuts the units and sizes the finders by rule, per *Sizing*; on `critical` the bounds set the work.
+5. The runner cuts the bundles and sizes the finders by rule, per *Sizing*; on `critical` the bounds set the work.
 6. Print the plan, its finder table and its cost, per *Cost*.
 7. Answer *Design first*, which may end the turn here. The orchestrator stops here and hands back, per *The orchestrator agent*.
 8. Launch the run, per *Launch*. A target fixing a reported vulnerability launches with its bounds grouped, per *The critical pass*.
@@ -60,7 +61,7 @@ targets wrap this per *Several targets* in `review/modes.md`.
 17. Hand over, per *Handover*. The orchestrator stops here a second time.
 
 Steps 5, 6 and 8 run in the runner, and `args.plan_only` stops it after step
-6, returning the units and the finder table. Without the runner, the master launches each finder and judge itself on its
+6, returning the bundles and the finder table. Without the runner, the master launches each finder and judge itself on its
 folder skill.
 
 ## The orchestrator agent
@@ -82,23 +83,23 @@ resumes there:
 
 A preset sets the finders and which `scripts/test-check` bands are kept. Of its
 angle list the runner reads only `catalog`, `claims` and `page`, and a list
-holding no angle but `claims` or `page` runs no code finder. The word picks it: `review quick` takes `quick`, `review`
+holding no angle but `claims` or `page` runs no code finder. The word picks it: `review light` takes `light`, `review`
 takes `standard`, `review deep` takes `deep`, and a security concern takes
 `critical`, per *The critical pass*.
 
 | Preset | Finders |
 | --- | --- |
-| `quick` | one a unit, on both framings, `second: false`; test-check's candidates below Warning dropped |
-| `standard` | framings A and B a unit, and a critical unit's extras, per *Sizing* |
+| `light` | one a bundle, on both framings, `second: false`; test-check's candidates below Warning dropped |
+| `standard` | framings A and B a bundle, and a critical bundle's extras, per *Sizing* |
 | `deep` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
 | `critical` | the bound finders alone, the bounds written from the advisory |
 
 Every finder returns Criticals and Warnings alone. Every changed line is read
 but a generated or lock file's, by the risk table's kind, and a file the
-catalog lists under `## Excluded`: the units cover the rest of the diff. One framing a unit asks the catalog lines of its
-sections as questions, B on a critical unit, every run of it, and A
+catalog lists under `## Excluded`: the bundles cover the rest of the diff. One framing a bundle asks the catalog lines of its
+sections as questions, B on a critical bundle, every run of it, and A
 elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
-shallow finder's units, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
+shallow finder's cells, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
 handover. A test file rides with the code it tests: on a Go change
 `scripts/test-check` measures the coverage of the changed lines and checks each
 new test pins at the base, and its candidates go to the judge; on any other,
@@ -111,23 +112,23 @@ names it. Claims runs on no preset.
 
 A rule cuts the round, never an agent and never the word:
 
-- The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.unit_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *units*. A change under it is one unit, never split; a directory over it splits by file. Tests and docs ride with the unit whose code shares the longest directory with them.
-- A unit is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
-- Each unit is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical unit B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. Never more than `finder.max_per_unit`, five. `quick` keeps one finder a unit, on both framings. A critical unit's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
+- The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *bundles*. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
+- A bundle is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
+- Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. That finder runs only under `run-local.mjs`, the one runner that starts another provider's CLI: under the Workflow tool it returns nothing, and the bundle's thin cell names it. Never more than `finder.max_per_bundle`, five. `light` keeps one finder a bundle, on both framings. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
 - A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
 ### Judging
 
-- **Every candidate gets a check, a run and a verdict of its own; no run settles two.** A finder's candidates on one file share a judge, on `review-judge/SKILL.md`, up to `verifier.batch` in `scripts/workflows/review-pipeline.json`, three, so it reads the file and builds its package once; a candidate alone on its file has a judge of its own. Each batch starts as the finder that raised it returns, never waiting on the reflector. A judge asks whether each candidate is real: a run that shows it promotes it, a check it could not build never demotes it, and a REFUTED verdict quoting neither a run's output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical unit stays on the result under `refuted_critical`.
+- **Every candidate gets a check, a run and a verdict of its own; no run settles two.** A finder's candidates on one file share a judge, on `review-judge/SKILL.md`, up to `verifier.batch` in `scripts/workflows/review-pipeline.json`, three, so it reads the file and builds its package once; a candidate alone on its file has a judge of its own. Each batch starts as the finder that raised it returns, never waiting on the reflector. A judge asks whether each candidate is real: a run that shows it promotes it, a check it could not build never demotes it, and a REFUTED verdict quoting neither a run's output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical bundle stays on the result under `refuted_critical`.
 - The reflector, a fresh agent on the same skill, reads the union once every finder but the cross-family one has returned: the leads first, then the completeness question, each catalog line of the touched sections that no candidate covers included, each answer a candidate with its check. Each candidate it adds goes to the judges like the rest. Each other real bug a judge reports on a line no candidate holds goes to one more wave of judges; what that wave reports stays on the result's `other_bugs`, judged by nobody.
 
 ### Cost
 
-- **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `quick` unless the user names another word.
+- **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `light` unless the user names another word.
 - `./scripts/review-plan.py --preset <word> --diff <repo> <base> <head>` prints the projection in dollars that the launch reply carries.
 - **A projection past the ceiling in `skills/reply.md` goes to the user before the launch.** Below it, the round launches on the review word in the same turn: no question about cost, shape or preset goes to the user. A doubtful design talks first, per *Design first*.
-- Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `quick` and more targets, a quiet stretch the `deep` word.
+- Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `deep` word.
 
 ## Prepare
 
@@ -196,19 +197,19 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 | Command | Exit | Action |
 | --- | --- | --- |
-| `./scripts/review-setup.sh <head worktree> <base worktree> <scratch> --preset <word> --repo <owner/name> --target <text> --round-dir <dir> --suite-min <minutes> --prebuilt <tool> --model <session model>`, plus `--catalog <file>`, `--delta <project review.md>`, `--analyzers <file>`, `--own-commits <sha> ...`, `--group <text> --topic <text> ...` and `--notes <text>` where they apply | 0 | paste the table it prints, whole, in the launch reply and every reply before the launch |
+| `./scripts/review-setup.sh <head worktree> <base worktree> <scratch> --preset <word> --repo <owner/name> --target <text> --round-dir <dir> --suite-min <minutes> --prebuilt <tool> --model <session model>`, plus `--catalog <file>`, `--delta <project review.md>`, `--critical-path`, `--analyzers <file>`, `--own-commits <sha> ...`, `--group <text> --topic <text> ...` and `--notes <text>` where they apply | 0 | paste the table it prints, whole, in the launch reply and every reply before the launch |
 | | 2 | fix what its message names, an argument, a stale `round` binary to rebuild, a disk under its floor to free, and run it again |
 | | 1 | a step failed: read the output above the message, fix the cause, run it again |
 | `./scripts/workflows/args-script.py <scratch>/args.js <scratch>/args.json [<key>=<file.json> ...]` | 0 | after any edit to `args.json` |
 | Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
 
-- `--preset` takes `quick`, `review`, `deep`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
-- Set `args.critical_path` true where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*.
+- `--preset` takes `light`, `standard`, `deep`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
+- Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.
 - **No author claim reaches a finder** but those two. The points a description tabulates as weighed go in `args.author_points`, for the claims finder alone, and none where the danger pass of *Prepare* fires. `--notes` carries the master's runs and the user's words, never the author's.
 - `args.finders_only` stops the run once the finders return, judging nothing, to measure the finders alone; `args.skip_judges` stops it after the reflector; `args.only_finders` runs only the finders it names by label, a measurement rerun. Each still stops on a disclosure.
-- The orchestrator's first run sets `args.plan_only`, and its relaunch clears it: a rule cuts the units, so the relaunch packs the same finders. A re-review round passes `prior_checks=<scratch>/prior.json prior_applied=<scratch>/applied.json` too, and a resume passes the same `args`.
+- The orchestrator's first run sets `args.plan_only`, and its relaunch clears it: a rule cuts the bundles, so the relaunch packs the same finders. A re-review round passes `prior_checks=<scratch>/prior.json prior_applied=<scratch>/applied.json` too, and a resume passes the same `args`.
 - Without the Workflow tool, run `node scripts/workflows/run-local.mjs <args.json> --runner scripts/workflows/review-pipeline.js --model <session model> --variants <its effort variants, lowest first>`; a harness with neither runs the stages serially in the master, and the round note names which ran.
 - Launch or resume the run only from a turn whose message asks for the round: every stage obeys that turn's message over the runner's prompt.
 - Hand a stage the lines it needs from a vulnerability write-up, a prior security round or an exploit, never the whole file.
@@ -237,7 +238,7 @@ it, and so does a pass run after a round per *The critical pass*.
 | `stopped` on the disk floor | free space, then resume the run with `args.disk_retry` raised by one |
 | the `round assemble` command | step 11 |
 | `other_bugs`, the bugs judges reported beside their verdicts | name each that no verdict settled in the handover's "Decisions needed", with its check |
-| `thin`, the cells left thin: a unit unfinished, a dead or shallow finder's units, a code file no run of a framing read, a bound no run covered, a lead | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
+| `thin`, the cells left thin: a cell unfinished, a dead or shallow finder's cells, a code file no run of a framing read, a bound no run covered, a lead | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
 
 - **A verdict of UNVERIFIED on a file the judge was refused is a hold for the user**, named as a refusal in the handover; no rerun clears it.
 
@@ -245,7 +246,7 @@ it, and so does a pass run after a round per *The critical pass*.
 
 - **A finding exploitable against merged or deployed code goes to the user before any draft, per Invariant 6 of `skills/core.md`**: a CONFIRMED finding the merge base shares on deployed code, a finder's candidate carrying `disclosure` true, and a judge's report opening on `Disclosure` alike. Nothing is drafted for the author, and the finding goes alone at the top of the handover with no repro steps. Write the run's `disclosure` list to `<round dir>/disclosure.json` as `{"disclosures": [...]}` before anything else, which the post's lock reads. The round directory stays uncommitted until the user decides, overriding step 15 and the orchestrator's stops.
 - A pre-existing defect is in scope in the cases *Older defects* in `review-judge/calibration.md` names, the draft naming the sweep or the freeze. A defect the new path reaches is the branch's own symptom, opened per the Opener step of *Building each inline comment* in `skills/review-comment.md`. Read the diff, never recall: promoting something to a security boundary, or adding a test asserting the behaviour, is the first case, and the verdict moves with it.
-- A pre-existing defect found while reviewing, in scope or not, goes the same turn to an issue draft per `skills/issue.md`, or to the audit tracking the project's delta names, never only a row in `claims.md`. First search the open pull requests for its fix, the user's own first, `gh pr list -R <repo> --author @me --state open`, then its symbol: a fix already open turns the finding into a link to it.
+- A pre-existing defect found while reviewing, in scope or not, first gets a search for an open pull request fixing it, in the repository and in each upstream the project's `AGENTS.md` names, the user's own first, by the file's path and by the defect's symbol: `gh pr list -R <repo> --state open --search <path>` and `gh search prs --repo <repo> --state open <symbol>`. Run the finding's repro at each hit's head: where it no longer fails, the finding ships `SKIP` with `Not posted: <pull request URL> fixes it at <sha>`, and no issue is drafted. Where nothing is found, or the repro still fails, it goes the same turn to an issue draft per `skills/issue.md`, or to the audit tracking the project's delta names, never only a row in `claims.md`.
 
 ## Assembling the round
 
@@ -314,6 +315,10 @@ Before the handover, run `./scripts/review-retro.py <workflow-dir> --model
 that table and the run's notifications, never from memory:
 
 - what failed, every agent the retro names on its exit 1 among it, and what worked, each with its turns per model;
+- who found what: the table of `./scripts/review-tally.py <round dir> --metrics <the consumer's agent metrics>`, naming each angle that raised nothing, beside its finders' turns and context;
+- the measured cost and minutes against the projection setup printed;
+- each key of `_unmeasured` in `scripts/workflows/review-pipeline.json`, its value and what this round says of it, from the tally and the retro table, per the reading the key names: keep, or a proposed value with this round as its evidence, changed on the user's word;
+- every property of the change itself, unchanged output or a claimed bound, that ended under `dropped` or as a finder's clearing with no run behind it: a gap of the round, named as one;
 - the hit rate per tier, against the risk table; a tier whose rate is not above the next one's is a weight to revisit in `round risk`;
 - one upgrade to the round with its estimate per *A change to the run's shape* in `skills/authoring.md`, applied or filed as that file says;
 - where the consumer carries an agent-metrics script, every agent's row in its metrics store, added from `<workflow dir>/agent-*.jsonl` for a round the harness hook missed.
@@ -356,7 +361,7 @@ this is where each acts in the round.
 
 | Word | Acts at |
 | --- | --- |
-| `quick`, `deep` | *Presets* |
+| `light`, `deep` | *Presets* |
 | `ai` | the session, after the orchestrator's second stop, on the conditions the command's file names |
 | `all` | *Several targets* in `review/modes.md` |
 | `plan` | *Briefing and simplify* in `review/modes.md` |

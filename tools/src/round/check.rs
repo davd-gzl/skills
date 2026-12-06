@@ -8,7 +8,8 @@
 //! CI, a flake or a rebase, a verdict or a sha in `overview.md`, and an `overview.md` without its
 //! `## TLDR` section are hits too, and so is a review draft whose line 1 is not its title, whose
 //! event is not the verdict's default, or whose Body names an anchored `path:line`. A round with
-//! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` naming a defect
+//! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` from its
+//! `## Completeness` heading on naming a defect
 //! older than the branch with no issue, no pull request and no disclosure beside it is a hit, since
 //! a row there is where such a finding dies, per *Disclosures and older defects* in review.md. One row per hit
 //! into `<round dir>/check.md`,
@@ -421,10 +422,15 @@ static ACCOUNTED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bnone\b|disclosure|issue\.md|/issues/\d+|/pull/\d+|[\w-]+/[\w-]+#\d+").unwrap()
 });
 
-/// Every bullet of `claims.md` naming an older defect that nothing accounts for.
+/// Every bullet of `claims.md` naming an older defect that nothing accounts for. What sits above
+/// `## Completeness` is `round assemble`'s, the judges' own words that review.md keeps as written, so
+/// only the master's lines from that heading on are read; a file without the heading is read whole.
 fn older_defects(text: &str) -> Vec<Hit> {
-    prose_lines(text)
+    let lines = prose_lines(text);
+    let from = lines.iter().position(|(_, c)| c.trim_end() == "## Completeness").unwrap_or(0);
+    lines
         .into_iter()
+        .skip(from)
         .filter(|(_, c)| c.starts_with("- ") && OLDER_DEFECT.is_match(c) && !ACCOUNTED.is_match(c))
         .map(|(line, _)| Hit {
             file: "claims.md".to_string(),
@@ -515,6 +521,20 @@ mod tests {
         .map(|h| h.line)
         .collect();
         assert_eq!(what, vec![1]);
+    }
+
+    #[test]
+    fn an_older_defect_in_the_tool_s_rows_above_completeness_is_not_a_hit_and_one_below_it_is() {
+        let what: Vec<_> = older_defects(
+            "## Findings\n\n\
+             - Check: Render it at the head and the merge base; the same output marks it pre-existing.\n\
+             \n## Completeness\n\n\
+             - A cached closer predates the branch.\n",
+        )
+        .into_iter()
+        .map(|h| h.line)
+        .collect();
+        assert_eq!(what, vec![7]);
     }
 
     #[test]

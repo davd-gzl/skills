@@ -32,7 +32,7 @@ whose head repository is not its base repository:
    label it `held`, comment one line `Needs a human: <why>`, and stop there.
 2. **Judges.** This step is rebuilt on the finder and judge skills before the
    merger is enabled: the finder skill needs a round directory, a blanked copy
-   and units, which the merger does not produce. The two profiles the
+   and bundles, which the merger does not produce. The two profiles the
    `merge_judge` task of `models.json` lists under `judges`. For each, launch
    a fresh agent on its profile with the
    `review-finder` skill and every angle that skill names, its target the

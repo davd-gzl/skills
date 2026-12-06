@@ -3,7 +3,7 @@ description: Fix an issue or finding on the fork, nothing pushed; ai fixes every
 argument-hint: "[ai|quick] <issue, finding or pull request>"
 disable-model-invocation: true
 ---
-Fix per *Fix* in `skills/change.md`, its step 10 a `/ws:review quick` of the fix's own diff, never the whole branch, and push nothing unless `ai` or `quick` leads: $ARGUMENTS
+Fix per *Fix* in `skills/change.md`, its step 10 a `/ws:review light` of the fix's own diff, never the whole branch, and push nothing unless `ai` or `quick` leads: $ARGUMENTS
 
 - `ai`, then a pull request the user authored: apply every reviewer comment on it per *Fix*, push, revise the body, answer each thread behind the AI marker per `skills/review-comment.md`, and re-request each reviewer still requesting changes, nothing asked on the way. A rule's hold, an unsure read or a point left unapplied, still holds that reply and goes to the user.
 - `quick`: once the fix's handover is written, land it in the same turn, nothing asked on the way; beside `ai` it runs as `ai` alone. Where every condition before the push holds, commit and push it as `/ws:push` does. On a repository that *Where a push goes* in `skills/git.md` sends straight to its default branch, that push is the landing. Elsewhere, open its pull request or update the one it fixes, mark a draft ready as `commands/ws/merge.md` says, and merge it once its checks pass and the merge's conditions hold. A failing condition, a rule's hold, an unsure read or a disclosure included, stops there and goes to the user with the condition that failed: before the push nothing is pushed, as `/ws:fix` alone ends; after it the pull request stays open and unmerged.

@@ -1075,16 +1075,6 @@ fn findings_md(
     let blocks = blocks(rows);
     let skipped = blocks.iter().filter(|b| block_skips(b)).count();
     let refuted = rows.iter().filter(|r| r.state == "REFUTED").count();
-    let mut out = format!(
-        "# Findings in posting order, from round assemble: {} to post, {skipped} SKIP, {refuted} refuted kept out\n",
-        blocks.len() - skipped
-    );
-    if !misses.is_empty() {
-        out.push_str("\n## Anchors that miss at the head\n\n");
-        for m in misses {
-            out.push_str(&format!("- {m}\n"));
-        }
-    }
     let in_diff = |b: &&Vec<&Row>| {
         let r = b[0];
         if hunks.is_empty() {
@@ -1108,6 +1098,27 @@ fn findings_md(
         }
     };
     let outside: Vec<&Vec<&Row>> = blocks.iter().filter(|b| !section(b)).collect();
+    // Two findings on one line share one section, so the header counts findings, the anchors
+    // they sit under and the Body bullets, which anchor on no line.
+    let findings = rows.len() - refuted;
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let bullets = if outside.is_empty() {
+        String::new()
+    } else {
+        format!(" and {}", plural(outside.len(), "body bullet"))
+    };
+    let mut out = format!(
+        "# Findings in posting order, from round assemble: {} under {}{bullets}, of which {} to post, {skipped} SKIP; {refuted} refuted kept out\n",
+        plural(findings, "finding"),
+        plural(blocks.len() - outside.len(), "anchor"),
+        blocks.len() - skipped
+    );
+    if !misses.is_empty() {
+        out.push_str("\n## Anchors that miss at the head\n\n");
+        for m in misses {
+            out.push_str(&format!("- {m}\n"));
+        }
+    }
     if !outside.is_empty() {
         out.push_str("\n## Body\n\n");
         for block in outside {
@@ -1497,7 +1508,7 @@ fn summary(
     let blocks = blocks(rows);
     let skipped = blocks.iter().filter(|b| block_skips(b)).count();
     format!(
-        "assemble: {} rows from {} verdict files and {} candidate files: {} CONFIRMED, {} PLAUSIBLE, {} REFUTED, {} UNVERIFIED, {} settled by a finder; {} to post, {} SKIP; claims.md and findings.md written",
+        "assemble: {} rows from {} verdict files and {} candidate files: {} CONFIRMED, {} PLAUSIBLE, {} REFUTED, {} UNVERIFIED, {} settled by a finder; anchors {} to post, {} SKIP; claims.md and findings.md written",
         rows.len(),
         verdict_files.len(),
         cand_files.len(),
@@ -1729,7 +1740,7 @@ mod tests {
             "{findings}"
         );
         assert!(
-            findings.contains("1 to post, 2 SKIP, 1 refuted kept out"),
+            findings.contains("3 findings under 3 anchors, of which 1 to post, 2 SKIP; 1 refuted kept out"),
             "{findings}"
         );
     }
@@ -1890,7 +1901,7 @@ mod tests {
         let (_, claims, findings) = run_on(&round, &[]);
         assert!(claims.contains("| UNVERIFIED | Nit | pkg/b.go:4 |"), "{claims}");
         assert!(findings.contains("## SKIP pkg/b.go:4 · Nit\n"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 1 to post, 2 SKIP,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 3 findings under 3 anchors, of which 1 to post, 2 SKIP;"), "{findings}");
     }
 
     #[test]
@@ -1930,7 +1941,7 @@ mod tests {
         assert_eq!(claims.matches("| pkg/team.go:87 |").count(), 2, "{claims}");
         assert_eq!(findings.matches("## pkg/team.go:87").count(), 1, "{findings}");
         assert!(findings.contains("## pkg/team.go:87 · Warning\nState: CONFIRMED, band: Warning, angle: lines\nTL;DR: accepted\nCheck: go test -run TestUpper\nEvidence: TestUpper: FAIL\nState: CONFIRMED, band: Nit, angle: reach\nTL;DR: locked\n"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 2 to post, 0 SKIP,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 3 findings under 2 anchors, of which 2 to post, 0 SKIP;"), "two findings share pkg/team.go:87: {findings}");
     }
 
     #[test]
@@ -1947,7 +1958,7 @@ mod tests {
         assert!(!findings.contains("## locales/en/settings.json"), "{findings}");
         assert!(findings.contains("\n## Body\n\n- Warning: locales/en/settings.json:25 [gh](https://x/blob/abc/locales/en/settings.json#L25), outside the diff, so no anchor\n  State: CONFIRMED, band: Warning, angle: \n  TL;DR: the label still names the old setting\n"), "{findings}");
         assert!(findings.contains("\n## pkg/a.go:12 [gh]"), "{findings}");
-        assert!(findings.starts_with("# Findings in posting order, from round assemble: 2 to post,"), "{findings}");
+        assert!(findings.starts_with("# Findings in posting order, from round assemble: 4 findings under 3 anchors and 1 body bullet, of which 2 to post,"), "{findings}");
     }
 
     #[test]
@@ -1970,6 +1981,7 @@ mod tests {
         assert!(findings.contains("\n## pkg/a.go:12"), "{findings}");
         assert!(findings.contains("- Nit: pkg/a.go:40, outside the diff, so no anchor"), "{findings}");
         assert!(!findings.contains("\n## pkg/a.go:40"), "{findings}");
+        assert!(findings.lines().next().unwrap().contains(" anchors and 1 body bullet, of which "), "{findings}");
     }
 
     /// The fixture's head made a git repository whose one commit after the base changes

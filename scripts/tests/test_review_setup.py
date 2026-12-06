@@ -91,11 +91,33 @@ class Setup(unittest.TestCase):
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
         launch = r.stdout[r.stdout.index('| Stage | Model'):]
-        self.assertIn('| Finder | Label | Kind | Files | Code lines | Units |', launch)
-        self.assertIn('| planner |', launch)
-        self.assertIn('| skipped |', launch[launch.index('| planner |'):].split('\n')[0] + ' |')
+        self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
+        self.assertNotIn('| planner |', launch)
+        self.assertNotIn('Angles the word runs', r.stdout)
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
         self.assertNotIn('No target', r.stdout)
+
+    def test_the_critical_path_and_the_round_tool_reach_the_args_and_the_trees_line_counts_the_cross_family_finders(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
+                                                            'tasks': {'review_cross_family': {'try': ['x']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        args = json.load(open(self.scratch / 'args.json'))
+        self.assertEqual(args['round_bin'], os.path.realpath(self.root / 'skills' / 'scripts' / 'round'), 'the round setup checked')
+        self.assertNotIn('critical_path', args)
+        self.assertIn(':: trees: no finder runs on other-large: only a critical bundle\'s extra finder takes it, and this round packs none', r.stdout)
+        r = self.setup('--critical-path')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['critical_path'], True)
+        self.assertIn(':: trees: 1 more finder runs on other-large, one over each critical bundle, under run-local.mjs alone', r.stdout)
+        self.assertIn('| B, bound angle |', r.stdout)
+        self.assertIn('| A, on other-large |', r.stdout)
+        # light packs one finder a bundle and no cross-family one, critical or not.
+        r = self.setup('--critical-path', '--preset', 'light')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: trees: no finder runs on other-large', r.stdout)
+        self.assertNotIn('on other-large, one over each critical bundle', r.stdout)
+        self.assertNotIn('| A, on other-large |', r.stdout)
 
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'
@@ -187,7 +209,7 @@ class Setup(unittest.TestCase):
 
     @staticmethod
     def finder_rows(out):
-        # The finder table runs from its header to the first blank line; the bundles table below it has numbered rows too.
+        # The finder table runs from its header to the first blank line; a table below it may have numbered rows too.
         table = out[out.index('| Finder | Label | Kind'):].split('\n\n', 1)[0]
         return [l for l in table.splitlines() if re.match(r'\| \d+ \| ', l)]
 
@@ -196,7 +218,7 @@ class Setup(unittest.TestCase):
         # The catalog angle runs only where a catalog is named, so the plan's finder rows and the runner's finders agree
         # with and without one, on every general preset.
         catalog = self.dir / 'catalog.md'; catalog.write_text('# Catalog\n\n## Bounds\nEvery bound is proven.\n')
-        for extra in ((*p, *c) for p in (('--preset', 'quick'), ('--preset', 'standard'), ('--preset', 'deep')) for c in ((), ('--catalog', str(catalog)))):
+        for extra in ((*p, *c) for p in (('--preset', 'light'), ('--preset', 'standard'), ('--preset', 'deep')) for c in ((), ('--catalog', str(catalog)))):
             r = self.setup(*extra)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual([l.split('|')[2].strip() for l in self.finder_rows(r.stdout)], [label for label, _ in self.runner_finders()], f'{extra}: {r.stdout}')
@@ -380,7 +402,7 @@ class Setup(unittest.TestCase):
         self.assertFalse(log.exists())
 
     def test_the_launch_words_name_their_presets(self):
-        for word, preset in (('review', 'standard'), ('quick review', 'quick'), ('deep', 'deep')):
+        for word, preset in (('review', 'standard'), ('light review', 'light'), ('deep', 'deep')):
             r = self.setup('--preset', word)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.load(open(self.scratch / 'args.json'))['preset'], preset)

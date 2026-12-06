@@ -16,8 +16,10 @@ or compared.
   what one target measured.
 - `old-review/`: the review as it ran before the master with finder and judge
   skills replaced it, `review.md` with its side files, `review-modes.md` and
-  `review-solo/`, taken from the commit the rewrite branched from. Its links to
-  other skills point at files that have since moved.
+  `review-solo/`, taken from the commit the rewrite branched from, and
+  `dispatch.rs`, the `round dispatch` subcommand that cut its bundles by
+  category, out of the build. Its links to other skills point at files that
+  have since moved.
 - `chat-register/`: the harness that chose the Short form wording of
   `short-form.md` on 2026-09-06, candidate wordings against no rule and against
   the caveman plugin on that plugin's benchmark prompts, word metrics and a

@@ -56,7 +56,7 @@ def first_model(name, models=None):
 
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
-    model, review_cross_family the model of a critical unit's extra framing-A finder, as stages.cross_family.
+    model, review_cross_family the model of a critical bundle's extra framing-A finder, as stages.cross_family.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
     no stage. A stage no task names runs on the session's model, as before."""
     models = models or load()

@@ -118,17 +118,23 @@ def cost_line(agents, session_model):
     consumer's workspace.json carries; a model with no row there is priced at the session model's and named."""
     root = workspace_root()
     if root is None:
-        return 'Measured cost: no workspace found, so no rate table; set WORKSPACE_ROOT'
+        return ('Measured cost: none, since no workspace was found to read rates from: WORKSPACE_ROOT is unset, this file '
+                'was not called through a workspace\'s scripts/ link, and no directory above the current one mounts this '
+                'skills checkout; set WORKSPACE_ROOT to the workspace')
     try:
         r = json.load(open(os.path.join(root, 'workspace.json')))['rates']
         rates = r['per_million']
     except (OSError, ValueError, KeyError):
-        return 'Measured cost: no rate table in workspace.json'
+        return f'Measured cost: none, since {os.path.join(root, "workspace.json")} holds no rates.per_million table'
     tokens = collections.defaultdict(collections.Counter)
     for a in agents.values():
         for model, t in a['by_model'].items(): tokens[model].update(t)
     fallback = session_model if session_model in rates else max(tokens, key=lambda m: tokens[m]['out'], default=None)
     unpriced = sorted(m for m in tokens if m not in rates)
+    # A turn priced at nothing reads as a cheap round: with no row for its model and none for the fallback, say so.
+    if fallback not in rates and unpriced:
+        return (f'Measured cost: none, since workspace.json has no rates row for {", ".join(unpriced)}'
+                f' and --model names {"no model" if not session_model else session_model + ", which has none either"}')
     total = 0.0
     for model, t in tokens.items():
         m = rates.get(model) or rates.get(fallback)

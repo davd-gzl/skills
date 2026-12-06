@@ -18,7 +18,7 @@ change reaches across the trees it ships to. Step 8 of *Fix* in
 - A pass run after a round closes takes the `critical` preset, its surviving bounds grouped the same way: no general angle, the judges over every candidate.
 - The pass records itself in `critical-<n>/` inside the round it closes, `args.parent_round` naming that round, which `./scripts/review-setup.sh` sets where its `claims.md` is on disk, and `args.critical_pass` numbering it; a round under the preset with no `claims.md` there is a first round and writes into its own directory. The master appends the verdicts to the round's `claims.md` under `## Critical pass <n>` and the kept findings to the round's draft, or to its `findings.md` in an own-PR round, rewriting neither.
 - Pass the round's own `prior_checks`, and print the cost first with `./scripts/review-plan.py --preset critical` and its groups.
-- Another model family reads the change only as the extra framing-A finder of a critical unit, per *Sizing* in `skills/review.md`, and never on the `critical` preset, which runs no code finder.
+- Another model family reads the change only as the extra framing-A finder of a critical bundle, per *Sizing* in `skills/review.md`, and never on the `critical` preset, which runs no code finder.
 - **Run another pass while the last one returned a candidate the judge banded above Nit.** Stop at two whatever the second returns, and name in the round note which bound is left standing on one pass.
 - A bound the round already broke is a finding, never a topic.
 - A review the user keeps to one concern, security for one, runs `--preset critical` with the concern's bounds grouped as above and `finder.angles` empty.

@@ -32,6 +32,6 @@ Limits:
   one of five on question-shaped hypotheses.
 
 Changes: the review runner runs the second family as one extra finder on a
-critical unit, per *Sizing* in `skills/review.md`, and never as a judge,
+critical bundle, per *Sizing* in `skills/review.md`, and never as a judge,
 since it confirmed 5 of the 10 findings the Claude judges refuted, on one run
 each. Re-measure when a new second-family model is set.

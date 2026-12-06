@@ -10,14 +10,16 @@ before a colon with a trailing number dropped, so topic3 counts as topic; with
 no row, the file's stem. The reflector's additions, verdicts/reflect.json,
 count as the angle reflect.
 
-Per angle: the rounds it ran in, its finders, the lines it raised, and of those
-the lines a judge left CONFIRMED as a Critical or a Warning, the share no other
-angle of the same round raised within three lines (unique), the lines judged
-REFUTED, and the lines the author acted on, read from the Outcomes table that
+Per angle: the rounds it ran in, its finders, the findings it raised, and of those
+the ones a judge left CONFIRMED as a Critical or a Warning, the share no other
+angle of the same round raised within three lines (unique), the ones judged
+REFUTED, and the ones the author acted on, read from the Outcomes table that
 ./scripts/review-outcomes.py --write puts in claims.md: fixed, resolved or
-changed. A line takes the strongest state any verdict on it gave, CONFIRMED over
-PLAUSIBLE over UNVERIFIED over REFUTED. Acted on counts only posted findings, and
-no table here sees a defect no finder raised.
+changed. A finding takes the strongest verdict within three lines of it,
+CONFIRMED over PLAUSIBLE over UNVERIFIED over REFUTED; where the runner's
+result.json names the finder behind each confirmed finding, confirmed_by, that
+record counts instead. Acted on counts only posted findings, and no table here
+sees a defect no finder raised.
 
 --metrics joins each finder row of the consumer's agent metrics to its round by
 the candidates path its transcript's first prompt names, and adds its mean turns,
@@ -33,7 +35,9 @@ SERIOUS = {'Critical', 'Warning'}
 ACTED = {'fixed', 'resolved', 'changed', 'resolved, changed'}
 # Two finders citing one defect rarely name the same line; three lines apart is still one place.
 NEAR = 3
-CANDS = re.compile(r'(\S+)/candidates/([^/\s]+)\.json')
+# A finder's prompt tells it where to write what it returns; a judge's names verdicts/ instead. The metrics label is
+# no witness: a workflow agent can be recorded as `?`.
+CANDS = re.compile(r'\bto (\S+)/candidates/([^/\s]+)\.json')
 
 
 def load(path):
@@ -118,8 +122,33 @@ def near(a, b):
     return a[0] == b[0] and abs(a[1] - b[1]) <= NEAR
 
 
+def state_near(states, key):
+    """The verdict on key's own line, else the strongest within NEAR lines on its file: a judge often anchors a line or
+    two off the one raised, but a line judged on its own keeps its own verdict."""
+    if key in states:
+        return states[key]
+    hits = [v for k, v in states.items() if near(k, key)]
+    return max(hits, key=lambda v: RANK[v[0]]) if hits else ('', '')
+
+
+def confirmed_by(rnd):
+    """[(angle, (file, line), band)] from the runner's result.json, which names the finder behind each confirmed
+    finding; None where the round has no such record. A finder's label find:<bundle>:<slot> counts as its slot."""
+    rows = load(os.path.join(rnd, 'result.json')).get('confirmed_by') if os.path.exists(os.path.join(rnd, 'result.json')) else None
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for r in rows:
+        if isinstance(r, dict):
+            by = str(r.get('by') or '')
+            # find:<bundle>:<slot>, the slot numbered -2 where a split directory's second bundle repeats it.
+            slot = re.sub(r'-\d+$', '', by.split(':', 2)[2]) if by.startswith('find:') and by.count(':') >= 2 else by
+            out.append((kind(slot), at(r), str(r.get('band') or '')))
+    return out
+
+
 def metrics_of(path):
-    """{(round dir, stem): [turns, ctx_mean, out]} for each finder row whose transcript names its candidates file."""
+    """{(round dir, stem): [turns, ctx_mean, out]} for each row whose transcript tells it to write a candidates file."""
     out = {}
     try:
         with open(path) as f:
@@ -131,8 +160,6 @@ def metrics_of(path):
             row = json.loads(line)
         except ValueError:
             continue
-        if not str(row.get('label') or '').startswith('find'):
-            continue
         try:
             with open(row.get('transcript') or '') as f:
                 head = f.read(200000)
@@ -140,37 +167,44 @@ def metrics_of(path):
             continue
         m = CANDS.search(head)
         if m:
-            out[(os.path.normpath(m.group(1)), m.group(2))] = [row.get('turns') or 0, row.get('ctx_mean') or 0, row.get('out') or 0]
+            out[(os.path.realpath(m.group(1)), m.group(2))] = [row.get('turns') or 0, row.get('ctx_mean') or 0, row.get('out') or 0]
     return out
 
 
 def tally(rounds, metrics=None):
     agg = collections.OrderedDict()
+    new = lambda angle: agg.setdefault(angle, {'angle': angle, 'rounds': set(), 'finders': 0, 'raised': 0, 'confirmed': 0,
+                                                'unique': 0, 'refuted': 0, 'acted': 0, 'turns': [], 'ctx': [], 'out': 0})
     for rnd in rounds:
-        finders, states, outcomes = finders_of(rnd), states_of(rnd), outcomes_of(rnd)
-        by_angle = collections.defaultdict(set)
+        finders, states, outcomes, record = finders_of(rnd), states_of(rnd), outcomes_of(rnd), confirmed_by(rnd)
+        by_angle = collections.defaultdict(list)
         for angle, lines in finders.values():
-            by_angle[angle].update(lines)
+            by_angle[angle].extend(lines)
+        alone = lambda angle, key: not any(near(key, k) for o, ks in by_angle.items() if o != angle for k in ks)
         for stem, (angle, lines) in finders.items():
-            a = agg.setdefault(angle, {'angle': angle, 'rounds': set(), 'finders': 0, 'raised': 0, 'confirmed': 0,
-                                       'unique': 0, 'refuted': 0, 'acted': 0, 'turns': [], 'ctx': [], 'out': 0})
+            a = new(angle)
             a['rounds'].add(rnd)
             a['finders'] += 1
-            for key in set(lines):
+            for key in lines:
                 a['raised'] += 1
-                state, band = states.get(key, ('', ''))
+                state, band = state_near(states, key)
                 if state == 'REFUTED':
                     a['refuted'] += 1
-                if state == 'CONFIRMED' and band in SERIOUS:
+                if record is None and state == 'CONFIRMED' and band in SERIOUS:
                     a['confirmed'] += 1
-                    others = [k for o, ks in by_angle.items() if o != angle for k in ks]
-                    if not any(near(key, k) for k in others):
-                        a['unique'] += 1
+                    a['unique'] += alone(angle, key)
                 if any(f == key[0] and lo - NEAR <= key[1] <= hi + NEAR and o in ACTED for f, lo, hi, o in outcomes):
                     a['acted'] += 1
-            m = (metrics or {}).get((rnd, stem))
+            m = (metrics or {}).get((os.path.realpath(rnd), stem))
             if m:
                 a['turns'].append(m[0]); a['ctx'].append(m[1]); a['out'] += m[2]
+        # Where the runner recorded which finder raised each confirmed finding, that record counts, not the line join.
+        for angle, key, band in record or []:
+            if band in SERIOUS:
+                a = new(angle)
+                a['rounds'].add(rnd)
+                a['confirmed'] += 1
+                a['unique'] += alone(angle, key)
     rows = []
     for a in agg.values():
         n = len(a['turns'])

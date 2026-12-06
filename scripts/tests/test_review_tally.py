@@ -57,12 +57,42 @@ class Tally(unittest.TestCase):
     def test_metrics_join_a_finder_to_its_round_by_the_candidates_path_its_prompt_names(self):
         t = self.root / 't.jsonl'
         write(t, json.dumps({'message': f'You are finder 2. Write it to {self.round}/candidates/find-2.json'}) + '\n')
+        j = self.root / 'j.jsonl'
+        write(j, json.dumps({'message': f'Candidate a.go:10 from {self.round}/candidates/find-1.json. Write your verdicts to {self.round}/verdicts/g1.json'}) + '\n')
         m = self.root / 'agents.jsonl'
-        write(m, json.dumps({'label': 'finder', 'transcript': str(t), 'turns': 20, 'ctx_mean': 90000, 'out': 30000}) + '\n'
-                 + json.dumps({'label': 'judge', 'transcript': str(t), 'turns': 9}) + '\n')
+        write(m, json.dumps({'label': '?', 'transcript': str(t), 'turns': 20, 'ctx_mean': 90000, 'out': 30000}) + '\n'
+                 + json.dumps({'label': 'judge', 'transcript': str(j), 'turns': 9}) + '\n')
         rows = self.rows(metrics=rt.metrics_of(str(m)))
         self.assertEqual((rows['B']['measured'], rows['B']['turns'], rows['B']['ctx'], rows['B']['out']), (1, 20.0, 90000, 30000))
-        self.assertIsNone(rows['A']['turns'])
+        self.assertIsNone(rows['A']['turns'], 'a judge naming a candidates file it reads is no finder')
+
+    def test_findings_on_one_line_count_apart_and_join_a_verdict_a_few_lines_off(self):
+        write(self.round / 'verdicts' / 'reflect.json', {'other_bugs': [{'file': 'd.go', 'line': 311}, {'file': 'd.go', 'line': 311}]})
+        write(self.round / 'verdicts' / 'judge-2.json', {'verdicts': [
+            {'file': 'd.go', 'line': 314, 'state': 'CONFIRMED', 'band': 'Warning'}]})
+        r = self.rows()['reflect']
+        self.assertEqual((r['raised'], r['confirmed']), (2, 2), 'two mechanisms on one line are two findings')
+
+    def test_the_runner_record_of_who_raised_each_confirmed_finding_wins(self):
+        write(self.round / 'result.json', {'confirmed_by': [
+            {'file': 'c.go', 'line': 2, 'band': 'Warning', 'by': 'reflect'},
+            {'file': 'b.go', 'line': 5, 'band': 'Critical', 'by': 'find:all:B'},
+            {'file': 'z.go', 'line': 9, 'band': 'Warning', 'by': 'find:all:A:xf'},
+            {'file': 'y.go', 'line': 4, 'band': 'Warning', 'by': 'find:p:B-2'}]})
+        rows = self.rows()
+        self.assertEqual((rows['reflect']['confirmed'], rows['B']['confirmed'], rows['A']['confirmed']), (1, 2, 1),
+                         'the record replaces the line join: a.go:10 and a.go:12 are not in it, z.go:9 counts for A, '
+                         'and B-2, a split bundle\'s second B, counts for B')
+        self.assertNotIn('B-', rows)
+
+    def test_a_line_judged_on_its_own_keeps_its_verdict_beside_a_confirmed_neighbour(self):
+        write(self.round / 'candidates' / 'find-1.json', {'candidates': [
+            {'file': 'q.go', 'line': 10, 'angle': 'A', 'band': 'Warning'}, {'file': 'q.go', 'line': 12, 'angle': 'A', 'band': 'Warning'}]})
+        write(self.round / 'verdicts' / 'judge-1.json', {'verdicts': [
+            {'file': 'q.go', 'line': 10, 'state': 'CONFIRMED', 'band': 'Warning'},
+            {'file': 'q.go', 'line': 12, 'state': 'REFUTED', 'band': 'Warning'}]})
+        a = self.rows()['A']
+        self.assertEqual((a['raised'], a['confirmed'], a['refuted']), (2, 1, 1))
 
     def test_exits_1_with_no_directory_or_no_round(self):
         err = io.StringIO()

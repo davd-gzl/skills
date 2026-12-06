@@ -17,6 +17,13 @@ class Skip(unittest.TestCase):
         return out.getvalue()
     def test_not_posted_is_not_a_sentence_of_a_skip_section(self):
         self.assertNotIn('visible sentences in one section', self.hits(draft('SKIP a.go:1')))
+    def test_a_row_the_draft_acknowledges_is_counted_apart_and_the_draft_reads_clean(self):
+        live = draft('a.go:1')
+        row = [l for l in self.hits(live).split('\n\n') if l.startswith('  ')][0]
+        last = row.strip().split('\n')[-1].strip()
+        out = self.hits(live.replace('# Review\n', f'# Review\n<!-- prose-check: {last} -->\n', 1))
+        self.assertNotIn(last, out)
+        self.assertIn('1 acknowledged in the draft', out)
     def test_a_live_section_still_counts_every_line(self):
         self.assertIn('3 visible sentences in one section', self.hits(draft('a.go:1')))
 class Body(unittest.TestCase):

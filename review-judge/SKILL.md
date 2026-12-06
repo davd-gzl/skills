@@ -34,9 +34,7 @@ A verdict, filled:
 
 ## Never
 
-- Post, comment, review, label, push, commit or edit anything on a forge.
 - Write anywhere but your scratch worktree and the round directory.
-- Name a model, AI or an assistant in anything you write.
 - Read another round's directory, or any other judge's verdicts.
 - Put repro steps on a finding that is exploitable in merged or deployed
   code: set `disclosure` true, keep the details to what the user loses, and
@@ -44,12 +42,10 @@ A verdict, filled:
 
 ## What you are handed
 
-Your candidates with their indices and the diff file, the round
-directory, the head and the merge base with a worktree of each, and the pull
-request's description and linked issue, so you know what right means here.
-Finders never see the description or the issue; you do. The project's review
-notes, where it keeps them, win over this skill where the two differ on how to
-run the project's tests.
+Your prompt lists it. It includes the pull request's description and linked
+issue, which finders never see: read them to know what right means here. The
+project's review notes, where it keeps them, win over this skill where the two
+differ on how to run the project's tests.
 
 ## The standard
 

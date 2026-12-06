@@ -156,7 +156,7 @@ the code, and keeps it as a finding or refutes it.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review quick <target>` | code I know | no planner, one finder per part, Criticals and Warnings alone |
+| `/ws:review light <target>` | code I know | no planner, one finder per bundle, Criticals and Warnings alone |
 | `/ws:review <target>` | any change | the standard round |
 | `/ws:review deep <target>` | code that is complex or unknown | Missing tests kept too |
 
@@ -211,7 +211,7 @@ projects/<repo>/reviews/<slug>/
                          draft put it, then each candidate with its check and output
     findings.md          the draft's skeleton, one block per anchored line in posting order
     links.md             every link of the draft and the overview, resolved at its sha
-    planner.md           the units and bound questions, and the parts
+    planner.md           the bundles and bound questions, and the parts
     tests/               every artifact a finder or a judge ran
     candidates/          what each finder returned, as JSON
     verdicts/            what each judge returned, as JSON

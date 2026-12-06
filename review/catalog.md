@@ -2,8 +2,8 @@
 
 What breaks in each area of a project, a few short lines per area, in the file
 its project notes name. `round sections` maps a diff to the sections it
-touches; one finder a unit asks each of their lines of the changed code as a
-question, framing B on a critical unit and framing A elsewhere, and the reflector asks each line no candidate
+touches; one finder a bundle asks each of their lines of the changed code as a
+question, framing B on a critical bundle and framing A elsewhere, and the reflector asks each line no candidate
 covers. A finder's own knowledge covers the rest.
 
 ```markdown

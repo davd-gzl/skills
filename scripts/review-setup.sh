@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 #
 # The fixed part of a review launch, per the Launch section of skills/review.md: the comment-blanked
-# copy of the head, the risk table, the bundles with their diffs, the per-stage rule files, the diff
+# copy of the head, the risk table, each changed file's diff, the per-stage rule files, the diff
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
-#   ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
+#   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
 #       [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
+#       [--critical-path]
+#
+# WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
+# this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
+# unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
+# and prices the plan the same way.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, and
 # the planner's rules are cut from it under args.rules_dir. --delta names a project's review.md: its own sections for
@@ -28,7 +34,7 @@
 # its topics alone, and a topic before any --group runs a finder of its own. --own-pr auto, the default, sets
 # args.own_pr where the pull request's author is the account gh is signed in as, per Own PR in skills/review.md.
 # --own-commits names the pull request's own commits where no base isolates them, a stack on an open parent whose head
-# moved: the plan, the risk table and the bundles then measure those commits' diffs alone. --gradle-warm names the unit
+# moved: the plan and the risk table then measure those commits' diffs alone. --gradle-warm names the unit
 # test task a head worktree carrying gradlew runs once in the background, testDebugUnitTest unless named, so the
 # judges' first Gradle run finds a warm cache; no skips it. --analyzers names the candidates file the analyzers' run
 # wrote, per Reproduce the failure in skills/review.md, its list landing in args.analyzer_candidates for the judges.
@@ -44,7 +50,7 @@
 # -h or --help prints this text and exits 0.
 #
 # Exit codes: 0, setup done and args.json written; 1, a missing positional argument, or a step it runs failed,
-# blank-comments.py, round risk or dispatch, review-plan.py, an own commit that does not apply, a
+# blank-comments.py, round risk, review-plan.py, an own commit that does not apply, a
 # round directory numbered off the slug's rounds or a change whose rounds sit under another slug, each with its output on stderr; 2,
 # a refusal before or while writing, with its reason on stderr: no workspace found, a scratch under /tmp, an unknown argument or preset,
 # a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor,
@@ -70,7 +76,7 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""
+PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -94,11 +100,12 @@ while [ $# -gt 0 ]; do
     --gradle-warm) WARM=$2; shift 2;;
     --notes) NOTES=$2; shift 2;;
     --blind) BLIND=1; shift;;
+    --critical-path) CRITICAL_PATH=1; PLAN_X+=(--critical-path); shift;;
     --analyzers) ANALYZERS=$(realpath "$2"); shift 2;;
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
   esac
 done
-# The launch word names the preset, `review` standard and `quick review` quick, checked before anything is written.
+# The launch word names the preset, `review` standard and `light review` light, checked before anything is written.
 case "$PRESET" in review) PRESET=standard;; *" review") PRESET=${PRESET% review};; esac
 known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(sys.argv[1]))["presets"] if not k.startswith("_")))' "$CONFIG")
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
@@ -251,7 +258,7 @@ if len(rows) > 6:
     fi
   fi
 fi
-# --own-commits: the risk table, the bundles and the plan measure DIFF_BASE..DIFF_HEAD, each named commit's
+# --own-commits: the risk table and the plan measure DIFF_BASE..DIFF_HEAD, each named commit's
 # `git diff <sha>^ <sha>` applied in history order onto the oldest one's parent. A commit sitting on the one before it
 # is taken as is, so a contiguous run is its own real pair; any other is cherry-picked in memory, and a conflict stops
 # setup naming it. Reverse-applying the commits onto the head is no substitute: the merges after them rewrote their lines.
@@ -273,7 +280,7 @@ if [ ${#OWN[@]} -gt 0 ]; then
       || { echo "review-setup: own commit ${c:0:9} conflicts with the own commits before it; name a run that applies in order" >&2; exit 1; }
     DIFF_HEAD=$(git -C "$HEAD_WT" commit-tree "${tree%%$'\n'*}" -p "$DIFF_HEAD" -m "review-setup: own commit $c on the ones before it")
   done
-  echo ":: own commits ${#ordered[@]}, measured on ${DIFF_BASE:0:9}..${DIFF_HEAD:0:9}:$(git -C "$HEAD_WT" diff --shortstat "$DIFF_BASE" "$DIFF_HEAD"), against base to head:$(git -C "$HEAD_WT" diff --shortstat "$BASE_SHA" "$HEAD_SHA"); bundle line numbers are at ${DIFF_HEAD:0:9}, which later commits may have moved at the head"
+  echo ":: own commits ${#ordered[@]}, measured on ${DIFF_BASE:0:9}..${DIFF_HEAD:0:9}:$(git -C "$HEAD_WT" diff --shortstat "$DIFF_BASE" "$DIFF_HEAD"), against base to head:$(git -C "$HEAD_WT" diff --shortstat "$BASE_SHA" "$HEAD_SHA"); the diff's line numbers are at ${DIFF_HEAD:0:9}, which later commits may have moved at the head"
 fi
 # Earlier rounds of the same change, in every review tree: a target with no projects/<repo>/ of its own is filed wherever
 # its first round was written, so a round directory anywhere else starts the count over. A draft's first line links the
@@ -362,8 +369,6 @@ printf '%s\n' "$blanked"
   || { echo "review-setup: review-slices.py failed" >&2; exit 1; }
 echo ":: slices: $(grep -c '^## ' "$SCRATCH/slices.md") changed functions and removed-line blocks in $SCRATCH/slices.md"
 step "$HERE/round" risk "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${ROUND_DIR:+--prior "$(dirname "$ROUND_DIR")"} --out "$SCRATCH/risk.md" --json "$SCRATCH/risk.json"
-step "$HERE/round" dispatch "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" --risk "$SCRATCH/risk.json" ${CATALOG:+--catalog 1} \
-  --diff-dir "$SCRATCH/bundles" --json "$SCRATCH/bundles.json" --out "$SCRATCH/bundles.md" > /dev/null
 # Each changed file's own diff with its enclosing functions, so a judge reads its candidates' hunks, never the whole change:
 # a rename keeps its old path beside the new, each path taken literally, and a re-run starts from an empty directory.
 rm -rf "$SCRATCH/diffs"
@@ -397,13 +402,13 @@ else
 fi
 # The project delta's sections reach the finders, the judges and the master through args.project_rules, written below.
 plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
-  --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --bundles "$SCRATCH/bundles.json" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
+  --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
-printf '%s\n' "$plan_out" | grep -E '^Angles the word runs:' || true
+# The cross-family finders the plan packed: at most one a critical bundle, none on light.
+NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* critical, \([0-9]*\) cross-family finders*\..*/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
 printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
-# The risk table alone: the finder table above is the runner's packing, and dispatch's own per-angle table, whose
-# finder count is not the one the runner starts, stays in bundles.md unprinted.
+# The risk table: the finder table above is the runner's packing.
 cat "$SCRATCH/risk.md"
 # The names the round must not carry, for round check --private, one a line: the private_names of the workspace's
 # workspace.json, read now and never remembered. A workspace with no list writes no file.
@@ -421,7 +426,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
   mv "$SCRATCH/private-names.tmp" "$SCRATCH/private-names.txt"
 fi
 disk_floor "after setup's own writes"
-CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -437,7 +442,6 @@ try:
 except ValueError as e:
     sys.exit(f'review-setup: {e}')
 risk = json.load(open(f'{S}/risk.json'))
-cut = json.load(open(f'{S}/bundles.json'))
 free = shutil.disk_usage(S).free // (1024 * 1024)
 # Every stage's shell opens with toolchain_env, so the memory cap there bounds each process it starts: a finder
 # building the input that exhausts memory gets its own out-of-memory error at a fifth of RAM, never the kernel's
@@ -451,13 +455,16 @@ args = {
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
     'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
     'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
-    'head_nocomments': f'{S}/head-nocomments', 'bundles': cut['bundles'], 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
+    'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))
                     for f in risk.get('files', []) if os.path.isfile(os.path.join(head_wt, f['path']))},
     'risk': {k: risk.get(k, []) for k in ('hot', 'warm', 'cold')}, 'risk_file': f'{S}/risk.md', 'risk_json': f'{S}/risk.json',
     'free_mb': free, 'stages': cfg, 'preset': preset, 'rules_dir': f'{S}/rules',
+    # The round tool whose --evidence setup checked above, so the assemble command the run returns runs that build.
+    'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }
+if os.environ.get('CRITICAL_PATH'): args['critical_path'] = True
 # A second finder on another provider's model reads whatever tree it is shown, so the round's trees come from a bare
 # repository holding exactly the head and the merge base, which run-local.mjs requires before such a stage reads one.
 xf = (cfg.get('cross_family') or {}).get('model') or ''
@@ -479,7 +486,10 @@ if xf and not xf.startswith('claude-'):
         git('--git-dir', bare, 'update-ref', f'refs/heads/{name}', rev)
         git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
         args[f'{name}_worktree'] = os.path.join(out, name)
-    print(f':: trees: a second finder runs on {xf}, so the head and the merge base are read from {out}, a bare repository holding those two commits alone')
+    nxf = int(os.environ.get('NXF') or 0)
+    runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, one over each critical bundle, under run-local.mjs alone' if nxf
+            else f'no finder runs on {xf}: only a critical bundle\'s extra finder takes it, and this round packs none')
+    print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review
 # notes reach them as a file of their own, cut from the --delta file alone and never from an --extra:
 # args.project_rules names one per stage where the delta carries any of its sections.

@@ -1,11 +1,11 @@
 ---
-description: One review round on a target; quick or deep sets the preset, ai posts the draft, and all, plan, branch, public, cost or set change what runs
-argument-hint: "[quick|deep] [ai] [all|plan|branch|public|cost|set <stage> <key> <value>] <target>"
+description: One review round on a target; light or deep sets the preset, ai posts the draft, and all, plan, branch, public, cost or set change what runs
+argument-hint: "[light|deep] [ai] [all|plan|branch|public|cost|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
 Review per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop`. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
-- `quick` or `deep`: the round's preset.
+- `light` or `deep`: the round's preset.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user.
 - `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.
 - `plan`: steps 1 to 3 only, then three to five questions in one reply, each answer a topic and one finder; the round launches once the user answers.

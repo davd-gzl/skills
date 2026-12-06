@@ -383,5 +383,9 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 let result, failed = null
 try { result = await new AsyncFunction('args', src)(A) } catch (e) { failed = e }
 fs.writeFileSync(path.join(ROUND, 'models.json'), JSON.stringify(ran, null, 1) + '\n')
-if (failed) { say(`runner stopped: ${failed.message}`); process.exit(1) }
-console.log(JSON.stringify(result, null, 1))
+// The result, or why the runner stopped, where round status reads the stop reason.
+const stop = failed && `runner stopped: ${failed.message}`
+const out = JSON.stringify(failed ? { stopped: stop } : result, null, 1)
+fs.writeFileSync(path.join(ROUND, 'result.json'), out + '\n')
+if (failed) { say(stop); process.exit(1) }
+console.log(out)

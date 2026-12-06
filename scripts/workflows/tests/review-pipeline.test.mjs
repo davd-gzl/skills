@@ -257,6 +257,11 @@ test('the judge asks whether the candidate is real, checks its quote, runs it at
   assert.match(p, /merge base def5678abc, worktree \/w\/base/)
   assert.match(p, /\/s\/description\.md/); assert.match(p, /The slice pack: \/s\/slices\.md/)
   assert.doesNotMatch(p, /fixes\.md/)
+  // A missing mechanism leaves round stop --prior nothing to match, and a missing base part downgrades a CONFIRMED.
+  assert.match(p, /carries its mechanism slug, per step 7 of your skill's Steps, and its base reads file absent where the merge base has no such file or feature/)
+  const verdict = r.by('judge:a.go:A-lines+removed')[0].opts.schema.properties.verdicts.items
+  assert.ok(verdict.required.includes('mechanism') && verdict.required.includes('base'))
+  assert.match(verdict.properties.base.description, /file absent where the merge base has no such file or feature/)
   const own = await go(nargs({ own_pr: true }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   assert.match(own.by('judge:a.go:A-lines+removed')[0].prompt, /write the patch per fixes\.md/)
 })

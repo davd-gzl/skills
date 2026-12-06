@@ -25,8 +25,8 @@ each where the rules call it, as `./scripts/<name>`.
 # 1. Point git at the hooks, from a workspace that mounts this repository as skills/
 git config core.hooksPath skills/scripts/git-hooks
 git -C skills config core.hooksPath scripts/git-hooks
-# 2. Build the tools, then lint the rule files
-cargo build --release --manifest-path skills/tools/Cargo.toml
+# 2. Build the tools into the clone's one shared target directory, then lint the rule files
+skills/scripts/tools-cargo build --release
 skills/tools/target/release/rules lint AGENTS.md skills/*.md skills/review/*.md skills/knowledge/*.md
 # 3. Measure a chat reply
 skills/scripts/reply-check.py <file>
@@ -34,7 +34,7 @@ skills/scripts/reply-check.py <file>
 python3 -m unittest discover -s skills/scripts/tests
 node --test skills/scripts/workflows/tests/*.test.mjs
 skills/scripts/tests/test_scrub.sh
-cargo test --manifest-path skills/tools/Cargo.toml
+skills/scripts/tools-cargo test
 # 5. Link each script the rules call as ./scripts/<name>; a name the workspace already holds stays its own
 mkdir -p scripts
 (cd scripts && for f in ../skills/scripts/*; do ln -s "$f" .; done)

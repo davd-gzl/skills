@@ -386,13 +386,15 @@ const VERDICT = {
     where: { type: 'string', enum: ['head only', 'head and merge base'] },
     tried: { type: 'string', description: 'each of the four questions with the file:line that answered it' },
     head: { type: 'string', description: 'the head run\'s key output, quoted; empty where nothing ran' },
-    base: { type: 'string', description: 'the merge-base run\'s key output, quoted; empty where nothing ran' },
+    base: { type: 'string', description: 'the merge-base run\'s key output, quoted; file absent where the merge base has no such file or feature; empty where nothing ran' },
     fix: { type: 'string', description: 'fixed, still fails or inconclusive, with the rerun\'s key line; empty where no fix was checked' },
     repro_path: { type: 'string' }, base_behaves_the_same: { type: 'boolean' }, disclosure: { type: 'boolean' },
-    mechanism: { type: 'string', description: 'Critical or Warning only: a short kebab-case slug naming the defect class' },
+    // round stop --prior matches a later round's Warning to an earlier one by this slug, so a Critical or Warning
+    // without one repeats nothing.
+    mechanism: { type: 'string', description: 'a short kebab-case slug naming how the defect works, never its file or line, on every Critical and Warning whatever its state; empty only below Warning' },
     refuted_by: { type: 'string' }, verify_by: { type: 'string', description: 'the check the finder named, copied' },
   },
-  required: ['index', 'state', 'band', 'file', 'line', 'tldr', 'details', 'how', 'where', 'repro_path', 'base_behaves_the_same'],
+  required: ['index', 'state', 'band', 'file', 'line', 'tldr', 'details', 'how', 'where', 'base', 'repro_path', 'base_behaves_the_same', 'mechanism'],
 }
 // The evidence line round assemble reads, `how: …; where: …; tried: …; head: …; base: …; fix: …`, composed from the
 // verdict's fields, a part's own semicolons turned to commas so it splits only where a part ends. A verdict without
@@ -595,7 +597,7 @@ function judgePrompt(cs, name) {
   return `${common('verifier', { who: name })}
 You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${cs[0].file}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
 - The candidate${cs.length === 1 ? '' : 's'} below.
-- Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index, angle and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
+- Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index, angle and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part. A Critical or a Warning, whatever its state, carries its mechanism slug, per step 7 of your skill's Steps, and its base reads file absent where the merge base has no such file or feature, never an empty part: round assemble reads a CONFIRMED one with no base part as PLAUSIBLE.
 - Head ${A.sha}, worktree ${A.head_worktree}; merge base ${A.base_sha}, worktree ${A.base_worktree}. Your scratch worktree: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/${name} ${A.sha}, removed at the end.
 ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${[...new Set(cs.map(c => c.file))].map(f => `${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n' : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
 # Shim: the binary is built from tools/ beside this directory, by
-# `cargo build --release --manifest-path tools/Cargo.toml`. The build's own output first, then
+# `./scripts/tools-cargo build --release`. The build's own output first, then
 # skills/tools for a copy of this file in a consumer's scripts/, then ~/bin, so it runs right after
 # a build and off PATH.
 here=$(dirname "$(readlink -f "$0")")
 for bin in "$here/../tools/target/release/round" "$here/../skills/tools/target/release/round" "$HOME/bin/round"; do
   [ -x "$bin" ] && exec "$bin" "$@"
 done
-echo "round: not built; run cargo build --release --manifest-path tools/Cargo.toml in the skills repository" >&2; exit 127
+echo "round: not built; run ./scripts/tools-cargo build --release in the skills repository" >&2; exit 127

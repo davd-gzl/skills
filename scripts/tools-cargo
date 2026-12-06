@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#
+# cargo over tools/, every worktree of this clone building into one target directory, <common git dir>/tools-target,
+# so a skills worktree costs its two binaries rather than a target/ of its own several GB deep. build takes no other
+# argument but --release: it builds both binaries in release and copies them into this tree's tools/target/release/,
+# where scripts/round looks first, since the shared directory holds whichever worktree built last; a lock on the
+# shared directory keeps another worktree's build from landing between the two. Any other subcommand passes its
+# arguments through. A CARGO_TARGET_DIR the caller set wins.
+#
+#   ./scripts/tools-cargo build --release
+#   ./scripts/tools-cargo test --release
+#
+# Exit codes: cargo's own; 2 with no subcommand, or a build given another argument.
+set -euo pipefail
+case "$*" in
+  "") echo "usage: ./scripts/tools-cargo <cargo subcommand> [args]" >&2; exit 2;;
+  build|"build --release") set -- build --release;;
+  build\ *) echo "tools-cargo: build takes no argument but --release, so the binaries it copies are the ones it built" >&2; exit 2;;
+esac
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/tools-target}
+mkdir -p "$CARGO_TARGET_DIR"
+exec 9>"$CARGO_TARGET_DIR/.tools-cargo.lock"
+flock 9
+cargo "$1" --manifest-path "$here/tools/Cargo.toml" "${@:2}"
+[ "$1" = build ] || exit 0
+mkdir -p "$here/tools/target/release"
+cp "$CARGO_TARGET_DIR/release/round" "$CARGO_TARGET_DIR/release/rules" "$here/tools/target/release/"

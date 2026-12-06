@@ -154,11 +154,9 @@ the workspace `AGENTS.md` adds:
 - Applying a review round's findings to a pull request the reviewer authored, in
   the round's own turn, per `skills/review/own-pr.md`: to a worktree
   of the pull request's head repository, then committed and pushed there on
-  `push` once the local CI is green; the revised body waits for `post`. What that
-  mode holds back still waits, an observable behaviour change, a fix to a defect
-  predating the branch, a design decision, each named in the handover, except
-  a `## Not fixed` item step 5 of *Fix* in `skills/change.md` allows, which is
-  applied within that step's limits.
+  `push` once the local CI is green; the revised body waits for `post`. An
+  observable behaviour change, a fix to a defect predating the branch and a
+  design decision are applied too, each named in the handover, per that file.
 - Running a review through the workflow runner,
   `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
   `skills/review.md`. The stages are agents by design: a serial round holds

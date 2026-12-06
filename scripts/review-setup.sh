@@ -134,12 +134,20 @@ if [ -n "$REPO" ] && [ -n "$n" ]; then
 fi
 [ -n "$BRANCH" ] || BRANCH=$(git -C "$HEAD_WT" symbolic-ref --short -q HEAD || true)
 # The forge's other answers are read in the background while the local steps run, each drained where it is used.
+# An exit before a read is drained stops it and every process it started, rather than leaving gh running.
+# A parent dies before its children are reaped, so it starts no next step; and only a read still setup's own child is
+# reaped, never a process that took a finished read's PID. Never failing: under set -e a failed kill in the trap would
+# replace setup's own exit status.
+reap() { local p k; for p; do k=$(pgrep -P "$p" || true); kill "$p" 2>/dev/null || true; reap $k; done; }
+reap_reads() { local p; for p; do [ "$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')" != $$ ] || reap "$p"; done; }
+trap 'reap_reads ${threads_pid-} ${related_pid-}' EXIT
 # Where the threads sit: a pull request with none says so, so no stage spends a call finding out.
 exec {threads_fd}< <(
   if [ -n "$PR_HEAD" ] && [ -z "$BLIND" ]; then
     nt=$(( $(gh api "repos/$REPO/issues/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/comments" --jq length 2>/dev/null || echo 1) + $(gh api "repos/$REPO/pulls/$n/reviews" --jq length 2>/dev/null || echo 1) ))
     [ "$nt" != 0 ] || echo "none: the pull request has no comment, review or inline comment"
   fi)
+threads_pid=$!
 # Own PR: the round stops at findings.md where the reviewer wrote the target.
 if [ "$OWN_PR" = auto ]; then
   OWN_PR=no
@@ -250,6 +258,7 @@ if len(rows) > 6:
     fi
   fi
 fi)
+related_pid=$!
 # --own-commits: the risk table and the plan measure DIFF_BASE..DIFF_HEAD, each named commit's
 # `git diff <sha>^ <sha>` applied in history order onto the oldest one's parent. A commit sitting on the one before it
 # is taken as is, so a contiguous run is its own real pair; any other is cherry-picked in memory, and a conflict stops
@@ -419,7 +428,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
   mv "$SCRATCH/private-names.tmp" "$SCRATCH/private-names.txt"
 fi
 disk_floor "after setup's own writes"
-THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-
+THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
 CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
@@ -588,7 +597,7 @@ PY
     *) echo ":: test-check ran nothing, exit $tc_rc: ${tc_out##*$'\n'}";;
   esac
 fi
-cat <&"$related_fd"; exec {related_fd}<&-
+cat <&"$related_fd"; exec {related_fd}<&-; unset related_pid
 # What earlier rounds of this change ran and closed, read by the finders and the judge: round prior over the slug, when
 # one exists and the round is not blind. Then the script the workflow loads, so the launch is the Workflow call alone.
 PRIOR=()

@@ -1,6 +1,6 @@
 """review-setup.sh: the fixed part of a review launch, run over a two-commit repository in a stand-in workspace that
 mounts this repository as skills/."""
-import json, os, pathlib, re, shutil, subprocess, tempfile, unittest
+import json, os, pathlib, re, shutil, signal, subprocess, tempfile, time, unittest
 # The skills repository, whatever path the test was reached by.
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
@@ -439,6 +439,33 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['pr_head'], '1' * 40)
         self.assertIn('pull request head 1111111111111111111111111111111111111111 differs from', r.stdout)
+
+    def test_an_early_exit_leaves_no_forge_read_running(self):
+        # A forge whose pull request matches the head, so both background reads start, and whose every other call hangs;
+        # an own commit that resolves to nothing then stops setup before either read is drained.
+        b = self.dir / 'fakebin'; b.mkdir()
+        head = git(self.head, 'rev-parse', 'HEAD')
+        (b / 'gh').write_text(f'#!/bin/sh\ncase "$1 $2" in "pr view") echo "alice fix/x {head} t";; '
+                              f'"api user") echo bob;; *) exec sleep 31.7;; esac\n')
+        (b / 'gh').chmod(0o755)
+        # Output to a file, not a pipe: a pipe stays open while a read runs, so capturing it would wait the read out. A
+        # session of its own, so every process setup started, and nothing else, is in the process group checked after.
+        out = self.dir / 'out.txt'
+        env = {**{k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}, 'PATH': f'{b}:{os.environ["PATH"]}'}
+        with open(out, 'w') as f:
+            p = subprocess.Popen([str(self.root / 'scripts' / 'review-setup.sh'), str(self.head), str(self.base), str(self.scratch),
+                                  '--repo', 'o/r', '--target', '7', '--own-commits', 'nosuchsha'],
+                                 cwd=self.root, stdout=f, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+            rc = p.wait(timeout=25)
+        time.sleep(0.3)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+            left = True
+        except ProcessLookupError:
+            left = False
+        self.assertEqual(rc, 2, out.read_text())
+        self.assertIn('own commit nosuchsha resolves to nothing', out.read_text())
+        self.assertFalse(left, 'a forge read outlived setup')
 
     def test_related_pull_requests_are_searched_open_first_then_closed_then_in_full_text(self):
         # A forge holding an open pull request on the changed file, a merged and a closed one, one on another file, and

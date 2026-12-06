@@ -28,6 +28,19 @@ def git(d, *a):
     env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
     return subprocess.run(['git', '-C', str(d), *a], capture_output=True, text=True, check=True, env=env).stdout.strip()
 
+class Backend(unittest.TestCase):
+    def test_the_backend_is_named_and_none_is_exit_2(self):
+        r = subprocess.run([SCRIPT, '--backend'], capture_output=True, text=True)
+        if usable():
+            self.assertEqual((r.returncode, r.stdout), (0, 'bwrap\n'), r.stderr)
+        # A PATH holding uname alone reaches neither bwrap nor docker.
+        with tempfile.TemporaryDirectory() as d:
+            os.symlink(shutil.which('uname'), f'{d}/uname')
+            r = subprocess.run([shutil.which('bash'), SCRIPT, '--backend'], capture_output=True, text=True,
+                               env={**os.environ, 'PATH': d})
+        self.assertEqual((r.returncode, r.stdout), (2, ''), r.stderr)
+
+
 @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
 class Sandbox(unittest.TestCase):
     def setUp(self):

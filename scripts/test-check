@@ -24,7 +24,8 @@ at the head, inside the sandbox with <dir> writable: compiling reads files too, 
 assembly among them, so it sees nothing the tests may not. <dir> is held to the sandbox's rule for a
 writable directory. Every sandboxed run then reads it as SANDBOX_GOCACHE, and so can a later
 caller's: a tree at another path reuses the dependencies, and the head its own packages too. A
-package that fails to build is left to its run.
+package that fails to build is left to its run. Under Docker, which reads no warm cache, it builds
+nothing.
 
 Writes <round dir>/candidates/tests.json as {"candidates": [...]}, each in the finder's candidate shape,
 angle `tests`, band `Missing test`, numbered from 8001 in `index`, its `evidence` the command and its key
@@ -115,8 +116,12 @@ def go_test(sandbox, tree, mod, script, args):
 def warm(sandbox, tree, pkgs, cache):
     """Builds the test binaries of pkgs, a module at a time, into the Go build cache at cache, inside the sandbox, so
     its entries carry the environment every later sandboxed build has. One package at a time: two sharing a last path
-    element fail together under one -o. Binaries are dropped."""
+    element fail together under one -o. Binaries are dropped. Under Docker, which reads no warm cache, it builds
+    nothing."""
     os.makedirs(cache, exist_ok=True)
+    if subprocess.run([sandbox, '--backend'], capture_output=True, text=True).stdout.strip() == 'docker':
+        print(':: warm: skipped, the Docker sandbox reads no warm cache', file=sys.stderr)
+        return
     by_mod = {}
     for pkg in pkgs:
         mod = module_root(tree, pkg)

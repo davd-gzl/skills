@@ -35,6 +35,8 @@
 # and verifies the module without running any of it or reaching a host the go.mod names, and retry;
 # under Docker that download runs first, alone with the network.
 #
+# --backend prints the sandbox that would run here, bwrap or docker, and exits 0, or 2 with neither.
+#
 # -h or --help prints this text and exits 0. Exit codes: the command's own status once it runs;
 # 2, nothing ran: no <tree> -- <command>, no workspace found, a tree or a SANDBOX_RO, SANDBOX_RW or
 # SANDBOX_GOCACHE directory that does not exist, holds the home, the workspace or a socket, or is no scratch, or
@@ -42,7 +44,19 @@
 # own, where the sandbox itself could not start the command.
 set -euo pipefail
 
-case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
+# bwrap only where it can do all it is asked: namespaces, an overlay, and the x86_64 filter.
+backend() {
+  if [ "$(uname -m)" = x86_64 ] && command -v bwrap >/dev/null &&
+     bwrap --unshare-all --ro-bind / / --overlay-src /usr --tmp-overlay /usr true 2>/dev/null; then echo bwrap
+  elif docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then echo docker
+  else return 1
+  fi
+}
+
+case "${1:-}" in
+  -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;;
+  --backend) backend || exit 2; exit 0;;
+esac
 tree=${1:-}
 [ -n "$tree" ] && [ "${2:-}" = -- ] && [ -n "${3:-}" ] || { sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 2; }
 shift 2
@@ -235,14 +249,10 @@ run_docker() {
     "$image" "$@" < /dev/null
 }
 
-# bwrap only where it can do all it is asked: namespaces, an overlay, and the x86_64 filter.
-if [ "$(uname -m)" = x86_64 ] && command -v bwrap >/dev/null &&
-   bwrap --unshare-all --ro-bind / / --overlay-src /usr --tmp-overlay /usr true 2>/dev/null; then
-  run_bwrap "$@"
-elif docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+case "$(backend || true)" in
+  bwrap) run_bwrap "$@";;
   # The command runs as the container's root, which a rootless engine maps to its own unprivileged user.
-  run_docker "$@"
-else
-  echo "sandbox-run: no bwrap with overlays here and no rootless Docker engine answers, so nothing runs" >&2
-  exit 2
-fi
+  docker) run_docker "$@";;
+  *) echo "sandbox-run: no bwrap with overlays here and no rootless Docker engine answers, so nothing runs" >&2
+     exit 2;;
+esac

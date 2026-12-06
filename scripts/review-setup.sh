@@ -519,8 +519,8 @@ json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
 # test-check: on a Go head, the change's own tests run under the sandbox, what they leave uncovered and what they fail
 # to pin, written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges
-# take like an analyzer's. The finders carry no tests angle. It also builds the warm Go cache every agent's sandbox
-# reads through toolchain_env's SANDBOX_GOCACHE, which exists even where test-check stops before building it.
+# take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache every agent's
+# sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists even where test-check stops before building it.
 if [ -f "$HEAD_WT/go.mod" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)

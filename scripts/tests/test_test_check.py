@@ -76,10 +76,11 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(cands, [])
 
     def test_a_warm_cache_is_built_first_and_named_to_every_sandboxed_run(self):
-        # A stand-in sandbox that logs the warm cache it is given to read and the directories it may write, and runs
-        # the command in place.
+        # A stand-in bwrap sandbox that logs the warm cache it is given to read and the directories it may write, and
+        # runs the command in place.
         log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
-        sandbox.write_text(f'#!/bin/sh\necho "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo bwrap; exit 0; }}\n'
+                           f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
         # Two packages sharing a last path element, which one go test -c -o refuses together.
         util = 'package util\n\nfunc F() int {\n\treturn 1\n}\n'
         util_test = 'package util\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n'
@@ -95,6 +96,17 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(set(runs[1:]), {f'read={warm} write='})
         r = subprocess.run([str(SCRIPT), str(self.dir), str(self.dir), str(self.dir), '--warm', str(warm)], capture_output=True, text=True, env=ENV)
         self.assertEqual(r.returncode, 2, 'a warm cache with no sandbox to read it')
+
+    def test_no_warm_cache_is_built_under_docker(self):
+        log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
+        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo docker; exit 0; }}\n'
+                           f'echo "write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
+                                  '--sandbox', str(sandbox), '--warm', str(warm))
+        self.assertEqual((r.returncode, cands), (0, []), r.stderr)
+        self.assertIn(':: warm: skipped, the Docker sandbox reads no warm cache\n', r.stderr)
+        self.assertEqual(list(warm.iterdir()), [])
+        self.assertNotIn(f'write={warm}', log.read_text().splitlines())
 
     def test_no_go_change(self):
         r, cands = self.run_check({'README.md': 'x\n'})

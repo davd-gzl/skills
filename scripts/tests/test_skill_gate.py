@@ -120,6 +120,12 @@ class PublishWords(GateCase):
         for other in ('/push', '/p', '/other:push'):
             self.assertEqual(self.hook(post, prompt=other)[0], 2, f'{other!r}: a command outside the namespace gives nothing')
 
+    def test_post_all_carries_the_post_and_nothing_more(self):
+        post = './scripts/post-review.sh r/comment_m.md'
+        for prompt in ('/ws:post all', '/ws:post ai all', '/ws:post all ai'):
+            self.assertEqual(self.hook(post, prompt=prompt)[0], 0, prompt)
+        self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:post all')[0], 2, 'all merges nothing')
+
     def test_review_ai_carries_the_post_of_its_draft(self):
         post = './scripts/post-review.sh r/comment_m.md --as-ai'
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)

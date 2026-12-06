@@ -247,6 +247,29 @@ test('candidates the reflector groups as one defect are judged once, the others 
   assert.equal(r.result.confirmed, 1)
 })
 
+test('candidates the reflector lists as kin share one judge across files, each with a verdict of its own, up to verifier.batch', async () => {
+  const m = (index, file, line) => ({ index, file, line })
+  const r = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ file: 'pkg/b.go', line: 20, mechanism: 'n' }), cand({ file: 'pkg/c.go', line: 30, mechanism: 'o' })], unfinished: [] },
+    reflect: { other_bugs: [], kin: [[m(1, 'pkg/a.go', 10), m(2, 'pkg/b.go', 20)], [m(3, 'pkg/c.go', 99)]] },
+    'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed', 'judge:c.go:A-lines+removed'], 'a kin member listed at another line joins nothing')
+  const p = r.by('judge:a.go:A-lines+removed')[0].prompt
+  assert.match(p, /You are the judge of 2 candidates on pkg\/a\.go and pkg\/b\.go[\s\S]*build the harness once[\s\S]*Candidate #1: pkg\/a\.go:10[\s\S]*Candidate #2: pkg\/b\.go:20/)
+  assert.equal(r.result.confirmed, 3)
+  const big = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'o' }), cand({ file: 'pkg/c.go', line: 40, mechanism: 'p' })], unfinished: [] },
+    reflect: { other_bugs: [], kin: [[m(1, 'pkg/a.go', 10), m(3, 'pkg/b.go', 30), m(4, 'pkg/c.go', 40)]] },
+    'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(big.result.group_sizes.slice().sort(), [1, 3], 'a file\'s candidates stay together and the batch stops at verifier.batch')
+  assert.match(big.by('judge:a.go:A-lines+removed')[0].prompt, /Candidate #1: pkg\/a\.go:10[\s\S]*Candidate #2: pkg\/a\.go:20[\s\S]*Candidate #3: pkg\/b\.go:30/)
+  const split = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 40, mechanism: 'p' })], unfinished: [] },
+    reflect: { other_bugs: [], kin: [[m(1, 'pkg/a.go', 10), m(3, 'pkg/b.go', 30)]] },
+    'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(split.result.group_sizes, [2, 2], 'kin never splits a file\'s candidates across two judges')
+})
+
 test('the judge asks whether the candidate is real, checks its quote, runs it at the head and the merge base, and reads the description and the slice pack', async () => {
   const r = await go(nargs({ description_file: '/s/description.md', slice_pack: '/s/slices.md' }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt
@@ -297,7 +320,7 @@ test('the reflector reads the union once the finders return: its additions are j
   const p = r.by('reflect')[0].prompt
   assert.match(p, /You are the reflector of this round: do \*Reflect\* in your skill and nothing else/)
   assert.match(p, /#1 pkg\/a\.go:10 \[A\] Warning: s Mechanism: m\n#2 pkg\/a\.go:20 \[B\] Warning: s Mechanism: m2/)
-  assert.match(p, /Last, group the duplicates: candidates above naming the same defect/)
+  assert.match(p, /Then group the duplicates: candidates above naming the same defect/)
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed', 'judge:z.go:reflect'])
   assert.match(r.by('judge:z.go:reflect')[0].prompt, /pkg\/z\.go:4 \[reflect\][\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
   assert.ok(r.by('judge:a.go:A-lines+removed')[0].opts.schema.required.includes('other_bugs'))

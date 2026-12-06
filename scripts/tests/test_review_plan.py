@@ -10,7 +10,11 @@ MAT = {'files': 24, 'added_lines': 400, 'deleted_lines': 20, 'test_files': 0, 'p
 
 
 def plan(*a):
-    return subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), *a], cwd=ROOT, capture_output=True, text=True)
+    # An empty workspace, so a consumer's own models.json, met by walking up from a skills checkout it mounts, sets
+    # no model here: a test naming a model writes its own and passes WORKSPACE_ROOT itself.
+    empty = tempfile.mkdtemp()
+    return subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), *a], cwd=ROOT, capture_output=True, text=True,
+                          env={**os.environ, 'WORKSPACE_ROOT': empty})
 
 
 class Unmeasured(unittest.TestCase):

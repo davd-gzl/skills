@@ -430,6 +430,34 @@ class PublishWordsEdges(PublishWords):
                     'gh api -X POST repos/me/fork/pulls -f title=x -f head=a -f base=b',
                     'gh api -X POST repos/me/fork/issues/5/comments -f body=x'):
             self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        change, other = self.root / 'change', self.root / 'other'
+        for d, repo in ((change, 'me/fork'), (other, 'other/repo')):
+            d.mkdir()
+            (d / 'pr-body.md').write_text(f'Target: https://github.com/{repo}/compare/main...me:fork:b?expand=1\n')
+        self.assertEqual(self.hook(f'./scripts/post-fix.sh {change} --pr-only')[0], 0, 'post-fix opening it')
+        self.assertEqual(self.hook(f'./scripts/post-fix.sh {change} --pr-only 2>&1')[0], 0, 'its output redirected')
+        rev, cr = self.root / 'rev', self.root / 'cr'
+        rev.mkdir(); cr.mkdir()
+        (rev / 'issue.md').write_text('Target: https://github.com/other/repo/issues/new\n')
+        (cr / 'pr-body.md').write_bytes(b'x\rTarget: https://github.com/me/fork/compare/main...me:fork:b\n'
+                                        b'Target: https://github.com/other/repo/compare/main...me:fork:b\n')
+        # Each opens on other/repo, or opens an issue there, through what the gate does not see as post-fix.sh does.
+        for cmd in (f'./scripts/post-fix.sh {other} --pr-only', f'./scripts/post-fix.sh {self.root}/oth* {change} --pr-only',
+                    f'./scripts/post-fix.sh "$(printf {other})" {change} --pr-only',
+                    f'echo {other} | xargs -I{{}} ./scripts/post-fix.sh {{}} {change} --pr-only',
+                    f'./scripts/post-fix.sh {self.root}/re? {change}', f'./scripts/post-fix.sh {change} {rev} --pr-only --issue-only',
+                    f'./scripts/post-fix.sh {cr} --pr-only', f'env -C {other} ./scripts/post-fix.sh . --pr-only',
+                    f'cp {other}/pr-body.md {change}/pr-body.md && ./scripts/post-fix.sh {change} --pr-only',
+                    f'./scripts/post-fix.sh {change} --pr-only >(gh${{IFS}}issue${{IFS}}create${{IFS}}-Rother/repo)',
+                    f'./scripts/post-fix.sh {change} --pr-only 2>`gh${{IFS}}issue${{IFS}}create`',
+                    f'./scripts/post-fix.sh {change} --pr-only x#;gh issue create -Rother/repo -tx -by',
+                    f'./scripts/post-fix.sh {other}>x --pr-only', f'./scripts/post-fix.sh {change}\\\nx --pr-only',
+                    f'{self.root}/elsewhere/post-fix.sh {change} --pr-only'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        (self.root / 'workspace.json').write_text(
+            json.dumps({'standing_publish': ['me/fork'], 'word_for_every_change': ['me/fork']}))
+        self.assertEqual(self.hook(f'./scripts/post-fix.sh {change} --pr-only')[0], 2, 'nor where every change waits')
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_publish': ['me/fork']}))
         for cmd in ('gh -R other/repo pr create -t x -b y', 'gh -R me/fork pr merge 5',
                     'gh -R me/fork pr comment 5 -b x && gh -R other/repo pr comment 5 -b x',
                     'gh api -X PUT repos/me/fork/pulls/5/merge', 'gh api -X POST repos/other/repo/pulls -f title=x',

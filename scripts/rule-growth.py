@@ -50,7 +50,7 @@ TEMPLATE = 'whyitmaygrow'   # the reason the refusal prints, letters only; autho
 BARE = {'no', 'none', 'nothing', 'yes', 'ok', 'todo', 'tbd'}
 SCISSORS = '------------------------ >8 ------------------------'   # `commit -v` puts the diff below it
 DEFAULT_BRANCH = ('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')
-ASK = ("Get the user's agreement in the turn, per *What a new rule displaces* in authoring.md: a rule they stated is it; "
+ASK = ("Get the user's agreement in the turn, per *What a new rule displaces* in authoring.md: a rule they ordered is it; "
        'otherwise ask, one line per changed rule above the question: its file, then what it now says. '
        'Only that agreement adds a `Grows: <why it may grow>` line to the message. '
        'Never cut words from the rules that stay to avoid asking.')

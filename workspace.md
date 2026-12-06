@@ -87,7 +87,7 @@ called.
 
 ## Writing it down
 
-A rule the user states is written into a file in the same turn, per
+A rule the user orders is written into a file in the same turn, per
 `skills/authoring.md`, which says which file, what shape it takes, and what it
 displaces.
 
@@ -101,6 +101,12 @@ up a workflow fault is handled unasked: the artifact it names is fixed then,
 and the fault behind it as a workflow finding below. A request
 for ideas, a look back over past sessions included, gets the ideas and no edit,
 per the first Principle in `skills/core.md`.
+
+A line that proposes a change to the workflow without ordering it is a
+suggestion, filed as a workflow finding below: no rule file changes and no
+branch or pull request goes up until the user asks for that change, even where
+it would unblock the task in hand. A line that reads both as a suggestion and
+as an order or friction counts as a suggestion.
 
 Where a measurement, a decision or a stated priority is written down is *Where it goes* in `skills/authoring.md`, always a file the checkout carries. The harness memory directory stays empty, whatever the harness offers to write there, and so does the harness's own instruction file outside the workspace, `~/.claude/CLAUDE.md` for one: a run that leans on either works on one machine and forgets on the next. Find a rule there and move it to the file *Where it goes* names, then leave a pointer in its place.
 

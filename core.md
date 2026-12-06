@@ -19,7 +19,8 @@ Five rules that outrank every skill and come before every task.
 - **A bug found while working on the user's own change, their open pull
   request included, is fixed in the same turn, unasked, and so is a finding in
   the workspace's own rules or tooling, an upgrade included, that blocks or
-  breaks the task in hand.** One the task can finish without goes to an issue
+  breaks the task in hand.** A workflow change the user only suggests is no
+  such finding. That one, and one the task can finish without, go to an issue
   on the workspace's own repository, per *Writing it down* in
   `skills/workspace.md`, and the task carries
   on; a subagent files none, and names it in its report for the session that

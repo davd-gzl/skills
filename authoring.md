@@ -219,16 +219,17 @@ project looked like before.
 
 The corpus grows on its own and shrinks only on purpose. Before a commit adds
 words to the rule files, as the hook running `skills/scripts/rule-growth.py`
-counts them, get the user's agreement in this turn: a rule they stated is that
+counts them, get the user's agreement in this turn: a rule they ordered is that
 agreement, and otherwise ask, naming what the commit adds. The agreement puts
 `Grows: <why>` on the commit, unasked fixes included, and the script refuses a
 growing commit without one, except a merge and a commit leaving its branch with
 no more words than both where it forked and the default branch's tip. No hook
 counts a `projects/<repo>/AGENTS.md`, so a line written there needs none.
 
-When the user proposes a rule, weigh its design before writing it: write the
+When the user orders a rule, weigh its design before writing it: write the
 shape the agent would recommend, and in the same reply give each other shape
-with its cost, a gate against a line of prose for one, so one word swaps it.
+with its cost, a gate against a line of prose for one, so one word swaps it. A
+rule the user only suggests takes *Writing it down* in `skills/workspace.md`.
 
 A rule leaves when any of these holds:
 

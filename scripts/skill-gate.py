@@ -604,7 +604,8 @@ def own_login():
 
 def merges_off():
     """Whether the consumer's workspace.json sets `merges` to anything but true: then this gate refuses every merge
-    command it sees, whatever word. With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
+    command no `merge` word of the turn asks for, and every auto-merge it can read.
+    With the key left out, or no workspace.json, merges stay on; a misspelt value, or a
     workspace.json that is not a valid JSON object, turns them off."""
     try:
         return json.loads((root() / 'workspace.json').read_text()).get('merges', True) is not True
@@ -618,17 +619,24 @@ def merges_off():
 MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
                          r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
 UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
+# A merge that lands later on its own, or a GraphQL query the gate cannot read: no `merge` word lets it through.
+AUTO_MERGE = re.compile(r'--auto\b|\b(enablePullRequestAutoMerge|enqueuePullRequest)\b|'
+                        r'\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
 
 
-def merge_refused(cmd, needs):
-    """The refusal under merges off, else None; turning auto-merge off is no merge and stays allowed."""
+def merge_refused(cmd, needs, payload):
+    """The refusal under merges off, else None: the user's own `merge` still merges now, and turning auto-merge off is
+    no merge and stays allowed."""
     if UNMERGE_ONLY.match(cmd) or not merges_off():
         return None
     calls_out = re.search(r'(^|[|;&(]|&&|\|\|)\s*(\S+=\S*\s+)*(gh|curl|wget|http)\b', cmd)
-    if any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd)):
-        return ('a pull request merge, which workspace.json turns off with "merges": false, per Invariant 1 of '
-                'skills/core.md; the user merges it by hand or sets the key back.')
-    return None
+    if not (any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd))):
+        return None
+    if not AUTO_MERGE.search(cmd) and gives(turn_text(payload.get('transcript_path') or '') or '', 'merge'):
+        return None
+    return ('a merge no `merge` of this turn asks for, or an auto-merge, which workspace.json turns off with '
+            '"merges": false, per Invariant 1 of skills/core.md; the user types merge, merges by hand '
+            'or sets the key back.')
 
 
 def _own_unforked(repo):
@@ -1131,7 +1139,7 @@ def refusal(cmd, payload):
     needs = publish_words(cmd, payload.get('cwd'))
     if {'\x00never'} in needs:
         return 'a forced sync resets a remote branch, which Invariant 8 of skills/core.md never allows.'
-    if why := merge_refused(cmd, needs):
+    if why := merge_refused(cmd, needs, payload):
         return why
     standing = {norm_repo(x) for x in standing_push()}
     draft_only, login = standing_push_draft(), own_login()

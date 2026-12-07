@@ -85,6 +85,16 @@ def review_models(review, models=None):
     return review
 
 
+def review_workspace(review, root):
+    """The review pipeline's config with the consumer's workspace.json review_bundle_lines, a line count or a map from
+    model id to one, as finder.bundle_lines; unchanged where that file or key is missing."""
+    path = pathlib.Path(root) / 'workspace.json'
+    lines = json.loads(path.read_text()).get('review_bundle_lines') if path.is_file() else None
+    if lines is not None:
+        review.setdefault('finder', {})['bundle_lines'] = lines
+    return review
+
+
 def main(argv):
     if argv[:1] == ['pick'] and len(argv) == 2:
         try:

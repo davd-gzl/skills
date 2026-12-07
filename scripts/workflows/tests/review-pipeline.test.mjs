@@ -424,6 +424,13 @@ test('a re-review round hands each finder the earlier fixes on its files, and th
   assert.match(r.by('judge:a.go:A-lines+removed')[0].prompt, /1-r: go test -run TestCap \.\/pkg/)
 })
 
+test('finder.bundle_lines as a map takes the finder model\'s count, else its default', async () => {
+  const stages = CFG(); stages.finder.bundle_lines = { default: 400, small: 40 }
+  const cut = model => go(nargs({ plan_only: true, model, stages, file_lines: { 'p/a.go': 30, 'q/b.go': 30 } }), ans()).then(r => r.result.bundles.map(u => u.code_lines))
+  assert.deepEqual(await cut('small'), [30, 30])
+  assert.deepEqual(await cut('big'), [60])
+})
+
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)

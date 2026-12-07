@@ -115,19 +115,19 @@ class Setup(unittest.TestCase):
         args = json.load(open(self.scratch / 'args.json'))
         self.assertEqual(args['round_bin'], os.path.realpath(self.root / 'skills' / 'scripts' / 'round'), 'the round setup checked')
         self.assertNotIn('critical_path', args)
-        self.assertIn(':: trees: no finder runs on other-large: only a critical bundle\'s extra finder takes it, and this round packs none', r.stdout)
+        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
+        self.assertIn('| A, on other-large |', r.stdout, 'a bundle off the critical path takes one too')
         r = self.setup('--critical-path')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIs(json.load(open(self.scratch / 'args.json'))['critical_path'], True)
-        self.assertIn(':: trees: 1 more finder runs on other-large, one over each critical bundle, under run-local.mjs alone', r.stdout)
+        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
         self.assertIn('| B, bound angle |', r.stdout)
         self.assertIn('| A, on other-large |', r.stdout)
-        # light packs one finder a bundle and no cross-family one, critical or not.
+        # light packs one finder of the session's model a bundle, and the cross-family one beside it.
         r = self.setup('--critical-path', '--preset', 'light')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(':: trees: no finder runs on other-large', r.stdout)
-        self.assertNotIn('on other-large, one over each critical bundle', r.stdout)
-        self.assertNotIn('| A, on other-large |', r.stdout)
+        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
+        self.assertIn('| A, on other-large |', r.stdout)
 
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'

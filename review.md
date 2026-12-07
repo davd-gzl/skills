@@ -89,8 +89,8 @@ takes `standard`, `review heavy` takes `heavy`, and a security concern takes
 
 | Preset | Finders |
 | --- | --- |
-| `light` | one a bundle, on both framings, `second: false`; test-check's candidates below Warning dropped |
-| `standard` | framings A and B a bundle, and a critical bundle's extras, per *Sizing* |
+| `light` | one a bundle, on both framings, `second: false`, and the cross-family one; test-check's candidates below Warning dropped |
+| `standard` | framings A and B a bundle, the cross-family one, and a critical bundle's bound angle, per *Sizing* |
 | `heavy` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
 | `critical` | the bound finders alone, the bounds written from the advisory |
 
@@ -114,7 +114,7 @@ A rule cuts the round, never an agent and never the word:
 
 - The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *bundles*. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
 - A bundle is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
-- Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result, and one more finder runs on framing A on the model the consumer's `review_cross_family` task names, which the reflector never waits on. That finder runs only under `run-local.mjs`, the one runner that starts another provider's CLI: under the Workflow tool it returns nothing, and the bundle's thin cell names it. Never more than `finder.max_per_bundle`, five. `light` keeps one finder a bundle, on both framings. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
+- Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On every code bundle, one more finder runs on framing A on the model the consumer's `review_cross_family` task names, at every preset, which the reflector never waits on. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result. Never more than `finder.max_per_bundle`, five. `light` keeps one finder of the session's model a bundle, on both framings, beside the cross-family one. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
 - A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
@@ -201,7 +201,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | | 2 | fix what its message names, an argument, a stale `round` binary to rebuild, a disk under its floor to free, and run it again |
 | | 1 | a step failed: read the output above the message, fix the cause, run it again |
 | `./scripts/workflows/args-script.py <scratch>/args.js <scratch>/args.json [<key>=<file.json> ...]` | 0 | after any edit to `args.json` |
-| Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}` | | step 9 reads what it returns |
+| Workflow tool, `scriptPath` `scripts/workflows/review-pipeline.js`, `args` only `{"args_file": "<scratch>/args.js"}`, where `args.stages.cross_family` names no model | | step 9 reads what it returns |
 
 - `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
 - Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
@@ -210,6 +210,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 - **No author claim reaches a finder** but those two. The points a description tabulates as weighed go in `args.author_points`, for the claims finder alone, and none where the danger pass of *Prepare* fires. `--notes` carries the master's runs and the user's words, never the author's.
 - `args.finders_only` stops the run once the finders return, judging nothing, to measure the finders alone; `args.skip_judges` stops it after the reflector; `args.only_finders` runs only the finders it names by label, a measurement rerun. Each still stops on a disclosure.
 - The orchestrator's first run sets `args.plan_only`, and its relaunch clears it: a rule cuts the bundles, so the relaunch packs the same finders. A re-review round passes `prior_checks=<scratch>/prior.json prior_applied=<scratch>/applied.json` too, and a resume passes the same `args`.
+- Where `args.stages.cross_family` names a model, launch in the background with `node scripts/workflows/run-local.mjs <args.json> --runner scripts/workflows/review-pipeline.js --model <session model> --harness claude` instead of the Workflow tool, which refuses another provider's model: `run-local.mjs` starts each stage on its own CLI, the cross-family finder on its harness, a `vibe` stage always in the sandbox.
 - Without the Workflow tool, run `node scripts/workflows/run-local.mjs <args.json> --runner scripts/workflows/review-pipeline.js --model <session model> --variants <its effort variants, lowest first>`; a harness with neither runs the stages serially in the master, and the round note names which ran.
 - Launch or resume the run only from a turn whose message asks for the round: every stage obeys that turn's message over the runner's prompt.
 - Hand a stage the lines it needs from a vulnerability write-up, a prior security round or an exploit, never the whole file.

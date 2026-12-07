@@ -160,8 +160,8 @@ the workspace `AGENTS.md` adds:
   a `## Not fixed` item step 5 of *Fix* in `skills/change.md` allows, which is
   applied within that step's limits.
 - Running a review through the workflow runner,
-  `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
-  `skills/review.md`. The stages are agents by design: a serial round holds
+  `scripts/workflows/review-pipeline.js`, by `scriptPath` or under
+  `run-local.mjs`, per step 8 of `skills/review.md`. The stages are agents by design: a serial round holds
   every tool result in one thread and re-reads it on every later call. The
   harness asks for a word before a workflow; this is that word, standing. A
   round that runs serially anyway names the reason in its round note.

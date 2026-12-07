@@ -321,9 +321,16 @@ def main():
     if own_pr: cfg['_own_pr'] = True
     cfg['_suite_min'] = suite_min
     packing = pack_of(cfg)
-    n1 = len(packing); off = off_critical(cfg, packing)
+    # The cross-family finders run on the second provider's account, so the projection prices the session's finders
+    # alone and they get a row of their own.
+    xfs = [p for p in packing if p.get('slot') == 'A:xf']
+    own = [p for p in packing if p.get('slot') != 'A:xf']
+    n1 = len(own); off = off_critical(cfg, own)
     rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off)
     low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off)
+    if xfs:
+        rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
+                        'framing A, the reflector never waiting on it', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
     b = cfg.get('_baseline', {})
     print('| Stage | Model | Effort | Knob | Reads | Agents |')
     print('| --- | --- | --- | --- | --- | --- |')
@@ -343,14 +350,14 @@ def main():
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
         print(f'\nBundles: {len(bundles)} of at most {int(cfg.get("finder", {}).get("bundle_lines") or 400)} lines of code, {crit} critical, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
-              + (f', and one more finder on framing A runs on {xf} over each critical bundle, under run-local.mjs alone' if nxf else '') + '.')
+              + (f', and one more finder on framing A runs on {xf} over each code bundle, so the round launches under run-local.mjs' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
     print('\n| Stage | Rules read before anything else |')
     print('| --- | --- |')
     folder = {'finder': 'skills/review-finder/SKILL.md', 'verifier': 'skills/review-judge/SKILL.md'}
     for s in ('finder', 'verifier'):
         print(f'| {s} | {folder[s]} |')
-    print(f'\nProjected round: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
+    print(f'\nProjected round{f", {len(xfs)} cross-family finder" + ("" if len(xfs) == 1 else "s") + " aside" if xfs else ""}: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
     turns, ctx = b.get('stage_turns', {}).get('finder', 30), b.get('stage_ctx', {}).get('finder', 100000)
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
           'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')
@@ -386,8 +393,9 @@ def apply(cfg, preset):
 
 def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
     """The finders review-pipeline.js packs, mirrored here so the plan and the runner count the same: the changed code
-    cut into bundles as its cutBundles() cuts them, two finders a bundle, one on light, and a cross-family one on a
-    critical bundle, one holding a hot file or any bundle with code under critical_path; claims runs only on +claims,
+    cut into bundles as its cutBundles() cuts them, two finders a bundle, one on light, and a cross-family one on every
+    code bundle where the config names that model; a bundle is critical when it holds a hot file, or holds code under
+    critical_path; claims runs only on +claims,
     one finder over material.claim_files; page has a finder of its own; one finder per topic group and per loose topic.
     Each finder carries the runner's label, and a code finder its bundle, whether that bundle is critical, and its framing."""
     f = cfg.get('finder', {}); allowed = f.get('angles')
@@ -448,9 +456,9 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
         cells.append(('claims', {'id': 'claims', 'files': claim_files, 'code_lines': 0}))
     # The bundles, as the runner's cutBundles() cuts them: the changed code files by directory, merged in path order up
     # to finder.bundle_lines, a change under it one bundle and a directory over it split by file, tests and docs riding
-    # with the bundle whose code shares the longest directory. Each bundle takes framings A and B, and a critical one,
-    # holding a hot file, B checking its bounds and one more on the cross-family model, which only setup's config names;
-    # light one finder a bundle, on both framings. Claims and page one finder each.
+    # with the bundle whose code shares the longest directory. Each bundle takes framings A and B, one more on the
+    # cross-family model where setup's config names it, and a critical one, holding a hot file, B checking its bounds;
+    # light one finder of the session's model a bundle, on both framings. Claims and page one finder each.
     second = (cfg.get('finder') or {}).get('second') is not False
     cap = int(f.get('bundle_lines') or 400); most = int(f.get('max_per_bundle') or 5)
     xf = (cfg.get('cross_family') or {}).get('model')
@@ -493,7 +501,7 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     out = []
     for u in cut_bundles if code_on else []:
         critical = bool(u['code']) and (critical_path or any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code']))
-        slots = (['A', 'B'] + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
+        slots = ((['A', 'B'] if second else ['AB']) + (['A:xf'] if xf else [])) if u['code'] else ['AB']
         name = group_name(u['code'])
         # The runner's checksBounds(): B, or the one finder on light, takes the bound angle on a critical bundle.
         framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}

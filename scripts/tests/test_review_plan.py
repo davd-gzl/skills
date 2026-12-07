@@ -50,7 +50,8 @@ class Packing(unittest.TestCase):
         m, risk = self.shape_conn()
         xf = self.cfg('standard'); xf['cross_family'] = {'model': 'other-large'}
         cold = rp.finders(xf, m, risk=risk)
-        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in cold], [('find:pkg-conn:A-lines+removed', False, 'A'), ('find:pkg-conn:B-reach', False, 'B')])
+        self.assertEqual([(p['label'], p['critical'], p['framing']) for p in cold], [('find:pkg-conn:A-lines+removed', False, 'A'), ('find:pkg-conn:B-reach', False, 'B'),
+                                                                                     ('find:pkg-conn:other-A-lines+removed', False, 'A, on other-large')])
         hot = rp.finders(xf, m, risk=risk, critical_path=True)
         self.assertEqual([(p['label'], p['critical'], p['framing']) for p in hot],
                          [('find:pkg-conn:A-lines+removed', True, 'A'), ('find:pkg-conn:B-reach+bounds', True, 'B, bound angle'), ('find:pkg-conn:other-A-lines+removed', True, 'A, on other-large')])
@@ -151,12 +152,12 @@ class Packing(unittest.TestCase):
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
-        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):
+        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 1 cross-family finder. ')):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', preset, '--material', str(m), '--risk', str(risk), '--critical-path'],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(line, r.stdout, preset)
-            self.assertEqual('runs on other-large over each critical bundle' in r.stdout, preset == 'standard', preset)
+            self.assertIn('runs on other-large over each code bundle, so the round launches under run-local.mjs', r.stdout, preset)
 
 
 class Stages(unittest.TestCase):

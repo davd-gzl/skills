@@ -2,8 +2,8 @@
 //! One file through every check: `check_file` returns its findings, its health row and the
 //! sentences the duplicate check compares across files.
 use super::checks;
-use super::patterns::{FENCE_BLOCK, HEADING, NEGATION};
-use super::text::{self, ProseLine};
+use super::patterns::{HEADING, NEGATION};
+use super::text::{self, unfenced, ProseLine};
 use super::{Corpus, FileReport, Finding, FirstSeen, Health, Level, Place};
 use std::fs;
 use std::path::Path;
@@ -40,13 +40,6 @@ pub fn classify(path: &str) -> Kind {
     } else {
         Kind::Default
     }
-}
-
-/// The text with every fenced block blanked to its newlines, so a line counted in it is the file's line.
-fn unfenced(contents: &str) -> String {
-    FENCE_BLOCK
-        .replace_all(contents, |c: &regex::Captures| "\n".repeat(c[0].matches('\n').count()))
-        .into_owned()
 }
 
 /// Every file's text and lowercased headings, read once before any file is checked.
@@ -473,6 +466,13 @@ mod tests {
     }
 
     #[test]
+    fn a_longer_fence_holds_a_shorter_one() {
+        let dir = tmp("fences-nested");
+        let report = lint_of(&dir, "a.md", "````markdown\n```go\nf() // (x)\n```\nstill (x)\n````\n");
+        assert!(report.findings.is_empty());
+    }
+
+    #[test]
     fn section_ref_lengths_and_forms() {
         let dir = tmp("section-forms");
         let longest = "A".to_string() + &"b".repeat(60);
@@ -618,6 +618,30 @@ mod tests {
         );
         let late = findings.iter().find(|f| f.message.starts_with("*Late*"));
         assert_eq!(late.map(|f| f.line), Some(6), "a line after a fence keeps its number");
+    }
+
+    #[test]
+    fn section_ref_in_a_table_row_takes_its_own_row_file() {
+        let dir = tmp("sections-table");
+        file(&dir, "skills/a.md", "# A\n## Setup\n");
+        file(&dir, "skills/b.md", "# B\n## Posting\n");
+        file(&dir, "AGENTS.md", "| `skills/a.md` | *Setup* |\n| `skills/b.md` | *Posting*, *Gone* |\n");
+        let findings = in_dir(&dir, || {
+            lint_rel(&["skills/a.md", "skills/b.md", "AGENTS.md"], "AGENTS.md")
+        });
+        assert_eq!(
+            messages_with(&findings, "xref"),
+            vec!["*Gone* has no heading in skills/b.md"]
+        );
+    }
+
+    #[test]
+    fn section_ref_ending_a_list_item_never_takes_the_next_items_file() {
+        let dir = tmp("sections-items");
+        file(&dir, "skills/b.md", "# B\n## Posting\n");
+        file(&dir, "AGENTS.md", "- per *Gone*\n- then `skills/b.md`\n- per *Posting* and\n  `skills/b.md`\n\nThe tags follow *Posting* for pull requests\n#42 and #43, per `skills/b.md`.\n");
+        let findings = in_dir(&dir, || lint_rel(&["skills/b.md", "AGENTS.md"], "AGENTS.md"));
+        assert_eq!(messages_with(&findings, "xref"), vec!["*Gone* has no heading in AGENTS.md"]);
     }
 
     #[test]

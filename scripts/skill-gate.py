@@ -519,6 +519,25 @@ def _dry(tokens):
     return any(x in ('--dry-run', '--help', '-h', '--list') for x in tokens)
 
 
+# gh's built-in groups holding a verb this gate waits on: cobra reads their help flag before it runs
+# anything, where an alias or an extension takes its arguments raw. -h is the homepage on repo create
+# and repo edit, so there only --help is.
+GH_HELP_GROUPS = {'pr', 'issue', 'release', 'gist', 'repo', 'api', 'alias', 'cache', 'codespace', 'gpg-key',
+                  'label', 'project', 'run', 'secret', 'ssh-key', 'variable'}
+
+
+def _gh_help(t, r, line):
+    """Whether a gh verb only prints its help: the help flag last, after a token no flag takes as its value, no `--`,
+    and every token, read before any variable is filled, a literal the shell leaves as written: a glob, a brace, a
+    variable or a quote may become a flag taking the help flag as its value, a later `--help=false` cancels it, and
+    xargs, parallel or find -exec on the line append or substitute arguments the gate never sees."""
+    if r[0] not in GH_HELP_GROUPS or re.search(r'\b(?:xargs|parallel)\b|-exec(?:dir)?\b', line):
+        return False
+    flags = ('--help',) if (r[0], r[1]) in {('repo', 'create'), ('repo', 'edit')} else ('--help', '-h')
+    return (t[-1] in flags and '--' not in t and not t[-2].startswith('-')
+            and all(re.fullmatch(r'[A-Za-z0-9_./:%+,=@-]+', x) for x in t))
+
+
 def _git_sub(t):
     """git's subcommand, past -C <dir>, -c <k=v> and other global options."""
     i = 1
@@ -755,6 +774,7 @@ def publish_words(cmd, cwd=None):
     list(_segments(cmd, cwd=cwd, collect=read))
     names = _names('\n'.join([cmd] + read))
     for t in _segments(cmd, cwd=cwd):
+        raw = t
         t = [_fill(x, names) if '$' in x and not x.startswith('$(') else x for x in t]
         if len(t) >= 2 and t[0] in ('cd', 'pushd'):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
@@ -779,7 +799,7 @@ def publish_words(cmd, cwd=None):
         if t[0] != 'gh':
             continue
         r = _gh_verb(t)
-        if len(r) < 2:
+        if len(r) < 2 or _gh_help(raw, r, '\n'.join([cmd] + read)):
             continue
         verb = (r[0], r[1])
         # Opening, editing, commenting on or readying a pull request on the user's own repository

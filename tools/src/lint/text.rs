@@ -11,21 +11,46 @@ pub struct ProseLine {
     pub clean: String,
 }
 
+/// Whether each line, split on `\n`, sits in a fenced block, its fence lines included. A fence
+/// closes only on a line of at least as many backticks as opened it, so a ```` block can show a
+/// ``` one.
+fn fenced_lines(text: &str) -> Vec<bool> {
+    let mut open: Option<usize> = None;
+    text.split('\n')
+        .map(|raw| {
+            let line = raw.trim();
+            let ticks = line.bytes().take_while(|&b| b == b'`').count();
+            match open {
+                None if ticks >= 3 => open = Some(ticks),
+                Some(n) if ticks >= n && ticks == line.len() => open = None,
+                None => return false,
+                Some(_) => {}
+            }
+            true
+        })
+        .collect()
+}
+
+/// The text with every fenced block blanked to its newlines, so a line counted in it is the file's line.
+pub fn unfenced(text: &str) -> String {
+    text.split('\n')
+        .zip(fenced_lines(text))
+        .map(|(line, fenced)| if fenced { "" } else { line })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Every line outside a fenced block, blanked: a rule and its example live in one file, so a
 /// check reading the example reports the file's own illustrations and gets switched off.
 pub fn prose_lines(text: &str) -> Vec<ProseLine> {
     let mut lines = Vec::new();
-    let mut in_fence = false;
+    let fenced = fenced_lines(text);
     // A code span may wrap onto the next line of its paragraph: an odd backtick count leaves one
     // open, closed on this line's end and reopened on the next line's start.
     let mut open_code = false;
     for (i, raw) in text.lines().enumerate() {
-        if FENCE.is_match(raw) {
-            in_fence = !in_fence;
+        if fenced[i] {
             open_code = false;
-            continue;
-        }
-        if in_fence {
             continue;
         }
         if raw.trim().is_empty() {
@@ -57,7 +82,7 @@ pub fn word_count(s: &str) -> usize {
 /// list item, numbered item and blank line, with fences and front matter removed, blocks under
 /// twelve words and headings dropped, and whitespace joined.
 pub fn rule_units(text: &str) -> Vec<String> {
-    let body = FENCE_BLOCK.replace_all(text, "");
+    let body = unfenced(text);
     let body = FRONT_MATTER.replace(&body, "");
     let mut blocks = Vec::new();
     let mut start = 0;

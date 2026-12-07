@@ -22,8 +22,8 @@ Five rules that outrank every skill and come before every task.
   the workspace's own rules or tooling, an upgrade included, that blocks or
   breaks the task in hand.** A workflow change the user only suggests is no
   such finding. That one, and one the task can finish without, go to an issue
-  on the workspace's own repository, per *Writing it down* in
-  `skills/workspace.md`, and the task carries
+  where *Writing it down* in
+  `skills/workspace.md` sends it, and the task carries
   on; a subagent files none, and names it in its report for the session that
   dispatched it; the user's own call, now or later, overrides either. The fix goes on the
   branch already open for that work, else a new one in a worktree, and as far as `skills/consent.md` lets it: opened

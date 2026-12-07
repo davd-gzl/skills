@@ -156,6 +156,12 @@ class Packing(unittest.TestCase):
             r = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--config', str(per_model), '--model', model)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(line, r.stdout, model)
+        own = pathlib.Path(self.tmp.name) / 'own'; own.mkdir()
+        (own / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'small-model': 100}}))
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--model', 'small-model'],
+                           cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(own)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('Bundles: 4 of at most 100 lines', r.stdout, 'workspace.json review_bundle_lines replaces the config')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):

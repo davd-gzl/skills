@@ -273,6 +273,7 @@ def main():
               'with no dollar figure; set WORKSPACE_ROOT.\n')
     try:
         models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if root: models.review_workspace(cfg, root)
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
     SESSION[0] = model or 'session'

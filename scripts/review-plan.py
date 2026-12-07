@@ -191,6 +191,14 @@ def run_on(stage):
     return stage.get('model') or SESSION[0]
 
 
+def bundle_cap(finder):
+    """finder.bundle_lines: a line count, or a map from model id to one, read at the finder stage's model, else its
+    default key, as the runner reads it."""
+    v = finder.get('bundle_lines')
+    if isinstance(v, dict): v = v.get(run_on(finder), v.get('default'))
+    return int(v or 400)
+
+
 def parse(v):
     if v in ('true', 'false'): return v == 'true'
     if ',' in v: return [parse(x) for x in v.split(',')]
@@ -341,7 +349,7 @@ def main():
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
-        print(f'\nBundles: {len(bundles)} of at most {int(cfg.get("finder", {}).get("bundle_lines") or 400)} lines of code, {crit} critical, '
+        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} critical, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
               + (f', and one more finder on framing A runs on {xf} over each critical bundle, under run-local.mjs alone' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
@@ -452,7 +460,7 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     # holding a hot file, B checking its bounds and one more on the cross-family model, which only setup's config names;
     # light one finder a bundle, on both framings. Claims and page one finder each.
     second = (cfg.get('finder') or {}).get('second') is not False
-    cap = int(f.get('bundle_lines') or 400); most = int(f.get('max_per_bundle') or 5)
+    cap = bundle_cap(f); most = int(f.get('max_per_bundle') or 5)
     xf = (cfg.get('cross_family') or {}).get('model')
     est = {x: (b.get('added', 0) + b.get('deleted', 0)) / max(1, len(b.get('files', []))) for b in bundles for x in b.get('files', [])}
     lines_of = lambda x: rows[x].get('added', 0) + rows[x].get('deleted', 0) if x in rows else -(-est.get(x, 0) // 1)

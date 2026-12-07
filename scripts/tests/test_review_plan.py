@@ -149,6 +149,13 @@ class Packing(unittest.TestCase):
         self.assertIn('| 2 | find:root:B-reach+bounds | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
+        cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
+        cfg['finder']['bundle_lines'] = {'default': 400, 'small-model': 100}
+        per_model = pathlib.Path(self.tmp.name) / 'per-model.json'; per_model.write_text(json.dumps(cfg))
+        for model, line in (('small-model', 'Bundles: 4 of at most 100 lines'), ('other-model', 'Bundles: 1 of at most 400 lines')):
+            r = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--config', str(per_model), '--model', model)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(line, r.stdout, model)
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):

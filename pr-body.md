@@ -43,6 +43,8 @@ TL;DR: <what was wrong and what it does now, in one sentence>
 - `<term>`: <one line>
 
 </details>
+
+<the How it was reviewed block, per its section below>
 ````
 
 Filled in:
@@ -97,6 +99,8 @@ TL;DR: <what a user can now do, in one sentence>
 - `<term>`: <one line>
 
 </details>
+
+<the How it was reviewed block, per its section below>
 ````
 
 ## Docs
@@ -115,6 +119,8 @@ TL;DR: <what the pages had wrong, or lacked, and what they say now, in one sente
 ## Not fixed
 
 - <What the pages still get wrong or leave out, one line each>
+
+<the How it was reviewed block, per its section below>
 ````
 
 ## Several changes
@@ -143,6 +149,8 @@ TL;DR: <what the changes have in common, in one sentence>
 - `<term>`: <one line>
 
 </details>
+
+<the How it was reviewed block, per its section below>
 ````
 
 ## The parts
@@ -168,8 +176,50 @@ severity line for one, and wins where it disagrees.
   mechanism works goes in the change's `overview.md`, never here.
 
 A body never carries the diff restated, how the branch was made, or the pull
-request's state. What it waits on, a move back to draft, an unreviewed commit,
+request's state; the one exception is the review footer below. What it waits on, a move back to draft, an unreviewed commit,
 goes in a comment: a state written in the body outlives the state.
+
+## How it was reviewed
+
+Every body ends on a collapsed block telling the reviewer what the branch went
+through before it opened, one bullet per step, never a paragraph:
+
+```
+<details>
+<summary>How it was reviewed</summary>
+
+Single-reader review, first: one reader checks the whole diff, its findings are fixed, and a fresh reader starts again until one finds no serious problem.
+Multi-angle review, after it: several readers each check the diff for one kind of problem, such as a wrong line, a caller it breaks or a removed guard, then every finding is re-checked against the code.
+
+- **Single-reader review**: 4 passes; one issue fixed
+- **Simplify**: 1 pass
+- **Multi-angle review**: 2 rounds; one issue fixed
+- **Mutations**: 4; breaking the fix on purpose turns an added test red each time
+- **Runtime**: the failing request answered by hand at the base and the head
+
+</details>
+```
+
+The block opens on the definition lines above, word for word, keeping only the
+line for a review that ran, since a reviewer from outside knows neither word.
+The bullets follow the order the steps first ran, and each opens on its bold
+label, then its count; what a step found goes in a few words, `one issue
+fixed`, the detail staying in `plan.md`. A step that never ran has no bullet:
+no round, no `**Multi-angle review**`; no added test, no `**Mutations**`. Each
+review bullet that stays gives the issues fixed, `none` included, so a reader
+can compare what each caught. A round and a single-reader pass are different
+work, so they never share a bullet. A figure the body already gives elsewhere
+is stated once. The block names the process, never the tool or the model that
+ran it, per Invariant 7 in `skills/core.md`. No bullet names a finding still
+open: the block reports what was checked, never where a gap is.
+
+| Label | What it counts |
+| --- | --- |
+| `**Single-reader review**` | The fix's own passes over the whole diff, step 8 of *Fix* in `skills/change.md`. Each pass has one reader. The first reads in the session, the rest are fresh. It stops on a pass that finds no Critical or Warning. |
+| `**Simplify**` | Simplify passes, step 9 of *Fix*. |
+| `**Multi-angle review**` | Rounds: several finders read the diff, one kind of problem each, then a judge re-runs every finding. Step 10 of *Fix*, or a `review` on the branch. |
+| `**Mutations**` | The mutations that turned each added test red. |
+| `**Runtime**` | A check run by hand that the CI jobs do not show. |
 
 ## Links
 

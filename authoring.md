@@ -22,11 +22,21 @@ rule removes beside its estimate, per *A change to the run's shape*.
 
 ## Where it goes
 
+Every rule, script, hook, tool, workflow and template that names nothing
+private lives in `skills/`, whichever tree it was first written in: one the
+Invariant 4 read of `skills/core.md` clears is one another workspace could use
+as it stands. Of those kinds, the consumer's tree keeps only what names it,
+its repositories, accounts, models, machines, people and standing words, and
+each value a generic file reads through a config key that file names. A
+record is none of those kinds and stays where its row below puts it: a
+`plan.md`, a `claims.md`, a review round, and a `CONTEXT.md`, which Invariant 5
+never moves.
+
 | The rule is about | It lives in |
 | --- | --- |
-| A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of the workspace `AGENTS.md` |
-| The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of the workspace `AGENTS.md` |
-| What waits for a word, whatever the task, and which repo a push may reach | The workspace `AGENTS.md` |
+| A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of `skills/core.md`, naming no repository; the repository a guard names goes in the workspace `AGENTS.md` |
+| The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of `skills/core.md` |
+| What waits for a word, whatever the task, and which repo a push may reach | `skills/consent.md` for the rule; each repository's standing word in the workspace `AGENTS.md` |
 | One task, whatever the repository: reviewing, drafting a body, filing an issue, a guard on a step only that task takes included, a wait for a word aside | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |
 | What the user types and what it starts | `skills/shortcuts.md`, and each command's file under `skills/commands/` |
@@ -34,16 +44,19 @@ rule removes beside its estimate, per *A change to the run's shape*.
 | The shape of a reply to the user | `skills/reply.md` |
 | What a claim must rest on, for every agent | `skills/claims.md` |
 | One repository: its merge style, its CI, its glossary, its boot recipe | `projects/<repo>/AGENTS.md` |
-| How this workspace runs: which skill a task takes, where a finding is logged, what the session start does | `workspace.md` |
-| What this machine can do | No file. It is a command, see *Capabilities* in `workspace.md` |
+| How a workspace runs: its layout, which skill a task takes, where a finding is logged, how a command is run | `skills/workspace.md`; what names one workspace, its repositories, its machine, its services, what its session start does, goes in that workspace's own `workspace.md` |
+| What this machine can do | No file. It is a command, see *Capabilities* in the workspace's own `workspace.md` |
 | A rule a harness offers to keep in its own memory store | No file it owns. The corpus holds every rule, so it takes whichever row here names its subject |
 | A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
-| A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them |
+| A published result from outside this workspace that a later session reuses | `skills/knowledge/`, one finding per file: its conditions, a `Source:` line that is the paper or the post, and a `Changes:` line naming the rule it shaped; the rule itself names none of it. A number this workspace measured on its own rounds is never one, and neither is anything a reader would reach from the code in a minute: those go in the round's `claims.md` and its retro, where the next round re-measures them. One exception: a model's measured behaviour on a review stage goes in that model's note under `skills/knowledge/models/`, under `## Measured here`, with its date, its sample and its limits, since the next `models.json` choice reads it there |
 
 One home each. A rule worth stating in two files is one rule stated in the
 broader file and linked from the narrower, and the lint reports the copy. A
 prompt delegating a task to an agent names the skill file and never restates
-its steps.
+its steps. It opens on the user's own words for that task, quoted verbatim,
+before any instruction of the delegator's, since a paraphrase loses what the
+user meant: a subagent prompt, a workflow agent's prompt and a session brief
+alike.
 
 ## The shape
 
@@ -140,11 +153,13 @@ one pass.
 - The prose under an example carries only what the example cannot show, and
   semantics come first: the shape, the command, the values. A sentence restating
   what the block above already displays is the one to cut.
-- A table of contents at the head of a file a reader opens for one section,
-  `skills/review.md` for one: one line per section naming the moment it is read.
+- A table of contents at the head of a file a reader opens for one section:
+  one line per section naming the moment it is read.
 - A subagent carries
   every `CLAUDE.md` import on every call, so only a file whose rules bind every
-  agent is imported, `skills/claims.md`; a file only the user's
+  agent, or every agent that publishes, is imported, `skills/core.md`,
+  `skills/consent.md` and `skills/claims.md`;
+  a file only the user's
   chat needs comes whole through a SessionStart hook, which reaches that session
   and no subagent.
 - A subagent gets the skills its own artifact needs and no others. It answers
@@ -194,10 +209,10 @@ A fact with a command behind it goes to `AGENTS.md` beside it instead.
   stretch, and what it is trying to become, in two or three lines.
 - The people: one line per login, how they work and what they want from a
   review, a test in every finding, no nits, the decision in the first line.
-- The review pace: what the phase sets, in the terms *Fetch & understand*
-  in `skills/review/target.md` reads: how many rounds, how fast, on which path.
+- The review pace: what the phase sets, in the terms *Cost* in
+  `skills/review.md` reads: how many rounds, how fast, on which path.
 
-The file is private, per Invariant 5 in the workspace `AGENTS.md`. Every change
+The file is private, per Invariant 5 in `skills/core.md`. Every change
 to it gets a dated entry at the top of `context-log.md` beside it, one or two
 lines, what changed and where it came from, so the next session sees what the
 project looked like before.
@@ -206,16 +221,17 @@ project looked like before.
 
 The corpus grows on its own and shrinks only on purpose. Before a commit adds
 words to the rule files, as the hook running `skills/scripts/rule-growth.py`
-counts them, get the user's agreement in this turn: a rule they stated is that
+counts them, get the user's agreement in this turn: a rule they ordered is that
 agreement, and otherwise ask, naming what the commit adds. The agreement puts
 `Grows: <why>` on the commit, unasked fixes included, and the script refuses a
 growing commit without one, except a merge and a commit leaving its branch with
 no more words than both where it forked and the default branch's tip. No hook
 counts a `projects/<repo>/AGENTS.md`, so a line written there needs none.
 
-When the user proposes a rule, weigh its design before writing it: write the
+When the user orders a rule, weigh its design before writing it: write the
 shape the agent would recommend, and in the same reply give each other shape
-with its cost, a gate against a line of prose for one, so one word swaps it.
+with its cost, a gate against a line of prose for one, so one word swaps it. A
+rule the user only suggests takes *Writing it down* in `skills/workspace.md`.
 
 A rule leaves when any of these holds:
 
@@ -259,10 +275,13 @@ model resolves them silently, differently each time. Resolve them in the file.
 Precedence, when a conflict survives a rewrite:
 
 1. The user's instruction in the current turn.
-2. The workspace `AGENTS.md` Invariants.
-3. `projects/<repo>/AGENTS.md`, the delta for the repository being worked in.
-4. The task skill in `skills/`.
-5. `skills/writing-style.md` for prose, which the task skill defers to.
+2. The Invariants and Principles of `skills/core.md`.
+3. The workspace `AGENTS.md`, whose standing words reach only as far as the
+   Invariants let them, and whose narrowing of `skills/consent.md` wins.
+4. `skills/consent.md`.
+5. `projects/<repo>/AGENTS.md`, the delta for the repository being worked in.
+6. The task skill in `skills/`.
+7. `skills/writing-style.md` for prose, which the task skill defers to.
 
 A skill that means to override the layer above says so in the rule itself,
 naming what it overrides and where. An override nobody wrote down is a
@@ -294,7 +313,7 @@ from it is measured here before it is trusted.
   A repository name ties a skill to one consumer, and a token, a hostname, a
   person, a round number or an absolute path is disclosed the moment it is
   pushed. A fact naming one consumer lives in that consumer's tree,
-  `workspace.md`, `workspace.json` or `projects/<repo>/AGENTS.md`, and a skill
+  `AGENTS.md`, `workspace.md`, `workspace.json` or `projects/<repo>/AGENTS.md`, and a skill
   names that file, never the value. `skills/scripts/scrub.sh` runs from the
   pre-push hook over every line a push adds and refuses the push on a secret or
   a private name it matches;
@@ -320,15 +339,16 @@ from it is measured here before it is trusted.
 - A knob, a stage or a word that a change renames is grepped across `skills/`,
   `scripts/workflows/` and the README before the commit, since the old shape
   stays stated wherever the grep is not run.
-- Before a change to `skills/` goes to its review, run `/simplify` once over the
-  diff that change adds, with the skills worktree's absolute path in its
-  argument and each new file `git add -N`'d so the diff shows it; a harness
+- Before a change to `skills/` goes to a fresh agent's review, run `/simplify`
+  once over the diff that change adds, with the skills worktree's absolute path
+  in its argument and each new file `git add -N`'d so the diff shows it; a harness
   without `/simplify` hands the same cleanup to a fresh agent. Save the state
   before it and revert an edit no finding names, as step 9 of *Fix* in
   `skills/change.md` does. A change that ran step 9 takes no second pass.
-- Run `./scripts/rules lint` over every file the edit touched, plus the workspace
-  root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
-  It warns and never blocks: a rough rule lands, and a later pass fixes it.
+- Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
+  `consent.md` and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
+  It warns, so a rough rule lands and a later pass fixes it, and blocks only a
+  folder skill naming a file outside its folder, per Invariant 13.
 - **Before a change to a rule file, or a script or hook a rule names, is
   pushed, review it.** Hand a fresh agent the diff and the change's purpose,
   never the author's conclusions; it runs only commands that write nothing and
@@ -339,6 +359,12 @@ from it is measured here before it is trusted.
   change lands. Until then it stays uncommitted, overriding every same-turn
   commit rule, and the reply to the Stop hook asking to commit `skills/` names
   the open review.
+- When the user ordered the change's design, or one read of its whole diff
+  settles it, a moved line, a renamed word, a sentence matched to the rule it
+  restates, the author reads that diff once inline in place of the fresh
+  agent, fixes what the read finds, and the change lands. The reply says no
+  fresh agent reviewed it. A simple change moving what an agent may push, post
+  or delete unasked still takes the fresh agent.
 
 ## A deterministic step is a tool
 
@@ -360,8 +386,8 @@ When writing a script that deletes what someone else may have made, have it
 delete only what it shows exists elsewhere, a commit on a remote or a file a
 build recreates, and keep everything it cannot show: a list of cases to spare
 misses the case nobody listed. Its header names every kind of file it deletes
-unshown, and its delete runs only on the user's word, per Invariant 10 in the
-workspace `AGENTS.md`.
+unshown, and its delete runs only on the user's word, per Invariant 10 in
+`skills/core.md`.
 
 A write gets a verb; a read stays free. Changing a tracked artifact goes
 through a named script under `scripts/`, never a shell line composed in the

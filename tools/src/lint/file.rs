@@ -73,6 +73,7 @@ pub fn check_file(path: &str, corpus: &Corpus) -> FileReport {
     let bare = unfenced(&contents);
     findings.extend(checks::file_refs(path, &bare, kind));
     findings.extend(checks::section_refs(path, &bare, corpus));
+    findings.extend(checks::folder_refs(path, &bare));
     // Every word costs context, a fenced command as much as a sentence, so the count is the file.
     let words = text::word_count(&contents);
     let pointer_file = basename(path) == "CLAUDE.md";

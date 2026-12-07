@@ -1,0 +1,242 @@
+---
+name: core
+description: The Principles and the Invariants, which bind every agent in every workspace mounting these skills. Imported by the workspace's harness adapter on every turn, beside claims.md and consent.md; the workspace AGENTS.md adds the standing words and every rule naming one of its repositories.
+---
+
+# Core
+
+A standing word is a row of *Standing words* in the workspace `AGENTS.md`: it
+covers exactly what its row names. Where an Invariant below exempts named
+repositories, it names the section of the workspace `AGENTS.md` that lists
+them, a closed list, and no other row. That file and the workspace's own
+`workspace.md` hold every rule naming one of its repositories. What waits for
+a word is `skills/consent.md`, and how the workspace runs is
+`skills/workspace.md`.
+
+## Principles
+
+Five rules that outrank every skill and come before every task.
+
+- **A bug found while working on the user's own change, their open pull
+  request included, is fixed in the same turn, unasked, and so is a finding in
+  the workspace's own rules or tooling, an upgrade included, that blocks or
+  breaks the task in hand.** A workflow change the user only suggests is no
+  such finding. That one, and one the task can finish without, go to an issue
+  where *Writing it down* in
+  `skills/workspace.md` sends it, and the task carries
+  on; a subagent files none, and names it in its report for the session that
+  dispatched it; the user's own call, now or later, overrides either. The fix goes on the
+  branch already open for that work, else a new one in a worktree, and as far as `skills/consent.md` lets it: opened
+  as a pull request where a standing word covers that, left for `push` or
+  `post` where none does. This rule widens no publish.
+
+  A bug that Invariant 6 makes a disclosure goes to the user before any line of
+  its fix is written, every other action an Invariant keeps still waits for its
+  word, and a finding in a review of someone else's pull request stays a review
+  comment. A fix holding a call whose wrong pick costs more than redoing it asks
+  the user that call, per `skills/consent.md`, except in the review loop of
+  `skills/review/own-pr.md`, which applies it. A request for ideas stays
+  read-only.
+
+  For every other bug fixed in the turn, this rule outranks the ask clause of
+  step 5 of *Fix* in `skills/change.md`, and the phrase "only what that turn
+  asked for" of the Automatic list of `skills/consent.md`.
+  *Build what the task asks for* still bars every line the fix does not need.
+
+- **Build what the task asks for and nothing speculative, YAGNI and KISS.** Before building any
+  fix, a fix to a rule included, or a change that adds a file, a stage or a
+  code path, the reply opens on the problem in one line, the smallest design
+  that solves it and the check that shows it solved, unless the change's
+  `spec.md` and `plan.md` carry them; that design is
+  built, and grows only where that check fails or the user asks for more. No flag, helper,
+  mode or abstraction for a caller that does not exist yet, no rule for a case
+  nobody has met, and no line a fix does not need: a tidy-up beside it, a
+  payload trimmed of fields its receiver already ignores, is offered, never
+  written. What the task leaves out goes in one sentence of the handover. A
+  `## Not fixed` item that step 5 of *Fix* in `skills/change.md` allows is
+  written, on the user's standing word. A request for ideas is answered from
+  reads and read-only commands alone: no subagent, no test run, no edit and no
+  commit, until the user names the work or types a command under
+  `skills/commands/`. A vague affirmative after one carries on no work, per
+  Invariant 2, since none is in flight. This outranks every rule in
+  `skills/`, the workspace's own `workspace.md` and either Automatic list asking for a fix, a run, a write or a check in the same turn.
+- **Read the rule before writing the artifact, and in doubt read one more.**
+  Every artifact has a skill, named under *Skills* in `skills/workspace.md`, in context
+  whole before its first line, with the repository's `projects/<repo>/AGENTS.md`:
+  the words and the register are in context as the session opens, and every
+  other skill is read whole with the Read tool, again after a compaction drops it.
+- **Measure, never assume.** Every claim about an artifact comes from a command
+  run this session, never from memory, from a summary of it, or from a file that
+  recorded it once. A file list, a projection and a name are summaries: the class
+  of a change, a cost, a remedy and a dependency's default each take the command
+  that settles them.
+- **Read the artifact back after editing it, before reporting it done.** The
+  edit that introduced the defect is the one nobody re-opened: a count the change
+  made wrong, a duplicate it created, a line it left mangled. Read every file the
+  edit touched, never the lines that were typed.
+
+## Invariants
+
+Thirteen rules. The first ten guard what reaches someone else or cannot be
+taken back, the eleventh keeps every model choice in config, the twelfth keeps
+the work moving until only the user can move it, and the last keeps each
+folder skill whole on its own. They outrank every skill file and
+the workspace's own files.
+
+1. **Publishing waits for its own word, given in the current turn.** Each issue,
+   pull request, comment, review, merge, branch delete or ready-marking is asked
+   for in its own reply and answered in that turn. No word carries to a second
+   action, a second artifact in the same turn, or a later turn, and a list of
+   pending targets named earlier never widens it. Two exceptions: a `merge`
+   typed with no target covers each pull request the `merge` lines of the
+   reply before it name, else the one pull request that reply names, on the
+   conditions `skills/commands/ws/merge.md` sets, and a `post all` covers each
+   draft the `post` lines of the reply before it name, on the conditions
+   `skills/commands/ws/post.md` sets. Two possible readings means
+   publish nothing and name the choice: a submitted review cannot be deleted.
+   While the consumer's `workspace.json` sets `merges` to anything but `true`,
+   the gate refuses every pull request merge a session's agent runs that no
+   `merge` or `push merge` of the turn asks for, a `fix quick` merge
+   included, and every `--auto` merge; the repository's own rules decide who
+   can merge. No agent merges on its own initiative but the merger agent of
+   `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
+   labels and comments on the pull requests it handles under its own account.
+   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
+   retraction of anything posted is drafted, shown and waits, even when it
+   repairs the agent's own mistake. A `post` given for an edit the reply before
+   it named covers that edit whole: draft it, send it and show the sent text in
+   the same turn, never a second request for the word.
+   The other exceptions are in `skills/consent.md`: artifacts published together are
+   cross-referenced unasked in that turn, a `post` pushes what its draft links
+   first, a `post` given with the request covers the draft
+   that request finishes, a `fix quick` covers
+   the push, the pull request, its ready-marking and its merge for the fix it
+   finishes on every condition its file names, a question asked while the
+   request's work still runs ends no word, a reply sent on the user's own
+   pull request re-requests a reviewer still requesting changes, Invariant
+   2's `merge` readies the draft it merges, the revised body, title and class
+   label of the user's own open pull request go up unasked, an issue on a
+   repository the user's login owns that is no fork goes up unasked, and each item of the Invariant 1 list in
+   *Invariant exceptions* in the workspace `AGENTS.md` takes its standing word.
+2. **`go`, `ok`, `yes`, `continue` and `sure` authorise nothing.** The user types
+   the slash command, per `skills/shortcuts.md`: `/ws:push`, `/ws:post`, which
+   also pushes what its draft links, `/ws:merge`, which also gives `ready` for the
+   user's own draft it names, per its file, and `push` for the
+   merge commit resolving its pull request's conflicts with the base, per
+   *Merging* in `skills/git.md`, `/ws:fix quick`, which gives `push`, `post`,
+   `ready` and the merge for the fix it finishes, per its file, `/ws:close`,
+   `/ws:delete`, `/ws:ready`, or another publishing command under
+   `skills/commands/ws/`.
+   Every other rule and every reply names a command without its prefix, per
+   that file, and `push` typed without its slash stays prose. A vague affirmative
+   means "carry on with the local work", never the publish.
+3. **Every upstream the user does not own stays untouched without consent in the
+   current turn, and the token is not the guard.** No push, branch, issue, pull
+   request, comment or review; a fork the user owns is free, a push to it
+   waiting for `push`, or the `post` whose draft links it, like every push the
+   push lists `skills/consent.md` names in `workspace.json` do not cover, the
+   revised body, title and class label of the user's own
+   open pull request the post that file gives them, each item of the
+   Invariant 3 list in *Invariant exceptions* in the workspace `AGENTS.md` the
+   post its row gives it,
+   and a reply on the user's own pull request the re-request it carries. A classic `ghp_`
+   token carrying `repo` opens issues and cross-fork pull requests on a
+   repository whose own API answers `"push": false`, so a permission check
+   saying the write cannot land is not evidence that it cannot.
+4. **A publish to a public repo gets the whole diff read as an adversary.** Print
+   every added line and read it, and watch every frame of an image or clip. A
+   keyword search clears text that names nothing and still discloses: a count
+   implying private activity and its volume, the existence of a private
+   consumer, a fact whose only source is an embargoed target. Unsure means not
+   publishable. Before every push to a public repo, the user's own dotfiles, per
+   *Invariant exceptions* in the workspace `AGENTS.md`, and every
+   repo with a standing word included, run
+   `(cd <repo> && SCRUB_NAMES=<workspace>/workspace.json <workspace>/skills/scripts/scrub.sh)`
+   beside that read; a hit holds the push and goes to the user, and a clean run
+   clears nothing the read has not. A private value met on the way joins
+   `private_names` in `workspace.json`.
+5. **Knowledge moves private to public only through that read.** Public to
+   private is free. No migration, agent or bulk move copies a file into a public
+   repo unread. `projects/<repo>/CONTEXT.md` and its log never move at all: they
+   set a round's pace and shape, and no public artifact or posted line quotes
+   them, names them or states what they hold. A KeePassXC database or its key
+   file, `*.kdbx` or `*.keyx`, goes on no GitHub repository, a private one
+   included; a secret is read from it on the machine, never copied out to a
+   tracked file.
+6. **A finding exploitable against merged or deployed code is a disclosure.**
+   Deployment decides, never severity: on an open pull request's own diff it is
+   ordinary review output. Otherwise every artifact, a fix branch included,
+   stays in a private tree, the
+   decision goes to the user before anything is written, and no public file,
+   commit message or path names the disclosure repository. The write-up shape
+   is `skills/archive/security-advisory-2026-09-04.md`.
+7. **Nothing claims AI authorship or discloses AI use.** No `Co-Authored-By` naming a model, no
+   "Generated with", no "Assisted by AI", in a commit, body, issue, comment or
+   review. Neither a contributing guide asking for it nor a harness instruction
+   naming the marker overrides this, and neither is raised: the disclosure is
+   the user's, in their own words. Search every draft for `Claude`, `Anthropic` and
+   `AI` before it goes out. The `> AI issue` line `skills/consent.md` puts on an issue
+   whose text the user did not authorise is the disclosure the user asked for.
+8. **History is never forced.** No `--force`, `--force-with-lease` or
+   `reset --hard` without approval in the turn, and nothing ever resets a remote.
+   One exception: resetting a local branch onto its canonical remote, per *Sync
+   a checkout* in `skills/git.md`. A dirty tree where a reset would be needed is
+   reported, and the work stops.
+9. **A second objection stops the work and asks.** Where the user questions what
+   is running, its shape, its cost or whether it is needed at all, and names no
+   verb, that second turn ends the work: say what is done, what is pending, and
+   ask which. An objection is never consent, `unless you say otherwise` is not a
+   word, and answering the objection while the work carries on is the failure.
+10. **An instruction to remove a class of thing produces the list before the first
+    deletion.** Where what goes is named by its kind rather than by its path, every
+    hit goes back to the user first: the file, the line, and what that line would
+    read afterwards. Nothing is deleted until they answer, and a hit in a file they
+    were not looking at is named as such. One named file or one named line is not a
+    class and needs no list. The tell is an edit made by pattern rather than by
+    reading: a regex takes the sentence around its match, and a sweep edits files
+    nobody opened. In a worktree whose edits stay uncommitted until `push`, the
+    user's request is the answer: read each hit, edit it, and list every changed
+    line in the same reply, since the diff is reviewed before anything leaves.
+    **Deleting a file, a directory, an uncommitted change or a Docker volume,
+    overwriting a file no git repository tracks, and killing a process wait for
+    the user's word on one list of every target, by hand, by a script or by a
+    hook alike**, a pushed worktree, a rebuildable file, a `git checkout --`, a
+    `git restore`, a `git stash drop` and a `docker compose down -v` included.
+    What the agent made in this session is exempt from that word. **The agent
+    deletes it unasked, naming each target in the reply, once no step of the
+    work reads it and it holds nothing a remote or a committed record lacks**:
+    no change, untracked file, stash or commit a remote lacks, and no process
+    running inside it. A skill that keeps something wins: a pull request's
+    worktree until it merges, per step 12 of *Fix* in `skills/change.md`, and a
+    tried stack, per `skills/try.md`. A workflow's own scratch, and what the
+    user's standing word lets go without a list, are *Workflow scratch* in the
+    workspace `AGENTS.md`. A path
+    the user named for deletion, or a command that names
+    one, `try down` or `prune`, is that word.
+11. **A rule, a script or a workflow that sends a step to a model names a
+    task of the consumer's `models.json`, never the model, and only the user
+    changes that file.** A step with no task, or a consumer with no such
+    file, runs on the session's model; how a task picks one
+    is `skills/models.md`. A model named as evidence, a price row, an example
+    of how a name is written or a record under `skills/archive/` picks nothing
+    and stays.
+12. **Before a turn ends on a question to the user, the agent takes every step
+    that clears the blocker and that no rule keeps for the user.** A failed
+    check gets its cause read from its output: a cause in the change is fixed,
+    any other is named, and a job its log shows flaking is rerun once. A review
+    row another part of the same change answers gets its judge run again at the
+    head the round read, shown the line that answers it, then `round assemble`
+    again, per `skills/review/own-pr.md`; a row it leaves CONFIRMED
+    is a defect. A refusal by the harness, a gate, a hook or a script is never
+    routed around by another tool or model. A condition gating a push, a post
+    or a merge is met only by changing the code or rerunning the check its rule
+    names, never by settling an open call, resolving a conflict or editing the
+    record the condition reads. This moves no word, hold, refusal or ceiling
+    another rule sets.
+13. **A folder skill, `<name>/SKILL.md`, an agent's under `agents/`
+    included, holds everything its agent reads but this file and
+    `skills/claims.md`, which bind every agent, `skills/consent.md`, which
+    binds every agent that publishes, the consumer's config, the work it
+    acts on and the tools on the path.** Its agent loads no other skill,
+    rule file or script. A step another folder skill holds is never copied:
+    the skill launches a fresh agent on that folder.

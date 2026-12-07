@@ -1,2 +1,4 @@
 __pycache__/
 tools/target/
+# The sandbox tests stand this repository in for a workspace, whose .worktrees/ holds the sandbox's build cache.
+.worktrees/

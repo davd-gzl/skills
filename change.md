@@ -8,8 +8,8 @@ argument-hint: <issue-number|url|description>
 
 **Input:** `$ARGUMENTS`: an issue number, a URL, or a free-text description. A
 finding exploitable against merged or deployed code is read from its disclosure
-repository, and is not a change until the gate in the workspace `AGENTS.md`
-Invariants has run.
+repository, and is not a change until the gate in the Invariants of
+`skills/core.md` has run.
 
 Read the project's own `AGENTS.md` and `projects/<repo>/AGENTS.md` before the
 first command, for its build and test commands and what it demands of a
@@ -34,7 +34,7 @@ the same files minus the review links, and the kind of change goes in its
   holds, the review included.
 - `spec.md` and `plan.md`, below.
 - `pr-body.md`, per `skills/pr-body.md`.
-- `overview.md`, for every change, per *Overview* in `skills/review/overview.md`.
+- `overview.md`, for every change, per `skills/review/overview.md`.
 - `issue.md`, only where no upstream issue covers the problem, stays in the
   review directory per `skills/issue.md` and is linked from `README.md`.
 - `checkout/`: a submodule pinned to the branch,
@@ -153,37 +153,37 @@ gh repo fork <owner>/<repo> --remote-only --remote-name fork
 ## Fix
 
 A docs or test-only change runs every step below like a fix: a page's claims
-and examples meet step 10's claims angle, and each guard a test pins is
+and examples meet the claims angle, step 10's round run with `+claims`, and each guard a test pins is
 mutated in the code under test per step 7.
 
-Steps 1 to 3 run in this session, on its model: the plan settles the fix's
+Steps 1 to 3 run in this session, on its model, which the `plan` task in the
+consumer's `models.json` names first: the plan settles the fix's
 shape, where its guard sits and every limit it claims, written as the bounds
 step 8 attacks. Before dispatch, write the model that builds the code and why
 on a `Builder:` line, in `plan.md` or, where none is written, at the head of
-the brief. The build model is the first profile of the `build` role in the
-consumer's config, where one is set and the consumer's rules let a subagent
+the brief. The build model is the first profile of the `build` task in the
+consumer's `models.json`, where one is set and the consumer's rules let a subagent
 take it, and the session's own model otherwise. The session's own model builds a fix whose
 planned code the build model could not settle in one reading: a mechanism new
 to the code, two mechanisms that interact, or a change whose effect a reader of
-the planned diff could not state, the complex row of *Triage* in
-`skills/review/stages.md` with the build model as the reader, named here by
-this session and never taken from a review round's class. Any other fix goes
+the planned diff could not state, with the build model as the reader, named
+here by this session. Any other fix goes
 to the build model. Then dispatch steps 4 to 7 to one builder agent on that
 model, given `plan.md` or the brief, this file's path and the project's
 `AGENTS.md`, and keep only its report: the diff stat, the class
-evidence, each test with the mutation that turned it red, the items step 5
-fixed instead of leaving under `## Not fixed` and those it left, and the open
-calls. The builder settles no call the plan leaves open, a step 5 item the
-plan does not name included: it returns each as an open call, and this
-session decides. Where the builder cannot start an agent of its own, the fresh
+evidence, each test with the guard it pins and the mutation that turned it
+red, the items step 5 fixed instead of leaving under `## Not fixed` and those
+it left, and the open calls. The builder settles no call the plan leaves
+open, a step 5 item the plan does not name included: it returns each as an
+open call, and this session decides. Where the builder cannot start an agent of its own, the fresh
 agent of step 6 starts from here: the builder returns after its own newcomer
 read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
 and runs step 7. Step 8 runs here; the builder, continued the same way, applies
 each finding this session confirmed and then runs step 9. A step whose
-check is refuted twice moves one profile up the `build` role's list, and past
-its end comes back to this session's model. A fix run in the session's
+check is refuted twice moves one profile up the `build` task's list, and past
+its end waits for the user on an `Upgrade:` line, per `skills/models.md`. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
 file reads.
 
@@ -249,26 +249,28 @@ file reads.
    the area the title names, keeps the pull request's class label, and no
    other open pull request covers that path, step 1's search run on the
    sibling's own symbol. On an open pull request it runs only where the user
-   asks for that item. A fix added after step 7 reopens steps 7 and 8. For
+   asks for that item or a round of the loop in `skills/review/own-pr.md`
+   finds it. A fix added after step 7 reopens steps 7 and 8. For
    that item this overrides the sentence above on transitions nobody has met, the smallest-diff sizing under *Spec and plan*,
-   step 8's sentence sending out-of-scope code to its own branch, the line of
-   *Own PR* in `skills/review-modes.md` holding back an observable behaviour
-   change and a fix to a defect predating the branch, and any delta sending a
-   follow-up to an issue draft. What needs new machinery or a design
-   call stays a `## Not fixed` bullet. The tell is a `## Not fixed` bullet
+   step 8's sentence sending out-of-scope code to its own branch, and any delta
+   sending a follow-up to an issue draft. What needs new machinery or a design
+   call stays a `## Not fixed` bullet, except where the loop of
+   `skills/review/own-pr.md` applies it. The tell is a `## Not fixed` bullet
    whose fix is a few lines in a file the pull request already changes.
 6. **Implement** inside the worktree. A defect met on the way is fixed in the
    same worktree and named in the body. Comments follow `skills/writing-style.md`,
    and a comment stating what the code does is a claim, run before it is written.
    An existing test's expectation changes only as a named open call in the
    plan, written where none exists yet, with the line and what the issue says
-   against it, never to turn a job green: the issue outranks the tests. A
+   against it, never to turn a job green: the issue outranks the tests. The
+   review loop of `skills/review/own-pr.md` changes one that a behaviour change
+   it applies requires, on that change's `Decided:` line. A
    rename or a moved fixture carrying the same expectation is no call.
    Before step 7, and over every line a later step adds, read the change as a
    newcomer who knows the codebase's vocabulary and nothing of the change, and
    rewrite each line where they cannot tell what it does from the code and its
    comments alone. The lines a rewrite adds are lines the fix needs under the
-   Principle *Build what the task asks for* of the workspace `AGENTS.md`. Once per fix,
+   Principle *Build what the task asks for* of `skills/core.md`. Once per fix,
    before step 7, hand a fresh agent the diff, the worktree path and this
    file's path, and nothing of the body, the plan or the chat, for the same
    read, told to return lines and edit nothing, since the author no longer
@@ -317,16 +319,20 @@ file reads.
    guard reproduces the defect class the fix closes, a truncation, an alias, a
    copy nothing reads, and the test meets it with an input the right code
    accepts: an input every version refuses, all-zero bytes for one, reddens no
-   mutation. A guard choosing between two behaviours is mutated toward each. A
+   mutation. A guard choosing between two behaviours is mutated toward each.
+   Each test the diff adds names the guard it pins and goes red under a
+   mutation of that guard on every one of several runs; one that stays green
+   because another guard, an earlier refusal, the garbage collector or a
+   timeout gives the same outcome is rewritten until it does, or dropped. A
    test of a refusal asserts the guard's own error, never only that one
    occurred. A later pass mutates only the guards its own fix changed.
    Once green, run the issue's own repro from step 2 again, the way its
    reporter hit it.
 8. **Loop over the whole diff, green, until a pass returns no Critical or
    Warning, or only ones on lines the pass before it changed.** Read it as a
-   reviewer who did not write it, with the *Verification discipline* of
-   `skills/review/target.md` and the severity model of
-   `skills/review/output.md`. The first pass opens one topic per
+   reviewer who did not write it, with the checks of
+   `skills/review-finder/verify.md` and the bands of
+   `skills/review-judge/calibration.md`. The first pass opens one topic per
    bound the body names and per guard or premise the plan leans on, and runs
    each, never argues it, on every axis that reaches it: summed over a batch, a
    loop or a value shared at many places; many identities from one host; two
@@ -336,8 +342,8 @@ file reads.
    guard reads, at every value a deployment sets, from the deployment configs
    the project's `AGENTS.md` names, never its code default alone. An axis it
    cannot run goes to the plan as an open call with its measured cost, except the
-   deployed limit, which runs or has its growth curve run per *Repro rules* in
-   `skills/review/output.md`. A fix that caps, charges, adds work per call or per byte,
+   deployed limit, which runs or has its growth curve run per *Every check* in
+   `skills/review-finder/verify.md`. A fix that caps, charges, adds work per call or per byte,
    or changes who waits on a lock times itself against its merge base with the
    canonical branch: time and allocations per operation, and wall time under
    the load it targets, at a small and a typical size, at the deployed limit or
@@ -348,15 +354,16 @@ file reads.
    buys, becomes a numbered open call carrying its numbers. Apply
    each, re-run the checks, read again. The
    first pass reads in this session; every later pass, one step 10's round reopens
-   included, runs in a fresh agent given only the diff and this file's
-   path, told to return findings and edit nothing. Where the consumer's config
-   names another model family, a later pass carrying the plan's bounds runs as
-   a critical pass, its bounds grouped per *The critical pass* in
-   `skills/review/critical-pass.md`, which also runs them through that
-   family's finders. This session judges every finding a pass
-   returns before anything is applied, refuting what the code contradicts, and
-   the builder applies only what it confirmed, each fix landing with a test
-   that turns from red to green.
+   included, runs in a fresh agent given only the user's own words for the
+   change, the diff and this file's path, told to return findings and edit
+   nothing. A later pass carrying the plan's bounds runs as a critical pass,
+   its bounds grouped per *The critical pass* in
+   `skills/review/critical-pass.md`. Another model family the consumer's
+   config names reads the change only as a critical bundle's extra framing-A
+   finder, under `run-local.mjs`, per *Sizing* in `skills/review.md`. This
+   session judges every finding a pass returns before anything is applied,
+   refuting what the code contradicts, and the builder applies only what it
+   confirmed, each fix landing with a test that turns from red to green.
    Each pass starts by snapshotting the worktree, `./scripts/snapshot
    <worktree>`, whose sha is that pass's head. `round stop <list> --repo
    <worktree> --prev <the pass before's head> --head <this pass's head>`
@@ -373,8 +380,8 @@ file reads.
    every review count the body states is measured again, never carried over.
    Never hand a finding back as a suggestion, and never park one as an open
    question to keep the report tidy. A Warning on code the diff neither
-   changes, sweeps the class of, freezes nor makes reachable, per *Calibration*
-   in `skills/review/output.md`, is out of scope: it becomes its own change on its own
+   changes, sweeps the class of, freezes nor makes reachable, per *Older
+   defects* in `skills/review-judge/calibration.md`, is out of scope: it becomes its own change on its own
    branch, per *Spec and plan*, rather than the issue draft a review sends it
    to, is named in the handover, and reopens nothing here. Every other Warning
    reopens this step.
@@ -406,17 +413,17 @@ file reads.
    not only a change's end: a turn reporting a behaviour change done runs it
    before reporting. Step 10's round reads the diff it leaves, so what the pass
    changed reopens step 8 only through a finding of that round.
-10. **After the simplify pass, run a `review quick` round over the fix's own
+10. **After the simplify pass, run a `review light` round over the fix's own
     diff, unasked, never over the branch's or the feature's.** The base
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
-    quick` and the review runner by `scriptPath`, in Own PR mode per
-    `skills/review-modes.md`, whose author check is the branch itself where no
+    light` and the review runner by `scriptPath`, in Own PR mode per
+    `skills/review/own-pr.md`, whose author check is the branch itself where no
     pull request exists yet. A finding reopens step 8. On `push review` the round
-    reads the whole branch diff instead, at the `quick` or `critical` preset,
+    reads the whole branch diff instead, at the `light` or `critical` preset,
     before the push; `push` with no argument runs no further round. A review round's fixes take
-    the loop of *Own PR* in `skills/review-modes.md` instead, whose rounds
+    the loop of `skills/review/own-pr.md` instead, whose rounds
     already read the fixes alone. Its verdict goes on a `Verdict: <verdict> at
     <snapshot sha>` line of the change's `README.md`, beside a `Worktree:` line
     naming the worktree it read.
@@ -466,11 +473,11 @@ branch's tip, the local tree's HEAD and the sha the body names, and exits 1
 where they differ. A claim then reads the body, the diff and the threads at
 the pushed sha and says so.
 
-After any push to an open pull request the user authored, move their inline
-notes to the new head in the same command, per *Consent* in the workspace
-`AGENTS.md`. Move the code links of the overview the same way,
-`./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
-*Overview* in `skills/review/overview.md`: it carries the diff links and the blob
+After a push to an open pull request the user authored, move their inline
+notes to the new head on `post`, in the command after that push, per
+`skills/consent.md`. Move the code links of the overview in the turn
+of the push, no word asked, per the same list, `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
+`skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the overview goes
 up; the body's links name no commit, per *Links* in `skills/pr-body.md`. Then
 read what the bots posted before the turn ends:

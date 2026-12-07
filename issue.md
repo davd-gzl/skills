@@ -1,6 +1,6 @@
 ---
 name: issue
-description: Draft a GitHub issue for a problem found by a review. Use when a fix is being prepared and no upstream issue covers the problem. Produces issue.md, posted only after user approval.
+description: Draft a GitHub issue for a problem found by a review. Use when a fix is being prepared and no upstream issue covers the problem. Produces issue.md, posted when skills/consent.md lets it go up.
 ---
 
 # Issue
@@ -89,7 +89,7 @@ Revise against the two checks below until a full pass changes nothing, then run 
 
 ## Posting
 
-On `post`, run `./scripts/post-fix.sh` per *Presenting the change* in `skills/change.md`. To post standalone: `gh issue create -R <repo> --title "<title>" --body-file <path>`, body only, then write the URL into `Target:` yourself.
+On `post`, run `./scripts/post-fix.sh` per *Presenting the change* in `skills/change.md`. An issue `skills/consent.md` lets go up unasked posts standalone, its body opening on the line that file asks for. To post standalone: `gh issue create -R <repo> --title "<title>" --body-file <path>`, body only, then write the URL into `Target:` yourself.
 
 Check whether the repo actually uses labels before setting any.
 

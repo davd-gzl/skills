@@ -10,4 +10,4 @@ A model judging code correctness by reading errs in both directions, while some 
 
 Source: [LLM-as-a-judge for code](https://arxiv.org/abs/2507.16587), [Don't Judge Code by Its Cover](https://arxiv.org/abs/2505.16222), [Go Fuzzing](https://go.dev/doc/security/fuzz/), [Data Race Detector](https://go.dev/doc/articles/race_detector).
 
-Changes: *Verifiers* in `skills/review/stages.md` runs the tool the project names for a Critical's or a Warning's class at the head before any read, and at the merge base where the entry point exists.
+Changes: step 1 of *Steps* in `skills/review-judge/SKILL.md` runs the tool the project's review notes name for a Critical's or a Warning's class at the head before any read, then at the merge base.

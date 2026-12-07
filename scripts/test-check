@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""The tests angle of a review, run rather than read: what a Go change's own tests cover and pin.
+
+    ./scripts/test-check <head worktree> <base worktree> <round dir> [--sandbox <sandbox-run.sh> [--warm <dir>]]
+
+Reads `git diff <base>..<head>` between the two worktrees' HEADs and lists the Go code lines the diff adds
+or changes in non-test files, and the TestXxx functions whose header or body it touches in _test.go files.
+
+Coverage: in the head worktree, each package holding changed code runs only the diff's own tests of that
+package, `go test -run '^(TestA|TestB)$' -coverprofile=<tmp> ./<pkg>`, never the whole package. A package
+with no changed test runs nothing and all its changed lines count as uncovered. Every changed statement no
+profile covers is grouped into contiguous ranges, one candidate each.
+
+Pin check: each changed test runs at the base, in a scratch worktree of it holding the head's version of
+the test's file, `go test -v -run '^TestX$' ./<pkg>`. A test passing there does not pin the change, one
+candidate each; one failing, or failing to build because it uses new API, pins it. The scratch worktree is
+removed after.
+
+Every `go test` runs the change author's code. --sandbox runs each as `<sandbox-run.sh> <tree> -- ...`;
+a caller without a sandbox runs that untrusted code on its own machine, with its own home and network.
+
+--warm builds <dir> into a Go build cache first, `go test -c` over each package holding a changed Go file
+at the head, inside the sandbox with <dir> writable: compiling reads files too, a cgo package's
+assembly among them, so it sees nothing the tests may not. <dir> is held to the sandbox's rule for a
+writable directory. Every sandboxed run then reads it as SANDBOX_GOCACHE, and so can a later
+caller's: a tree at another path reuses the dependencies, and the head its own packages too. A
+package that fails to build is left to its run. Under Docker, which reads no warm cache, it builds
+nothing.
+
+Writes <round dir>/candidates/tests.json as {"candidates": [...]}, each in the finder's candidate shape,
+angle `tests`, band `Missing test`, numbered from 8001 in `index`, its `evidence` the command and its key
+output line.
+
+-h or --help prints this text and exits 0. Exit codes: 0, written with nothing to flag; 1, written with at
+least one candidate; 2, nothing written: a usage error, a diff touching no Go file, `go` missing, or a
+sandbox that ran nothing; 3, nothing written: a `go test` failed to build at the head, its output on
+stderr.
+"""
+import json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
+
+MARK = '@@test-check-ran@@'
+# Runs go test, the profile written to a temp file of whichever machine runs it and printed after the mark,
+# since a sandbox drops the tree's writes when the command ends.
+COVER_SH = f'echo {MARK}; p=$(mktemp) || exit 125; go test -coverprofile="$p" "$@"; rc=$?; echo {MARK}; cat "$p" 2>/dev/null; rm -f "$p"; exit $rc'
+PLAIN_SH = f'echo {MARK}; exec go test "$@"'
+TEST_FUNC = re.compile(r'^func (Test(?:[^a-z\W]\w*)?)\(')
+BLOCK = re.compile(r'^(.+):(\d+)\.\d+,(\d+)\.\d+ \d+ (\d+)$')
+
+
+class Stop(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg); self.code = code
+
+
+def git(tree, *a):
+    r = subprocess.run(['git', '-C', str(tree), *a], capture_output=True, text=True)
+    if r.returncode: raise Stop(2, f'test-check: git {" ".join(a)} in {tree}: {r.stderr.strip()}')
+    return r.stdout
+
+
+def changed_lines(head, base_sha, head_sha):
+    """{path: {'added': set of new line numbers, 'touched': set of new lines a deletion sits after}} for .go files."""
+    out = git(head, '-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff',
+              '--src-prefix=a/', '--dst-prefix=b/', f'{base_sha}..{head_sha}', '--', '*.go')
+    files, cur = {}, None
+    for line in out.splitlines():
+        if line.startswith('+++ '):
+            p = line[4:]
+            cur = files.setdefault(p[2:], {'added': set(), 'touched': set()}) if p.startswith('b/') else None
+        elif line.startswith('@@') and cur is not None:
+            m = re.match(r'@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', line)
+            old, start, n = int(m.group(1) or 1), int(m.group(2)), int(m.group(3) or 1)
+            cur['added'].update(range(start, start + n))
+            if old and not n: cur['touched'].add(start)
+    return {p: v for p, v in files.items() if '/testdata/' not in f'/{p}'}
+
+
+def test_funcs(text):
+    """[(name, first line, last line)] of the TestXxx functions in a gofmt'd file."""
+    lines, found = text.splitlines(), []
+    for i, l in enumerate(lines, 1):
+        m = TEST_FUNC.match(l)
+        if not m: continue
+        end = i
+        if not re.search(r'\{\s*\}\s*$', l):
+            end = next((j for j in range(i + 1, len(lines) + 1) if lines[j - 1].startswith('}')), len(lines))
+        found.append((m.group(1), i, end))
+    return found
+
+
+def module_root(tree, pkg):
+    d = pathlib.Path(pkg)
+    while True:
+        if (tree / d / 'go.mod').is_file(): return d
+        if d == pathlib.Path('.') or str(d) in ('', '/'): return None
+        d = d.parent
+
+
+def pkg_arg(mod, pkg):
+    rel = os.path.relpath(pkg, mod)
+    return '.' if rel == '.' else f'./{rel}'
+
+
+def go_test(sandbox, tree, mod, script, args):
+    """Runs go test with args in tree/mod, through the sandbox where named; returns (rc, output, the shown command)."""
+    cwd = tree / mod
+    cmd = ['sh', '-c', script, 'sh', *args]
+    if sandbox: cmd = [sandbox, str(tree), '--', *cmd]
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    if MARK not in out:
+        raise Stop(2, f'test-check: nothing ran in {cwd}: {out.strip()}')
+    return r.returncode, out.split(MARK, 1)[1], shlex.join(['go', 'test', *args])
+
+
+def warm(sandbox, tree, pkgs, cache):
+    """Builds the test binaries of pkgs, a module at a time, into the Go build cache at cache, inside the sandbox, so
+    its entries carry the environment every later sandboxed build has. One package at a time: two sharing a last path
+    element fail together under one -o. Binaries are dropped. Under Docker, which reads no warm cache, it builds
+    nothing."""
+    os.makedirs(cache, exist_ok=True)
+    if subprocess.run([sandbox, '--backend'], capture_output=True, text=True).stdout.strip() == 'docker':
+        print(':: warm: skipped, the Docker sandbox reads no warm cache', file=sys.stderr)
+        return
+    by_mod = {}
+    for pkg in pkgs:
+        mod = module_root(tree, pkg)
+        if mod is not None: by_mod.setdefault(mod, []).append(pkg_arg(mod, pkg))
+    # No SANDBOX_GOCACHE: this run fills it, and would seed the head's own cache with it still empty.
+    env = {k: v for k, v in os.environ.items() if k != 'SANDBOX_GOCACHE'}
+    env['SANDBOX_RW'] = ':'.join(x for x in (env.get('SANDBOX_RW'), cache) if x)
+    script = 'c=$1; shift; f=0; for p; do GOCACHE=$c go test -c -o /dev/null "$p" >/dev/null 2>&1 || f=$((f+1)); done; echo "$f"'
+    for mod, args in sorted(by_mod.items()):
+        r = subprocess.run([sandbox, str(tree), '--', 'sh', '-c', script, 'sh', cache, *sorted(args)], cwd=tree / mod,
+                           env=env, capture_output=True, text=True)
+        failed = r.stdout.strip() if r.returncode == 0 else f'all, the sandbox refused: {key_line(r.stderr, r".")}'
+        print(f':: warm: go test -c over {len(args)} package(s){f" in {mod}" if str(mod) != "." else ""}'
+              f'{"" if failed == "0" else f", {failed} failed to build"}', file=sys.stderr)
+
+
+def build_failed(rc, out):
+    if re.search(r'\[(build|setup) failed\]', out): return True
+    return rc != 0 and not re.search(r'^(--- FAIL|ok\s|FAIL\s)', out, re.M)
+
+
+def key_line(out, pattern):
+    return next((l.strip() for l in out.splitlines() if re.search(pattern, l)), '')
+
+
+def parse_profile(text):
+    """{basename: [(first, last, count)]}, a block's count the highest any record of it gives."""
+    blocks = {}
+    for l in text.splitlines():
+        m = BLOCK.match(l.strip())
+        if m:
+            k = (os.path.basename(m.group(1)), int(m.group(2)), int(m.group(3)))
+            blocks[k] = max(blocks.get(k, 0), int(m.group(4)))
+    per = {}
+    for (f, a, b), c in blocks.items(): per.setdefault(f, []).append((a, b, c))
+    return per
+
+
+def plain_code(text):
+    """The lines of a file that could hold a statement, read without a profile: no blank, comment, brace,
+    package or import line."""
+    code, in_import, in_comment = set(), False, False
+    for i, l in enumerate(text.splitlines(), 1):
+        s = l.strip()
+        if in_comment:
+            in_comment = '*/' not in s; continue
+        if s.startswith('/*'):
+            in_comment = '*/' not in s; continue
+        if in_import:
+            in_import = s != ')'; continue
+        if s.startswith('import ('): in_import = True; continue
+        if not s or s.startswith('//') or s.startswith('package ') or s.startswith('import ') or not s.strip('{}()[],; '): continue
+        code.add(i)
+    return code
+
+
+def ranges(lines, gap_ok):
+    """Contiguous ranges of sorted lines, a run continuing over lines gap_ok says hold no code."""
+    out = []
+    for l in sorted(lines):
+        if out and all(gap_ok(g) for g in range(out[-1][1] + 1, l)): out[-1][1] = l
+        else: out.append([l, l])
+    return [tuple(r) for r in out]
+
+
+def span(a, b):
+    return f'line {a}' if a == b else f'lines {a}-{b}'
+
+
+def main(argv):
+    if argv[:1] in (['-h'], ['--help']): print(__doc__.strip()); return 0
+    sandbox, cache, pos, i = None, None, [], 0
+    while i < len(argv):
+        if argv[i] == '--sandbox' and i + 1 < len(argv): sandbox = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i] == '--warm' and i + 1 < len(argv): cache = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i].startswith('-'): raise Stop(2, __doc__.strip())
+        else: pos.append(argv[i]); i += 1
+    if len(pos) != 3 or (cache and not sandbox): raise Stop(2, __doc__.strip())
+    head, base, round_dir = (pathlib.Path(p).resolve() for p in pos)
+    for p in (head, base, round_dir):
+        if not p.is_dir(): raise Stop(2, f'test-check: no directory at {p}')
+    if sandbox and not os.access(sandbox, os.X_OK): raise Stop(2, f'test-check: no executable sandbox at {sandbox}')
+    if not shutil.which('go'): raise Stop(2, 'test-check: go is not on PATH')
+    head = pathlib.Path(git(head, 'rev-parse', '--show-toplevel').strip())
+    base = pathlib.Path(git(base, 'rev-parse', '--show-toplevel').strip())
+    head_sha, base_sha = git(head, 'rev-parse', 'HEAD').strip(), git(base, 'rev-parse', 'HEAD').strip()
+
+    diff = changed_lines(head, base_sha, head_sha)
+    if not diff: raise Stop(2, f'test-check: {base_sha[:12]}..{head_sha[:12]} changes no Go file')
+    code = {p: v['added'] for p, v in diff.items() if not p.endswith('_test.go') and v['added']}
+    tests = {}  # package dir: [(name, test file)]
+    for p, v in diff.items():
+        if not p.endswith('_test.go') or not (head / p).is_file(): continue
+        for name, a, b in test_funcs((head / p).read_text(errors='replace')):
+            # A deletion sits after its line, so one after the closing brace is outside the function.
+            if any(a <= l <= b for l in v['added']) or any(a <= l < b for l in v['touched']):
+                tests.setdefault(os.path.dirname(p) or '.', []).append((name, p))
+    if cache:
+        warm(sandbox, head, sorted({os.path.dirname(p) or '.' for p in diff if (head / p).is_file()}), cache)
+        os.environ['SANDBOX_GOCACHE'] = cache
+
+    cands = []
+    # Coverage, one run per package holding changed code, naming that package's changed tests alone.
+    for pkg in sorted({os.path.dirname(p) or '.' for p in code}):
+        files = sorted(p for p in code if (os.path.dirname(p) or '.') == pkg)
+        names = sorted({n for n, _ in tests.get(pkg, [])})
+        mod = module_root(head, pkg)
+        if mod is None: raise Stop(2, f'test-check: no go.mod at or above {pkg} in the head')
+        arg = pkg_arg(mod, pkg)
+        if names:
+            run = '^(' + '|'.join(names) + ')$'
+            rc, out, shown = go_test(sandbox, head, mod, COVER_SH, ['-run', run, arg])
+            result, _, prof = out.partition(MARK)
+            if build_failed(rc, result):
+                sys.stderr.write(result)
+                raise Stop(3, f'test-check: go test failed to build {arg} at the head')
+            shown = f"{shlex.join(['go', 'test', '-run', run])} -coverprofile=<tmp> {shlex.quote(arg)}"
+            where = f' in {mod}' if str(mod) != '.' else ''
+            got = key_line(result, r'coverage:') or key_line(result, r'^(ok|FAIL)\s')
+            per = parse_profile(prof)
+            print(f':: {arg}: ran {", ".join(names)}{" (a test failed)" if rc else ""}; {got}', file=sys.stderr)
+        else:
+            per = None
+            print(f':: {arg}: no changed test, {len(files)} file(s) of changed code count as uncovered', file=sys.stderr)
+        for f in files:
+            text = (head / f).read_text(errors='replace')
+            if per is not None:
+                blocks = per.get(os.path.basename(f), [])
+                stmt = lambda l: any(a <= l <= b for a, b, _ in blocks)
+                hit = lambda l: any(a <= l <= b and c > 0 for a, b, c in blocks)
+                miss = [l for l in code[f] if stmt(l) and not hit(l)]
+                gap_ok = lambda l: not stmt(l)
+            else:
+                plain = plain_code(text)
+                miss = [l for l in code[f] if l in plain]
+                gap_ok = lambda l: l not in plain
+            for a, b in ranges(miss, gap_ok):
+                c = {'file': f, 'line': a, 'angle': 'tests', 'band': 'Missing test', 'fix_kind': 'test', 'checked': True, 'run': True}
+                if names:
+                    c.update(summary=f'no test the diff adds or changes runs {span(a, b)} of {f}',
+                             failure_scenario=f'The diff changes {span(a, b)} of {f}, and the tests it adds or changes in {arg}, {", ".join(names)}, never run that code: a regression there passes CI',
+                             verify_by=f'{shown}{where} at the head, then read the profile: {span(a, b)} count 0',
+                             evidence=f'{shown}{where}: {got}; the profile gives {f} {span(a, b)} count 0')
+                else:
+                    c.update(summary=f'no test the diff adds or changes is in {arg}, so nothing it adds runs {span(a, b)} of {f}',
+                             failure_scenario=f'The diff changes {span(a, b)} of {f} and adds or changes no test of {arg}: a regression there passes CI',
+                             verify_by=f'list the TestXxx functions the diff adds or changes in {arg}: none',
+                             evidence=f'git diff {base_sha[:12]}..{head_sha[:12]} touches no TestXxx in {arg}; no go test run', run=False)
+                cands.append(c)
+
+    # Pin check: the head's test file over the base, each changed test alone.
+    scratch = None
+    try:
+        for pkg in sorted(tests):
+            for tfile in sorted({t for _, t in tests[pkg]}):
+                if scratch is None:
+                    scratch = pathlib.Path(tempfile.mkdtemp(prefix='test-check-pin-'))
+                    os.rmdir(scratch)
+                    git(base, 'worktree', 'add', '--detach', str(scratch), 'HEAD')
+                mod = module_root(head, pkg)
+                if mod is None: raise Stop(2, f'test-check: no go.mod at or above {pkg} in the head')
+                arg = pkg_arg(mod, pkg)
+                dest = scratch / tfile
+                existed = dest.exists()
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(head / tfile, dest)
+                try:
+                    for name in sorted(n for n, t in tests[pkg] if t == tfile):
+                        rc, out, shown = go_test(sandbox, scratch, mod, PLAIN_SH, ['-v', '-run', f'^{name}$', arg])
+                        where = f' in {mod}' if str(mod) != '.' else ''
+                        passed = rc == 0 and re.search(rf'^\s*--- PASS: {re.escape(name)} ', out, re.M)
+                        state = 'passes' if passed else 'fails to build' if build_failed(rc, out) else 'fails' if rc else 'does not pass'
+                        print(f':: {arg}: {name} {state} at the base', file=sys.stderr)
+                        if not passed: continue
+                        line = next(a for n, a, _ in test_funcs((head / tfile).read_text(errors='replace')) if n == name)
+                        cands.append({'file': tfile, 'line': line, 'angle': 'tests', 'band': 'Missing test', 'fix_kind': 'test',
+                                      'summary': f'{name} passes at the base, so it does not pin the change',
+                                      'failure_scenario': f'{name}, the head\'s version of {tfile}, passes on the base code too: reverting the change leaves it green, so it guards nothing the diff adds',
+                                      'verify_by': f'{shown}{where} in a worktree of the base holding the head\'s {tfile}: expect a failure, observe a pass',
+                                      'checked': True, 'run': True,
+                                      'evidence': f'{shown}{where} at the base {base_sha[:12]} with the head\'s {tfile}: {key_line(out, rf"--- PASS: {re.escape(name)} ")}'})
+                finally:
+                    if existed: git(scratch, 'checkout', '--', tfile)
+                    else: dest.unlink()
+    finally:
+        if scratch is not None and scratch.exists():
+            subprocess.run(['git', '-C', str(base), 'worktree', 'remove', '--force', str(scratch)], capture_output=True)
+
+    for n, c in enumerate(cands, 8001): c['index'] = n
+    keys = ('index', 'file', 'line', 'angle', 'summary', 'failure_scenario', 'verify_by', 'band', 'fix_kind', 'checked', 'run', 'evidence')
+    out = round_dir / 'candidates'
+    out.mkdir(exist_ok=True)
+    (out / 'tests.json').write_text(json.dumps({'candidates': [{k: c[k] for k in keys} for c in cands]}, indent=1) + '\n')
+    print(f'{out / "tests.json"}: {len(cands)} candidate(s)')
+    return 1 if cands else 0
+
+
+if __name__ == '__main__':
+    try: sys.exit(main(sys.argv[1:]))
+    except Stop as e:
+        print(e, file=sys.stderr); sys.exit(e.code)

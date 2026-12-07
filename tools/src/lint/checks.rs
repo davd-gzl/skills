@@ -198,6 +198,77 @@ pub fn file_refs(path: &str, bare: &str, kind: Kind) -> Vec<Finding> {
     out
 }
 
+/// The three files a folder skill may name outside its folder, since they bind every agent, or every one that
+/// publishes.
+const BINDS_EVERY_AGENT: [&str; 3] = ["core.md", "consent.md", "claims.md"];
+
+/// The folder skill a file belongs to: the nearest directory above it holding a `SKILL.md`, so
+/// `SKILL.md` and every file beside it. None for a file of no folder skill.
+fn skill_folder(path: &str) -> Option<&Path> {
+    let parent = Path::new(path).parent()?;
+    parent
+        .ancestors()
+        .filter(|dir| *dir == parent || !dir.as_os_str().is_empty())
+        .find(|dir| dir.join("SKILL.md").is_file())
+}
+
+/// Every file a folder skill names outside its folder, but `core.md`, `consent.md` and `claims.md`, per
+/// Invariant 13 in `core.md`: its agent loads no other skill, rule file or script. A path is
+/// outside when it opens on `skills/` or `scripts/`, or when it resolves from the corpus root,
+/// the nearest directory above the folder holding `core.md`, to a file outside the folder. A
+/// placeholder, `<round dir>/claims.md`, and a name resolving nowhere, the work's own
+/// `findings.md` or the project's `AGENTS.md`, are the work the agent acts on. Another folder
+/// skill's `SKILL.md`, or its folder, which the pattern never takes, names the agent the skill
+/// launches, and passes.
+pub fn folder_refs(path: &str, bare: &str) -> Vec<Finding> {
+    let Some(folder) = skill_folder(path) else {
+        return Vec::new();
+    };
+    let root = folder
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("core.md").is_file())
+        .or_else(|| folder.parent())
+        .unwrap_or(folder);
+    let inside = |p: &Path| match (p.canonicalize(), folder.canonicalize()) {
+        (Ok(p), Ok(f)) => p.starts_with(f),
+        _ => false,
+    };
+    let mut out = Vec::new();
+    for caps in FOLDER_REF.captures_iter(bare) {
+        let target = caps.get(1).or_else(|| caps.get(2)).unwrap().as_str();
+        let name = target.rsplit('/').next().unwrap_or(target);
+        if target.contains('<') || BINDS_EVERY_AGENT.contains(&name) {
+            continue;
+        }
+        let in_folder = folder.join(target);
+        if in_folder.exists() && inside(&in_folder) {
+            continue;
+        }
+        let named_outside = target.starts_with("skills/") || target.starts_with("scripts/");
+        let from_root = root.join(target.strip_prefix("skills/").unwrap_or(target));
+        // Another folder skill's `SKILL.md` is what the skill launches a fresh agent on, as
+        // Invariant 13 asks; its side files stay that agent's own.
+        if name == "SKILL.md" && (in_folder.is_file() || from_root.is_file()) {
+            continue;
+        }
+        let outside = named_outside || (in_folder.exists() && !inside(&in_folder)) || (from_root.exists() && !inside(&from_root));
+        if !outside {
+            continue;
+        }
+        out.push(finding(
+            Level::Fail,
+            line_of(bare, caps.get(0).unwrap().start()),
+            "folder",
+            format!(
+                "names {target}, outside the folder skill {}; it holds everything its agent reads but core.md, consent.md and claims.md, per Invariant 13 in core.md",
+                folder.display()
+            ),
+        ));
+    }
+    out
+}
+
 fn file_exists(from: &str, target: &str) -> bool {
     Path::new(target).exists()
         || (from.starts_with("skills/") && Path::new("skills").join(target).exists())

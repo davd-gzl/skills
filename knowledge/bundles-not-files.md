@@ -8,4 +8,4 @@ The unit an agent reviews is a bundle of files by category, with a floor and a c
 
 Source: the file bundling of [OpenCodeReview](https://arxiv.org/html/2608.09290v1), one team's reviewer on its own benchmark; the design settled 2026-09-17.
 
-Changes: `round dispatch` prints the bundles, their files and the skipped ones before the run; agents count bundles, one to four per pull request.
+Changes: the review runner cuts the changed code into bundles by directory up to `finder.bundle_lines`, tests and docs riding with their code and generated files left out, per *Sizing* in `skills/review.md`; finders count by bundle.

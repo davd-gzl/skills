@@ -121,6 +121,11 @@ pattern! {
     FILE_REF = r"`\.?/?((?:skills|scripts|projects)/[A-Za-z0-9_.<>/-]+\.(?:md|py|sh))`";
 }
 pattern! {
+    /// A file a folder skill names: a code span opening on a path to a rule file or a script,
+    /// `merge-verdicts.py <args>` included, or a relative markdown link to a rule file.
+    FOLDER_REF = r"`\.?/?([A-Za-z0-9_.<>/-]+\.(?:md|py|sh))(?:\s[^`\n]*)?`|\]\((?:\./)?([A-Za-z0-9_.<>/-]+\.md)(?:#[^)\s]*)?\)";
+}
+pattern! {
     /// `*Section name*`, alone or followed by `in `file`` or `section of `file``.
     SECTION_REF = r"\*([A-Z][^*\n]{3,60})\*(?:\s+(?:rule|section)?\s*(?:in|of)\s+`([^`]+)`)?";
 }

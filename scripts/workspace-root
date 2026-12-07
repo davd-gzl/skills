@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#
+# Prints the workspace a script of this directory serves, the consumer mounting this skills checkout:
+# WORKSPACE_ROOT; else, where the script was called through a link, or a path through one, sitting in
+# a scripts/ or a scripts/workflows/ directory, the directory above that scripts/; else the nearest
+# directory at or above the current one whose skills/scripts is this file's own directory. Never a
+# directory merely holding skills/scripts/, which a nested worktree or a tree under review can plant.
+#
+#   ./scripts/workspace-root <the path the script was called through, its $0>
+#
+# Exit codes: 0, printed; 1, no workspace found; 2, WORKSPACE_ROOT names no directory or no path given.
+set -euo pipefail
+called=${1:?usage: workspace-root <the path the script was called through>}
+if [ -n "${WORKSPACE_ROOT:-}" ]; then
+  cd "$WORKSPACE_ROOT" 2>/dev/null || { echo "workspace-root: no directory at WORKSPACE_ROOT $WORKSPACE_ROOT" >&2; exit 2; }
+  pwd -P; exit 0
+fi
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
+dir=$(dirname "$(realpath -sm "$called")")
+# Never this skills checkout itself, which a call as skills/scripts/<name> through a linked skills/ reaches.
+if [ "$(readlink -f "$called")" != "$(realpath -sm "$called")" ]; then
+  [ "${dir##*/}" = workflows ] && [ "$(basename "$(dirname "$dir")")" = scripts ] && dir=$(dirname "$dir")
+  if [ "${dir##*/}" = scripts ]; then
+    up=$(cd "$dir/.." && pwd -P)
+    [ "$up" = "$(dirname "$here")" ] || { echo "$up"; exit 0; }
+  fi
+fi
+d=$(pwd -P)
+while [ "$d" != / ]; do
+  [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { echo "$d"; exit 0; }
+  d=$(dirname "$d")
+done
+exit 1

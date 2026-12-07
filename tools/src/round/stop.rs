@@ -3,8 +3,8 @@
 //! the diff the pass before wrote. It stops when no Critical or Warning survives, or when every
 //! one sits on a line `git diff -U0 -M <prev> <head>` changed, per *Fix* step 8 in
 //! `skills/change.md`. With `--prior <slug dir>`, a Warning whose Mechanism cell names the
-//! mechanism of an earlier round's unrefuted row counts as on the fix too, per *Own PR* in
-//! `skills/review-modes.md`: the loop is patching one mechanism shape by shape.
+//! mechanism of an earlier round's unrefuted row counts as on the fix too, per
+//! `skills/review/own-pr.md`: the loop is patching one mechanism shape by shape.
 use super::{command, dir_name, options, Hunk, LineMap, USAGE};
 use regex::Regex;
 use std::collections::HashMap;
@@ -339,7 +339,7 @@ pub fn stop(args: &[String]) -> i32 {
         println!("stop: no Critical or Warning");
         0
     } else if blocking == 0 && by_mechanism {
-        println!("stop: every Critical and Warning sits on lines {prev}..{head} changed or repeats an earlier round's mechanism; measure a design that removes the mechanism, per Own PR in skills/review-modes.md");
+        println!("stop: every Critical and Warning sits on lines {prev}..{head} changed or repeats an earlier round's mechanism; measure a design that removes the mechanism, per skills/review/own-pr.md");
         0
     } else if blocking == 0 {
         println!("stop: every Critical and Warning sits on lines {prev}..{head} changed");

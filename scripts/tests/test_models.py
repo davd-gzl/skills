@@ -1,0 +1,73 @@
+"""models.py: a task picks its first available profile, and each review stage takes its model from models.json alone."""
+import contextlib, io, json, pathlib, shutil, subprocess, sys, tempfile, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import models  # noqa: E402
+
+CFG = {'profiles': {'a': {'model': 'claude-a'}, 'b': {'model': 'x/b', 'harness': 'opencode'},
+                    'off': {'model': 'claude-off', 'available': False}},
+       'tasks': {'t': {'try': ['off', 'a', 'b'], 'also': ['off', 'b'], 'effort': 'high'}, 'none': {'try': ['off']}}}
+
+
+class Models(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.path = self.tmp / 'models.json'
+        self.path.write_text(json.dumps(CFG))
+
+    def test_a_task_skips_unavailable_profiles_and_fills_the_harness(self):
+        tries, also, effort = models.task(models.load(path=self.path), 't')
+        self.assertEqual([(p['name'], p['harness']) for p in tries], [('a', 'claude'), ('b', 'opencode')])
+        self.assertEqual(([p['name'] for p in also], effort), (['b'], 'high'))
+        cfg = models.load(path=self.path)
+        self.assertEqual((models.first_model('t', cfg), models.first_model('none', cfg), models.first_model('gone', cfg)),
+                         ('claude-a', None, None))
+
+    def test_a_profile_with_no_model_is_refused(self):
+        self.path.write_text(json.dumps({'profiles': {'x': {'harness': 'vibe'}}, 'tasks': {}}))
+        with self.assertRaises(ValueError):
+            models.load(path=self.path)
+
+    def test_review_stages_take_their_model_from_models_json_alone(self):
+        cfg = {**CFG, 'tasks': {**CFG['tasks'], 'review_finder': {'try': ['off', 'a']}, 'review_cross_family': {'try': ['b']}}}
+        review = models.review_models({'finder': {'cap': 4}, 'verifier': {}, '_doc': ''}, cfg)
+        self.assertEqual(review, {'finder': {'cap': 4, 'model': 'claude-a'}, 'verifier': {}, '_doc': '', 'cross_family': {'model': 'x/b', 'harness': 'opencode'}})
+        for bad, tasks in (({'finder': {'model': 'x'}}, {}), ({'finder': {}}, {'review_nope': {'try': ['a']}}),
+                           ({'finder': {}, 'verifier': {}}, {'review_read': {'try': ['a']}})):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                models.review_models(bad, {**CFG, 'tasks': tasks})
+
+    def test_no_models_json_is_every_step_on_the_session_model(self):
+        cfg = models.load(path=self.tmp / 'absent.json')
+        self.assertEqual((models.first_model('build', cfg), models.review_models({'finder': {}}, cfg)), (None, {'finder': {}}))
+
+    def test_pick_prints_the_first_available_profile_and_refuses_an_unknown_task(self):
+        default = models.DEFAULT
+        models.DEFAULT = self.path
+        self.addCleanup(setattr, models, 'DEFAULT', default)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(models.main(['pick', 't']), 0)
+            self.assertEqual(models.main(['pick', 'none']), 2)
+            self.assertEqual(models.main(['pick', 'gone']), 2)
+            self.assertEqual(models.main(['pick', 't', '--models']), 2)
+        self.assertEqual(out.getvalue(), 'a claude-a claude high also:b\n')
+        cfg = json.loads(self.path.read_text())
+        cfg['profiles']['a']['effort'] = 'max'
+        self.path.write_text(json.dumps(cfg))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(models.main(['pick', 't']), 0)
+        self.assertEqual(out.getvalue(), 'a claude-a claude max also:b\n', 'a profile\'s own effort overrides the task\'s')
+
+    def test_a_consumer_calling_through_its_scripts_link_reads_its_own_models_json(self):
+        (self.tmp / 'skills').symlink_to(pathlib.Path(models.__file__).resolve().parents[1])
+        (self.tmp / 'scripts').mkdir()
+        (self.tmp / 'scripts' / 'models.py').symlink_to('../skills/scripts/models.py')
+        for called in ('scripts/models.py', 'skills/scripts/models.py'):
+            run = subprocess.run([sys.executable, self.tmp / called, 'pick', 't'], capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout), (0, 'a claude-a claude high also:b\n'), called)
+
+
+if __name__ == '__main__':
+    unittest.main()

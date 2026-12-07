@@ -339,9 +339,9 @@ from it is measured here before it is trusted.
 - A knob, a stage or a word that a change renames is grepped across `skills/`,
   `scripts/workflows/` and the README before the commit, since the old shape
   stays stated wherever the grep is not run.
-- Before a change to `skills/` goes to its review, run `/simplify` once over the
-  diff that change adds, with the skills worktree's absolute path in its
-  argument and each new file `git add -N`'d so the diff shows it; a harness
+- Before a change to `skills/` goes to a fresh agent's review, run `/simplify`
+  once over the diff that change adds, with the skills worktree's absolute path
+  in its argument and each new file `git add -N`'d so the diff shows it; a harness
   without `/simplify` hands the same cleanup to a fresh agent. Save the state
   before it and revert an edit no finding names, as step 9 of *Fix* in
   `skills/change.md` does. A change that ran step 9 takes no second pass.
@@ -359,6 +359,12 @@ from it is measured here before it is trusted.
   change lands. Until then it stays uncommitted, overriding every same-turn
   commit rule, and the reply to the Stop hook asking to commit `skills/` names
   the open review.
+- When the user ordered the change's design, or one read of its whole diff
+  settles it, a moved line, a renamed word, a sentence matched to the rule it
+  restates, the author reads that diff once inline in place of the fresh
+  agent, fixes what the read finds, and the change lands. The reply says no
+  fresh agent reviewed it. A simple change moving what an agent may push, post
+  or delete unasked still takes the fresh agent.
 
 ## A deterministic step is a tool
 

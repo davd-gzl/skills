@@ -103,10 +103,9 @@ and no question to the user. The agent never moves refused work to another
 model on its own. The reply names which work ran there.
 
 A change to a rule file or a script a rule names stays uncommitted until its
-review of *Editing this corpus* in `skills/authoring.md` ends, one fresh pass,
-or two for a change moving what an agent may push, post or delete unasked,
-whatever a standing word or an Automatic list, this file's or the workspace
-`AGENTS.md`'s, commits.
+review of *Editing this corpus* in `skills/authoring.md` ends, whatever a
+standing word or an Automatic list, this file's or the workspace `AGENTS.md`'s,
+commits.
 
 Automatic, on the user's standing instruction, beside the automatic bullets
 the workspace `AGENTS.md` adds:

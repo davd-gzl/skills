@@ -132,6 +132,25 @@ class Setup(unittest.TestCase):
         self.assertNotIn('on other-large, one over each critical bundle', r.stdout)
         self.assertNotIn('| A, on other-large |', r.stdout)
 
+    def test_a_worktree_setup_did_not_make_in_the_trees_dir_is_refused_and_kept(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
+                                                            'tasks': {'review_cross_family': {'try': ['x']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # Another repository's worktree, under a name of its own, under the name of setup's own head, and inside setup's
+        # own base and bare repository.
+        trees = self.scratch / 'trees'
+        for name in ('x', 'head', 'base/agent', 'repo.git/agent'):
+            with self.subTest(worktree=name):
+                shutil.rmtree(trees / name, ignore_errors=True)
+                git(self.head, 'worktree', 'add', '-q', '--detach', str(trees / name), 'HEAD')
+                r = self.setup()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn(f'review-setup: {trees} holds what setup did not make, so it is not removed: {trees / name};', r.stderr)
+                self.assertTrue((trees / name / 'a.go').exists())
+                self.assertIn(str(trees / name), git(self.head, 'worktree', 'list'))
+                git(self.head, 'worktree', 'remove', '--force', str(trees / name))
+
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'
         delta.write_text('# Delta\n\n## Run tests\nRUN-TESTS-MARK\n\n### A step\nSTEP-MARK\n\n## Review the diff\nREVIEW-MARK\n\n'

@@ -6,7 +6,7 @@
   "finder.max_per_bundle": "the most finders a bundle gets",
   "finder.effort": "the effort of a critical bundle's finders: confirmed findings against turns and output tokens",
   "finder.effort_off_critical": "the effort of the other code finders, read the same way",
-  "verifier.budget_lines": "the changed lines of code one judge reads, finder.bundle_lines while null: a judge whose candidates went to a continuation, as the runner logs it, says lower, a round whose every judge settled its batch in one call says it can go higher",
+  "verifier.budget_lines": "the changed lines of code one judge reads, finder.bundle_lines while null: a judge whose candidates went to a continuation, as the runner logs it, says lower, a round whose every judge settled its batch in one call says it can go higher; a batch holding one file, or files counting no lines, tests and files outside the diff, stays one batch at any value, so its continuation says nothing of this key",
   "finder.tools": "the cap on a finder's tool calls: a finder stopped at the cap says higher"
  },
  "planner": {

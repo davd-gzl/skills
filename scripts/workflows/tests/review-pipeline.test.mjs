@@ -258,6 +258,17 @@ test('a judge that settles part of its batch hands the rest to a continuation, a
   assert.equal(judges(stuck).length, 2, 'a continuation that settles nothing is the last')
 })
 
+test('a cross-family finder returning after the reflector has its candidates judged in a tail of their own', async () => {
+  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+  const order = []
+  const r = await go(nargs({ stages, critical_path: true }), ans({
+    'find:pkg:mistral-A-lines+removed': async () => { await new Promise(res => setTimeout(res, 30)); order.push('xf'); return { candidates: [cand({ line: 7, mechanism: 'late' })], unfinished: [] } },
+    reflect: () => { order.push('reflect'); return { other_bugs: [] } },
+    'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(order, ['reflect', 'xf'], 'the reflector never waits on the cross-family finder')
+  assert.equal(r.result.confirmed, 1, 'its candidate still reaches a judge')
+})
+
 test('the judge asks whether the candidate is real, checks its quote, runs it at the head and the merge base, and reads the description and the slice pack', async () => {
   const r = await go(nargs({ description_file: '/s/description.md', slice_pack: '/s/slices.md' }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt

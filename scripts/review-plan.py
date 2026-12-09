@@ -19,8 +19,8 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge a bundle, its candidates in file order, a bundle the judges'
-verifier.budget_lines splits priced as one. The master runs
+runner's label; a reflector; and a judge a bundle, its candidates in file order, a bundle split where its code files
+pass verifier.budget_lines, and a judge more for each cross-family finder's candidates. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
 _baseline.draft_min. The judge's wave over the other bugs it reports is not priced, until a round of this runner
 measures it. A finder's turns, context and output are the baseline's whatever its bundle's lines, and the projection
@@ -296,8 +296,10 @@ def main():
     excluded = set(sections_json.get('excluded') or [])
     pack_of = lambda c: finders(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
     # The judges' batches follow the bundles the runner cuts, which a preset running no code finder, critical's, still
-    # cuts: counted with every code angle on.
-    judged = lambda c: bundles_of(pack_of({**c, 'finder': {**c.get('finder', {}), 'angles': None}}))
+    # cuts: counted with every code angle on, and the cross-family tail from the finders the preset runs.
+    judged = lambda c: (bundles_of(pack_of({**c, 'finder': {**c.get('finder', {}), 'angles': None}}),
+                                   int((c.get('verifier') or {}).get('budget_lines') or (c.get('finder') or {}).get('bundle_lines') or 400))
+                        + sum(1 for p in pack_of(c) if p.get('slot') == 'A:xf'))
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
@@ -518,7 +520,7 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
         word = {s: f'{s}-{angles(s)}' for s in ('A', 'B', 'AB')}
         word['A:xf'] = re.split(r'[-_]', str(xf))[0] + f'-A-{angles("A:xf")}'
         for s in slots[:most]:
-            out.append({'kind': 'code', 'cells': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s,
+            out.append({'kind': 'code', 'cells': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'code': {x: lines_of(x) for x in u['code']}, 'group': name, 'slot': s,
                         'word': word[s], 'bundle': u['id'], 'critical': critical, 'framing': framing[s] + (', bound angle' if critical and s in ('B', 'AB') else '')})
     for k in ('claims', 'page'):
         us = [(a, b) for a, b in cells if kind(a) == k]
@@ -572,9 +574,17 @@ def off_critical(cfg, packing):
     return sum(1 for p in packing if p['kind'] == 'code' and not p['critical'])
 
 
-def bundles_of(packing):
-    """The code bundles a packing reads, each a judge's batch."""
-    return len({p['bundle'] for p in packing if p['kind'] == 'code'})
+def bundles_of(packing, budget=400):
+    """The judges' batches the runner's batches() cuts from a packing's code bundles: one a bundle, split where its code
+    files pass budget, the changed lines one judge reads, a file never split."""
+    n = 0
+    for p in {p['bundle']: p for p in packing if p['kind'] == 'code'}.values():
+        held = lines = 0
+        for x in sorted(p.get('code') or {}):
+            if held and lines + p['code'][x] > budget: n += 1; held = lines = 0
+            held += 1; lines += p['code'][x]
+        n += 1
+    return n
 
 
 def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1):
@@ -597,7 +607,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
-    # One judge a bundle, as the runner batches them; a bundle the judges' line budget splits is not seen here.
+    # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split.
     judges = min(n, max(1, bundles)) if n else 0
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),

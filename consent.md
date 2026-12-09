@@ -157,12 +157,6 @@ the workspace `AGENTS.md` adds:
   `push` once the local CI is green; the revised body waits for `post`. An
   observable behaviour change, a fix to a defect predating the branch and a
   design decision are applied too, each named in the handover, per that file.
-- Running a review through the workflow runner,
-  `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
-  `skills/review.md`. The stages are agents by design: a serial round holds
-  every tool result in one thread and re-reads it on every later call. The
-  harness asks for a word before a workflow; this is that word, standing. A
-  round that runs serially anyway names the reason in its round note.
 - Posting the draft a request produces, where that request carries `post`:
   finish the work, apply every correction it turns up, a review finding's
   included, then post in the same turn and show the sent text. Work the

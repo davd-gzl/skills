@@ -4,7 +4,7 @@
 // parallel(), pipeline(), log() and phase() served by `opencode run`, one headless session per stage, by
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
-//   node scripts/workflows/run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe]
+//   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe]
 //        [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js] [--keep-transcripts]
 //        [--cache]
 //
@@ -77,6 +77,12 @@ const SLOTS = Math.max(1, Number(flag('slots', 4)))
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
+// Each <key>=<file.json> sets that key from the file, as args-script.py does for the Workflow tool: a re-review
+// round's prior_checks and prior_applied.
+for (const pair of argv.slice(1).filter(a => /^\w+=/.test(a))) {
+  const at = pair.indexOf('=')
+  A[pair.slice(0, at)] = JSON.parse(fs.readFileSync(pair.slice(at + 1), 'utf8'))
+}
 A.model = A.model || MODEL
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
@@ -130,9 +136,16 @@ const where = c => { try { return fs.realpathSync(execFileSync('sh', ['-c', `com
 const BINS = Object.fromEntries([...HARNESSES].map(h => [h, sandboxed(h) ? where(h) : h]))
 const home = p => path.join(os.homedir(), p)
 const login = p => fs.existsSync(home(p)) ? ['--file', `${home(p)}:${p}`] : []
+const configCopy = p => {
+  if (!fs.existsSync(home(p))) return []
+  const copy = path.join(NOCREDS, path.basename(p))
+  if (!fs.existsSync(copy)) fs.copyFileSync(home(p), copy)
+  return ['--file', `${copy}:${p}`]
+}
 const SHOWN = {
   opencode: bin => ['--ro', bin, '--env', 'OPENCODE_CONFIG', '--env', 'GOFLAGS', ...login('.local/share/opencode/auth.json')],
-  claude: bin => ['--ro', bin, '--env', 'GOFLAGS', ...login('.claude/.credentials.json'), ...login('.claude.json')],
+  // claude's config holds the MCP servers and tool grants every later session obeys, so a stage gets a copy of it.
+  claude: bin => ['--ro', bin, '--env', 'GOFLAGS', ...login('.claude/.credentials.json'), ...configCopy('.claude.json')],
   // The tool's environment and the Python it was built on.
   vibe: bin => ['--ro', path.dirname(path.dirname(bin)), '--ro', home('.local/share/uv/python'), '--env', 'MISTRAL_API_KEY', '--env', 'GOFLAGS', '--env', 'VIBE_HOME'],
 }

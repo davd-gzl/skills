@@ -418,7 +418,7 @@ file reads.
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
-    light` and the review runner by `scriptPath`, in Own PR mode per
+    light` and the run of *Launch* in `skills/review.md`, in Own PR mode per
     `skills/review/own-pr.md`, whose author check is the branch itself where no
     pull request exists yet. A finding reopens step 8. On `push review` the round
     reads the whole branch diff instead, at the `light` or `critical` preset,

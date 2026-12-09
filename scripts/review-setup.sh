@@ -490,8 +490,14 @@ if xf and not xf.startswith('claude-'):
         git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
         args[f'{name}_worktree'] = os.path.join(out, name)
     nxf = int(os.environ.get('NXF') or 0)
+    # The reason no cross-family finder runs, from the preset's finder knobs the plan cut the slots by: light's one
+    # finder a bundle, finder.second false, or finder.max_per_bundle cutting the third slot, before no code bundle.
+    fk = {**(cfg.get('finder') or {}), **((cfg.get('presets', {}).get(preset) or {}).get('finder') or {})}
+    most = int(fk.get('max_per_bundle') or 5)
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, one over each code bundle, so launch under run-local.mjs' if nxf
             else f'no finder runs on {xf}: light takes none' if preset == 'light'
+            else f'no finder runs on {xf}: finder.second is false, so each code bundle takes one finder of the session\'s model' if fk.get('second') is False
+            else f'no finder runs on {xf}: finder.max_per_bundle {most} cuts the cross-family finder, the third of a code bundle' if most < 3
             else f'no finder runs on {xf}: each code bundle takes one, and this round packs no code bundle')
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review

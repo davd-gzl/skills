@@ -55,8 +55,8 @@
 # round directory numbered off the slug's rounds or a change whose rounds sit under another slug, each with its output on stderr; 2,
 # a refusal before or while writing, with its reason on stderr: no workspace found, a scratch under /tmp, an unknown argument or preset,
 # a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor,
-# no DISK_MB in the runner, an own commit that resolves to nothing, or a prebuilt gno whose GNOROOT is gone or outside
-# the head.
+# no DISK_MB in the runner, an own commit that resolves to nothing, a <scratch>/trees holding what setup did not put
+# there, or a prebuilt gno whose GNOROOT is gone or outside the head.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
@@ -477,8 +477,19 @@ if xf and not xf.startswith('claude-'):
     import subprocess
     git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
     out = os.path.abspath(f'{S}/trees')
-    shutil.rmtree(out, ignore_errors=True)
+    # A re-run replaces the directory whole, so it may hold only what setup puts there: the bare repository and its
+    # own head and base worktrees. Anything else, another repository's worktree at any depth among them, is named and
+    # kept: the bare repository holds no .git, so every .git below the directory but head's and base's is another's.
     bare = os.path.join(out, 'repo.git')
+    def repo_of(d):
+        r = subprocess.run(['git', '-C', d, 'rev-parse', '--git-common-dir'], capture_output=True, text=True)
+        return os.path.realpath(os.path.join(d, r.stdout.strip())) if r.returncode == 0 else None
+    stray = [e.path for e in os.scandir(out) if e.name not in ('repo.git', 'head', 'base') or repo_of(e.path) != os.path.realpath(bare)] if os.path.isdir(out) else []
+    stray += [d for d, dirs, files in os.walk(out) if '.git' in dirs + files and d not in stray + [os.path.join(out, 'head'), os.path.join(out, 'base')]]
+    if stray:
+        print(f'review-setup: {out} holds what setup did not make, so it is not removed: {", ".join(stray)}; move each elsewhere, then re-run', file=sys.stderr)
+        sys.exit(2)
+    shutil.rmtree(out, ignore_errors=True)
     git('init', '-q', '--bare', bare)
     pack = subprocess.run(['git', '-C', head_wt, 'pack-objects', '-q', '--stdout'], input=git('-C', head_wt, 'rev-list', '--objects', head, base),
                           check=True, capture_output=True).stdout

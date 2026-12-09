@@ -595,10 +595,11 @@ PY
 # leave uncovered written by it to the round's candidates/tests.json and folded here into args.test_candidates, which
 # the judges take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache
 # every agent's sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists whether or not anything built it.
-[ -f "$HEAD_WT/go.mod" ] && mkdir -p "$SCRATCH/gocache"
-if [ -f "$HEAD_WT/go.mod" ] && [ -z "$COVERAGE" ]; then
-  echo ":: test-check: not run, the round names no +coverage"
-elif [ -f "$HEAD_WT/go.mod" ]; then
+if [ -f "$HEAD_WT/go.mod" ]; then
+  mkdir -p "$SCRATCH/gocache"
+  if [ -z "$COVERAGE" ]; then echo ":: test-check: not run, the round names no +coverage"; fi
+fi
+if [ -f "$HEAD_WT/go.mod" ] && [ -n "$COVERAGE" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)
   # Marks the run's start: a tests.json an earlier setup of this round left is older, and stands in for no run.

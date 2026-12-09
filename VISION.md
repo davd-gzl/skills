@@ -55,7 +55,8 @@ has. The rules stay few, simple and fast to follow.
   nit.
 - The best review does not need to burn the budget. Where quality and cost
   pull apart, the round spends on the code at risk and saves everywhere else.
-- Text an agent wrote and I did not rewrite says so when it goes out.
+- Text an agent wrote goes out as mine only once I have read it and chosen to
+  send it; anything else says an agent wrote it.
 
 ## Numbers decide, agents propose
 

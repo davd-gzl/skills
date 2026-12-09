@@ -326,6 +326,7 @@ test('judge_from launches no finder: the saved results go to the reflector and t
   assert.equal(r.by('reflect').length, 1)
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
   assert.ok(r.result.thin.some(c => /find:pkg:B-reach.* died/.test(c.why)), JSON.stringify(r.result.thin))
+  assert.match(r.result.shape, /finders taken from a past run's saved results, none started/, 'the round says its finds came from a past run')
 })
 
 test('a judge\'s other real bug on a line no candidate holds goes to one more judge', async () => {

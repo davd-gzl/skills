@@ -589,8 +589,8 @@ print(f":: session model {model or 'unnamed, pass --model'}")
 os.makedirs(f'{S}/work', exist_ok=True)
 json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
-# test-check: on a Go head, the change's own tests run under the sandbox, what they leave uncovered and what they fail
-# to pin, written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges
+# test-check: on a Go head, the change's own tests run under the sandbox at the head alone, what they leave uncovered
+# written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges
 # take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache every agent's
 # sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists even where test-check stops before building it.
 if [ -f "$HEAD_WT/go.mod" ]; then

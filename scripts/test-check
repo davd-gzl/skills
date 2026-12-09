@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The tests angle of a review, run rather than read: what a Go change's own tests cover and pin.
+"""The tests angle of a review, run rather than read: what a Go change's own tests cover, and with --pin what they pin.
 
-    ./scripts/test-check <head worktree> <base worktree> <round dir> [--sandbox <sandbox-run.sh> [--warm <dir>]]
+    ./scripts/test-check <head worktree> <base worktree> <round dir> [--pin] [--sandbox <sandbox-run.sh> [--warm <dir>]]
 
 Reads `git diff <base>..<head>` between the two worktrees' HEADs and lists the Go code lines the diff adds
 or changes in non-test files, and the TestXxx functions whose header or body it touches in _test.go files.
@@ -11,10 +11,12 @@ package, `go test -run '^(TestA|TestB)$' -coverprofile=<tmp> ./<pkg>`, never the
 with no changed test runs nothing and all its changed lines count as uncovered. Every changed statement no
 profile covers is grouped into contiguous ranges, one candidate each.
 
-Pin check: each changed test runs at the base, in a scratch worktree of it holding the head's version of
-the test's file, `go test -v -timeout <t> -run '^TestX$' ./<pkg>`. A test passing there does not pin the
-change, one candidate each; one failing, or failing to build because it uses new API, pins it. The scratch
-worktree is removed after.
+Pin check, with --pin alone: without it no test runs at the base, and a review waits on the coverage run
+alone. Pass it where a reviewer wants to know each new test fails without the change, an outside
+contributor's for one. Each changed test runs at the base, in a scratch worktree of it holding the head's
+version of the test's file, `go test -v -timeout <t> -run '^TestX$' ./<pkg>`. A test passing there does
+not pin the change, one candidate each; one failing, or failing to build because it uses new API, pins
+it. The scratch worktree is removed after.
 
 <t> is TEST_CHECK_TIMEOUT, a Go duration, 2m when unset, so a test that never ends at the base stops there,
 not after Go's 10 minutes. A test timing out at the base runs once at the head under the same <t>: a pass
@@ -218,9 +220,10 @@ def span(a, b):
 
 def main(argv):
     if argv[:1] in (['-h'], ['--help']): print(__doc__.strip()); return 0
-    sandbox, cache, pos, i = None, None, [], 0
+    sandbox, cache, pin, pos, i = None, None, False, [], 0
     while i < len(argv):
-        if argv[i] == '--sandbox' and i + 1 < len(argv): sandbox = os.path.abspath(argv[i + 1]); i += 2
+        if argv[i] == '--pin': pin = True; i += 1
+        elif argv[i] == '--sandbox' and i + 1 < len(argv): sandbox = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i] == '--warm' and i + 1 < len(argv): cache = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i].startswith('-'): raise Stop(2, __doc__.strip())
         else: pos.append(argv[i]); i += 1
@@ -230,7 +233,7 @@ def main(argv):
         if not p.is_dir(): raise Stop(2, f'test-check: no directory at {p}')
     if sandbox and not os.access(sandbox, os.X_OK): raise Stop(2, f'test-check: no executable sandbox at {sandbox}')
     if not shutil.which('go'): raise Stop(2, 'test-check: go is not on PATH')
-    refused = timeout_refused()
+    refused = pin and timeout_refused()
     if refused: raise Stop(2, f'test-check: go test refuses TEST_CHECK_TIMEOUT {TIMEOUT!r}: {refused}')
     head = pathlib.Path(git(head, 'rev-parse', '--show-toplevel').strip())
     base = pathlib.Path(git(base, 'rev-parse', '--show-toplevel').strip())
@@ -302,7 +305,7 @@ def main(argv):
     # Pin check: the head's test file over the base, each changed test alone.
     scratch = None
     try:
-        for pkg in sorted(tests):
+        for pkg in sorted(tests) if pin else []:
             for tfile in sorted({t for _, t in tests[pkg]}):
                 if scratch is None:
                     scratch = pathlib.Path(tempfile.mkdtemp(prefix='test-check-pin-'))

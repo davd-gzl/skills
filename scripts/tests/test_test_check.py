@@ -64,7 +64,7 @@ class TestCheck(unittest.TestCase):
 
     def test_uncovered_branch_and_unpinned_test(self):
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST,
-                                   'calc/double_test.go': DOUBLE_TEST})
+                                   'calc/double_test.go': DOUBLE_TEST}, '--pin')
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertEqual([c['index'] for c in cands], [8001, 8002])
         cover, pin = cands
@@ -79,8 +79,16 @@ class TestCheck(unittest.TestCase):
         for c in cands:
             self.assertEqual((c['angle'], c['band'], c['checked'], c['run']), ('tests', 'Missing test', True, True))
 
+    def test_without_pin_no_test_runs_at_the_base(self):
+        # TestDouble passes at the base, which only a pin run would see.
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST,
+                                   'calc/double_test.go': DOUBLE_TEST})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual([c['file'] for c in cands], ['calc/calc.go'])
+        self.assertNotIn('at the base', r.stderr)
+
     def test_covered_and_pinned(self):
-        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST})
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST}, '--pin')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(cands, [])
 
@@ -95,7 +103,7 @@ class TestCheck(unittest.TestCase):
         util_test = 'package util\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n'
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST,
                                    'a/util/u.go': util, 'a/util/u_test.go': util_test, 'b/util/u.go': util, 'b/util/u_test.go': util_test},
-                                  '--sandbox', str(sandbox), '--warm', str(warm))
+                                  '--sandbox', str(sandbox), '--warm', str(warm), '--pin')
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
         self.assertIn(':: warm: go test -c over 3 package(s)\n', r.stderr)
         self.assertTrue(any(p.is_file() for p in warm.rglob('*-a')), 'the build left no action output in the cache')
@@ -111,7 +119,7 @@ class TestCheck(unittest.TestCase):
         sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo docker; exit 0; }}\n'
                            f'echo "write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
-                                  '--sandbox', str(sandbox), '--warm', str(warm))
+                                  '--sandbox', str(sandbox), '--warm', str(warm), '--pin')
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
         self.assertIn(':: warm: skipped, the Docker sandbox reads no warm cache\n', r.stderr)
         self.assertEqual(list(warm.iterdir()), [])
@@ -120,13 +128,13 @@ class TestCheck(unittest.TestCase):
     def test_a_test_that_never_ends_at_the_base_times_out_and_pins(self):
         # Spin loops forever at the base; the head returns, so the changed test passes there and hangs at the base.
         r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
-                                  base_files={**BASE, 'calc/spin.go': SPIN % FOREVER}, env={**ENV, 'TEST_CHECK_TIMEOUT': '3s'})
+                                  '--pin', base_files={**BASE, 'calc/spin.go': SPIN % FOREVER}, env={**ENV, 'TEST_CHECK_TIMEOUT': '3s'})
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
         self.assertIn(':: ./calc: TestSpin times out after 3s at the base\n', r.stderr)
 
     def test_a_test_slow_at_both_sides_is_unsettled(self):
         # TestSlow outlasts the timeout at the base and the head alike, so nothing says whether it pins.
-        r, cands = self.run_check({'calc/slow_test.go': SLOW_TEST % 4}, base_files={**BASE, 'calc/slow_test.go': SLOW_TEST % 2},
+        r, cands = self.run_check({'calc/slow_test.go': SLOW_TEST % 4}, '--pin', base_files={**BASE, 'calc/slow_test.go': SLOW_TEST % 2},
                                   env={**ENV, 'TEST_CHECK_TIMEOUT': '1s'})
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertEqual([(c['file'], c['summary']) for c in cands],
@@ -136,12 +144,12 @@ class TestCheck(unittest.TestCase):
     def test_a_zero_timeout_is_a_go_duration(self):
         # go test reads -timeout 0 as no timeout at all.
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
-                                  env={**ENV, 'TEST_CHECK_TIMEOUT': '0'})
+                                  '--pin', env={**ENV, 'TEST_CHECK_TIMEOUT': '0'})
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
 
     def test_a_timeout_that_is_no_go_duration_is_refused(self):
         r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
-                                  env={**ENV, 'TEST_CHECK_TIMEOUT': '120'})
+                                  '--pin', env={**ENV, 'TEST_CHECK_TIMEOUT': '120'})
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn('''go test refuses TEST_CHECK_TIMEOUT '120': invalid value "120" for flag -timeout''', r.stderr)
         self.assertIsNone(cands)
@@ -153,7 +161,7 @@ class TestCheck(unittest.TestCase):
         tmp.mkdir(parents=True)
         (tmp.parent / 'go.mod').write_text('module newer\n\ngo 1.99\n')
         r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
-                                  env={**ENV, 'GOTOOLCHAIN': 'auto', 'TMPDIR': str(tmp), 'TEST_CHECK_TIMEOUT': '120'})
+                                  '--pin', env={**ENV, 'GOTOOLCHAIN': 'auto', 'TMPDIR': str(tmp), 'TEST_CHECK_TIMEOUT': '120'})
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn('invalid value "120" for flag -timeout', r.stderr)
 
@@ -162,7 +170,7 @@ class TestCheck(unittest.TestCase):
         ready = 'package calc\n\nfunc Ready() bool {\n\treturn %s\n}\n'
         ready_test = 'package calc\n\nimport "testing"\n\nfunc TestReady(t *testing.T) {\n\tif !Ready() {\n\t\tt.Skip("not ready")\n\t}\n}\n'
         r, cands = self.run_check({'calc/ready.go': ready % 'true', 'calc/ready_test.go': ready_test},
-                                  base_files={**BASE, 'calc/ready.go': ready % 'false'})
+                                  '--pin', base_files={**BASE, 'calc/ready.go': ready % 'false'})
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertEqual([(c['file'], c['summary']) for c in cands],
                          [('calc/ready_test.go', 'TestReady is skipped or never run at the base, so it does not pin the change')])

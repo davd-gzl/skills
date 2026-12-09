@@ -39,6 +39,24 @@ has. The rules stay few, simple and fast to follow.
   run is made only to measure something: the system learns from the work I
   run anyway.
 
+## No model approves its own work
+
+- A model that designs, writes and reviews its own code shares its own blind
+  spots at every step. Ideally no model family approves code it wrote: another
+  family reviews it, and the two disagree where one of them is wrong.
+- That waits on a second family strong enough to be trusted with the verdict.
+  Until then the second family reads beside the first and adds what it finds,
+  and the first still judges.
+
+## The best review, within the budget
+
+- The aim is the best review possible: code that passes it is finished code,
+  never code that only looks done. A missed warning costs more than a missed
+  nit.
+- The best review does not need to burn the budget. Where quality and cost
+  pull apart, the round spends on the code at risk and saves everywhere else.
+- Text an agent wrote and I did not rewrite says so when it goes out.
+
 ## Numbers decide, agents propose
 
 - An agent is good at saying what is worth measuring: a code's complexity,

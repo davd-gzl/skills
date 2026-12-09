@@ -247,6 +247,8 @@ const XF = ((A.stages || {}).cross_family || {}).model
 // The CLI the second family runs under, models.json's harness for that profile; without it run-local guesses from the name.
 const XF_HARNESS = ((A.stages || {}).cross_family || {}).harness
 const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
+// What an agent on the second family launches with: its model, and its harness and variants where models.json names them.
+const XF_OPTS = { model: XF, ...(XF_HARNESS ? { harness: XF_HARNESS } : {}), ...(XF_VARIANTS ? { variants: XF_VARIANTS } : {}) }
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
 const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
@@ -474,7 +476,7 @@ ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, th
 // follow its output, which the effort sets.
 const effortOf = f => f.kind === 'code' && !f.bundle.critical && FCFG.effort_off_critical ? { effort: FCFG.effort_off_critical } : {}
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
-const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), ...effortOf(f), ...(f.xf && XF ? { model: XF, ...(XF_HARNESS ? { harness: XF_HARNESS } : {}), ...(XF_VARIANTS ? { variants: XF_VARIANTS } : {}) } : {}) }))
+const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), ...effortOf(f), ...(f.xf && XF ? XF_OPTS : {}) }))
   .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
 
 // Every candidate gets a number. Only an exact duplicate merges before judging: the same file, line and band, with its
@@ -612,8 +614,8 @@ ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as 
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
 }
-async function judgeOnce(cs, name, label) {
-  const call = () => agent(judgePrompt(cs, name), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier') }))
+async function judgeOnce(cs, name, label, opts = {}, note = '') {
+  const call = () => agent(judgePrompt(cs, name) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
   const why = e => String((e && e.message) || e).slice(0, 120)
   const r = await call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
     .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
@@ -633,6 +635,13 @@ async function judgeOnce(cs, name, label) {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
+// A critical batch's judge runs at verifier.effort_critical, and a second judge on the review_cross_family model judges
+// the same batch beside it, blind to its verdicts, wherever a cross-family finder runs, so never on light. A verdict
+// the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
+// each disagreement settled.
+const SECOND_JUDGES = { agreed: 0, disagreed: [] }
+const XF_JUDGES = FINDERS.some(f => f.xf)
+const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/ but the one you write.`
 // One judge per batch, each candidate with a verdict of its own; what a call leaves without one goes to a
 // continuation, and again while each continuation settles at least one, then ships unrun. A disk under the floor stops
 // every later judge.
@@ -646,30 +655,57 @@ async function judgeGroup(cs, tag) {
   const raiser = raisers.length === 1 ? (FINDERS.find(f => f.job === cs[0].finder) || {}).label : null
   const who = raiser ? raiser.split(':').pop() : raisers.length > 1 || files.length > 1 ? String(cs.length) : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag
   const label = uniq(`judge:${files[0]}${files.length > 1 ? `+${files.length - 1}` : ''}:${who}`)
-  const got = await judgeOnce(cs, `judge-${tag}`, label)
+  const own = cs.critical && VCFG.effort_critical ? { effort: VCFG.effort_critical } : {}
+  const second = cs.critical && XF_JUDGES ? judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN).catch(() => []) : null
+  const got = await judgeOnce(cs, `judge-${tag}`, label, own)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   for (let k = 1; left.length && !DISK_LOW; k++) {
     log(`${label}: ${left.length} candidate${left.length === 1 ? '' : 's'} without a verdict; a continuation takes ${left.length === 1 ? 'it' : 'them'}`)
-    const more = await judgeOnce(left, `judge-${tag}-more${k > 1 ? k : ''}`, uniq(`${label}:more`))
+    const more = await judgeOnce(left, `judge-${tag}-more${k > 1 ? k : ''}`, uniq(`${label}:more`), own)
     if (!more.length) break
     got.push(...more); left = left.filter(c => !more.some(v => v.index === c.index))
   }
+  const split = []
+  for (const s of second ? await second : []) {
+    const v = got.find(g => g.index === s.index)
+    // A candidate only the second judge settled takes its verdict, as round assemble reads it.
+    if (!v) { if (left.some(c => c.index === s.index)) { got.push(s); left = left.filter(c => c.index !== s.index) } continue }
+    if (v.state === s.state) { SECOND_JUDGES.agreed++; continue }
+    split.push([v, s])
+  }
+  // A disagreement goes to a fresh judge of the first one's model, handed both verdicts with their reasons, which settles
+  // it with a run of its own into settle-<batch>-<index>.json; a row it leaves unsettled ships PLAUSIBLE naming both.
+  await Promise.all(split.map(async ([v, s]) => {
+    const why = x => `${x.state}: ${x.tldr || ''} ${x.details || ''} ${x.how ? `Run: ${x.how}` : ''}`.trim()
+    const note = `Two judges disagree on this candidate, and you settle it with a run of your own. The first judge read ${why(v)}\nThe second judge, of another model family, read ${why(s)}\nWeigh both reasons and their evidence, then run the check that decides. Where no run decides it, return PLAUSIBLE.`
+    const [r] = await judgeOnce(cs.filter(c => c.index === v.index), `settle-${tag}-${v.index}`, uniq(`${label}:settle`), own, note)
+    const settled = r && ['CONFIRMED', 'REFUTED'].includes(r.state) ? r.state : null
+    SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
+    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge settles it ${settled}` : 'no run settles it, so it ships PLAUSIBLE'}`)
+    if (settled) Object.assign(v, r)
+    else Object.assign(v, { state: 'PLAUSIBLE', details: `${v.details || ''} The two judges disagree: the first reads ${v.state}, the second-family judge ${s.state}: ${s.tldr || ''}`.trim() })
+  }))
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }
 // The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
 // so a judge builds its picture of one part of the change once. A bundle splits only where its candidates' code files
 // pass verifier.budget_lines, the changed lines of code one judge reads, counted as finder.bundle_lines counts them and
-// following it where the config sets none, or where its candidates pass verifier.budget_candidates, since a judge runs
-// each candidate on its own; a file splits only past that cap, in line order, and its candidates sit in file and line
-// order. A candidate on a file no bundle holds joins the bundle whose code shares the longest directory with it, as a
-// test does, and counts no lines.
+// following it where the config sets none; a file splits only past budget_candidates, below, and its candidates sit in file and line order. A
+// candidate on a file no bundle holds joins the bundle whose code shares the longest directory with it, as a test does,
+// and counts no lines.
+// A batch also closes at verifier.budget_candidates, a file holding more split in line order, since a judge runs each
+// candidate on its own. A critical bundle's batches close at verifier.budget_lines_critical and
+// budget_candidates_critical, each following its general key while null, so the code that matters most gets judges
+// holding less.
 const VCFG = (A.stages && A.stages.verifier) || {}
 const JUDGE_LINES = Number(VCFG.budget_lines) || BUNDLE_LINES
-// A whole count: a fractional cap floors, never under one, so slice() never rounds a batch past it.
+// A whole count: a fractional cap floors, never under one, so slice() never rounds a batch past it; none set is no cap.
 // A number, or a map from model id to one read at the verifier's model, else its default key, as finder.bundle_lines.
-const BC = VCFG.budget_candidates
-const BC_N = Number(BC && typeof BC === 'object' ? (BC[RUNS_ON('verifier')] ?? BC.default) : BC)
-const JUDGE_CANDS = BC_N > 0 ? Math.max(1, Math.floor(BC_N)) : Infinity
+const capOf = x => { const n = Number(x && typeof x === 'object' ? (x[RUNS_ON('verifier')] ?? x.default) : x); return n > 0 ? Math.max(1, Math.floor(n)) : null }
+const JUDGE_CANDS = capOf(VCFG.budget_candidates) || Infinity
+const budgetOf = u => u && u.critical
+  ? { maxLines: Number(VCFG.budget_lines_critical) || JUDGE_LINES, maxCands: capOf(VCFG.budget_candidates_critical) || JUDGE_CANDS }
+  : { maxLines: JUDGE_LINES, maxCands: JUDGE_CANDS }
 const nearness = (file, u) => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(file) ? testedDir(file) : dirOf(file), dirOf(c))))
 const homeOf = file => BUNDLES.find(u => u.files.includes(file)) ||
   BUNDLES.reduce((best, u) => nearness(file, u) > nearness(file, best) ? u : best, BUNDLES[0])
@@ -681,15 +717,17 @@ const batches = cs => {
     byBundle.get(u).push(c)
   }
   const out = []
-  for (const group of byBundle.values()) {
+  for (const [u, group] of byBundle) {
+    const { maxLines, maxCands } = budgetOf(u)
     let cur = [], lines = 0
-    const close = () => { if (cur.length) out.push(cur); cur = []; lines = 0 }
+    // Each batch knows whether its bundle is critical, which sets its judges' effort and its second judge.
+    const close = () => { if (cur.length) out.push(Object.assign(cur, { critical: !!(u && u.critical) })); cur = []; lines = 0 }
     for (const file of [...new Set(group.map(c => String(c.file)))]) {
       const here = group.filter(c => String(c.file) === file), n = isCode(file) ? linesOfFile(file) : 0
-      if (cur.length && (lines + n > JUDGE_LINES || cur.length + here.length > JUDGE_CANDS)) close()
-      for (let i = 0; i < here.length; i += JUDGE_CANDS) {
+      if (cur.length && (lines + n > maxLines || cur.length + here.length > maxCands)) close()
+      for (let i = 0; i < here.length; i += maxCands) {
         if (i) close()
-        cur.push(...here.slice(i, i + JUDGE_CANDS))
+        cur.push(...here.slice(i, i + maxCands))
       }
       lines += n
     }
@@ -861,6 +899,7 @@ const RESULT = { target: A.target, sha: A.sha, shape_name: SHAPE_NAME, bundles: 
   ...(THIN.length ? { thin: THIN } : {}),
   ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
   ...(OTHER_BUGS.length ? { other_bugs: OTHER_BUGS } : {}),
+  ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length ? { second_judges: SECOND_JUDGES } : {}),
   sweep: `./scripts/round-sweep.sh ${A.head_worktree} ${A.scratch}` }
 // A disclosure stops the round's draft, per Disclosures and older defects: nothing is drafted for the author, and the
 // finding goes to the user alone at the top of the handover with no repro steps; round assemble exits 3 on it too.

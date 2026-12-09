@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The numbers a round's retro is written from, per stage, from a workflow's transcripts.
 
-    ./scripts/review-retro.py <workflow-dir> [--model <id>] [--served] [--tools] [--ranks]
+    ./scripts/review-retro.py <workflow-dir> [--model <id>] [--served] [--tools] [--ranks] [--yield <round dir>]
 
 Per stage: agents, the model each ran on, turns, output tokens, cache read and cache
 write from each message's usage, counted once per message id, the context a turn
@@ -12,7 +12,11 @@ a shorter opening or a shorter run saves. Then what came back: candidates per fi
 verdicts by state. --tools adds what each tool's results contributed to a stage's
 context: calls, characters, the largest result, and how many came back as a stub
 naming a file. --ranks joins each finder's candidates by rank to the verdict a verifier
-gave them, the confirm rate per rank being what sizes the finder cap. The retro
+gave them, the confirm rate per rank being what sizes the finder cap. --yield <round dir>
+prints, per agent, its cost beside what it raised and what the round's result.json credits it
+with in confirmed_by, every band and then Critical or Warning alone, the second being what
+review-tally.py calls confirmed, so a finder that cost the most and confirmed nothing shows on
+one row; a round directory with no result.json prints that on stderr instead. The retro
 paragraph in claims.md names what failed and what worked from these tables, never from
 memory. --served prints, per agent, the models and efforts its turns ran on, which is what a
 draft's Model: line states. Exit 1 when any agent ran a turn on a model other than --model, or
@@ -21,8 +25,8 @@ harness finishes the agent on another model, and nothing else in the round recor
 when the directory holds no agent transcript, rather than a table of zeros priced at $0.00.
 
 -h or --help prints this text and exits 0. Exit codes: 0, the tables printed and every agent on
---model; 1, an agent off --model, on two models or stopped as a refusal, no agent transcript, or no
-workflow directory named, which prints this text.
+--model; 1, an agent off --model, on two models or stopped as a refusal, no agent transcript, --yield
+naming no round directory with a result.json, or no workflow directory named, which prints this text.
 """
 import collections, glob, json, os, re, subprocess, sys
 
@@ -105,9 +109,10 @@ def workspace_root():
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def cost_line(agents, session_model):
+def cost_line(agents, session_model, per=None):
     """The round's measured cost in dollars, each turn priced at the model that served it, at the rates the
-    consumer's workspace.json carries; a model with no row there is priced at the session model's and named."""
+    consumer's workspace.json carries; a model with no row there is priced at the session model's and named.
+    A dict passed as per gets each agent's own dollars, keyed as agents is, where rates were read."""
     root = workspace_root()
     if root is None:
         return ('Measured cost: none, since no workspace was found to read rates from: WORKSPACE_ROOT is unset, this file '
@@ -127,11 +132,11 @@ def cost_line(agents, session_model):
     if fallback not in rates and unpriced:
         return (f'Measured cost: none, since workspace.json has no rates row for {", ".join(unpriced)}'
                 f' and --model names {"no model" if not session_model else session_model + ", which has none either"}')
-    total = 0.0
-    for model, t in tokens.items():
-        m = rates.get(model) or rates.get(fallback)
-        if not m: continue
-        total += (t['in'] * m['in'] + t['out'] * m['out'] + t['read'] * m['read'] + t['write'] * m['write_1h']) / 1e6
+    def dollars(by_model):
+        return sum((t['in'] * m['in'] + t['out'] * m['out'] + t['read'] * m['read'] + t['write'] * m['write_1h']) / 1e6
+                   for model, t in by_model.items() if (m := rates.get(model) or rates.get(fallback)))
+    if per is not None: per.update((aid, dollars(a['by_model'])) for aid, a in agents.items())
+    total = dollars(tokens)
     note = f"; {', '.join(unpriced)} has no row, priced at {fallback}" if unpriced else ''
     return f"Measured cost: about ${total:,.2f} at the rates read {r.get('read', 'undated')}, cache writes at the 1-hour rate{note}"
 
@@ -162,7 +167,8 @@ def main():
         for key in ('n', 'turns', 'out', 'cr', 'cw', 'ctx', 'fixed'): tot[key] += s[key]
     print(f"| all | {tot['n']} | | {tot['turns']} | {tot['out'] // 1000}k | {tot['cr'] / 1e6:.1f}M | {tot['cw'] / 1e6:.2f}M | {tot['ctx'] // max(1, tot['turns']) // 1000}k | | | {tot['fixed'] / max(1, tot['ctx']):.0%} |")
     print('Open and Close are medians; Opening share is the first turn\'s context times the turns, over every turn\'s context.')
-    print(cost_line(agents, args[args.index('--model') + 1] if '--model' in args and args.index('--model') + 1 < len(args) else None))
+    costs = {}
+    print(cost_line(agents, args[args.index('--model') + 1] if '--model' in args and args.index('--model') + 1 < len(args) else None, costs))
     j = os.path.join(d, 'journal.jsonl')
     results = {}
     if os.path.exists(j):
@@ -207,6 +213,28 @@ def main():
             c = table[r]; n = sum(c.values()); ver = n - c['unverified']
             print(f"| {r} | {n} | {c['CONFIRMED']} | {c['PLAUSIBLE']} | {c['REFUTED']} | {c['unverified']} | {c['CONFIRMED'] / ver if ver else 0:.0%} |")
         print('A line two finders returned counts under each rank it got; a vote round keeps the last verdict seen.')
+    no_round = None
+    if '--yield' in args:
+        i = args.index('--yield') + 1
+        rnd = args[i] if i < len(args) and not args[i].startswith('-') else None
+        try: record = json.load(open(os.path.join(rnd, 'result.json'))).get('confirmed_by') or [] if rnd else None
+        except (OSError, ValueError): record = None
+        if record is None: no_round = f'review-retro: --yield needs a round directory holding result.json, got {rnd!r}'
+        else:
+            print('\n| Agent | Stage | Cost | Raised | Confirmed | Confirmed Warning+ |')
+            print('| --- | --- | --- | --- | --- | --- |')
+            credited = set()  # a retried agent shares its label: the costlier run takes the credit
+            for aid, a in sorted(agents.items(), key=lambda kv: -costs.get(kv[0], 0)):
+                who = a['name'].split('@')[0]
+                mine = [] if who in credited else [c for c in record if c.get('by') == who]
+                credited.add(who)
+                r = results.get(aid, {})
+                raised = len(r.get('candidates') or (r.get('other_bugs') if who == 'reflect' else None) or [])
+                heavy = sum(c.get('band') in ('Critical', 'Warning') for c in mine)
+                cost = f"${costs[aid]:.2f}" if aid in costs and (a['out'] or a['cr']) else '?'
+                print(f"| {a['name']} | {a['label']} | {cost} | {raised or ''} | {len(mine) or ''} | {heavy or ''} |")
+            if costs: print(f"${sum(costs.values()):.2f} for {len(record)} confirmed, the runner's confirmed_by record naming who raised each; "
+                            "? marks an agent with no recorded usage.")
     want = args[args.index('--model') + 1] if '--model' in args and args.index('--model') + 1 < len(args) else None
     if '--served' in args:
         print('\n| Agent | Stage | Turns per model | Effort | Refusals | Fallbacks |')
@@ -218,7 +246,8 @@ def main():
         refused = f", {a['refusals']} refused" if a['refusals'] else ''
         print(f"review-retro: {a['name']} ran {', '.join(f'{v} turns on {k}' for k, v in a['served'].most_common())}"
               f"{refused}{', fallback ' + '; '.join(a['fallbacks']) if a['fallbacks'] else ''}", file=sys.stderr)
-    if bad: sys.exit(1)
+    if no_round: print(no_round, file=sys.stderr)
+    if bad or no_round: sys.exit(1)
 
 
 if __name__ == '__main__':

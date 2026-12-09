@@ -52,9 +52,10 @@ simple and fast to follow.
   sound design goes on to the semantic review.
 - It draws the semantic zones: the change's whole logic, direct and
   indirect, grouped by what it does, never by directory or file name.
-- It rates each zone by meaning: whether the change alters what consensus,
-  gas, funds, permissions or input sizes compute or accept, never because a
-  file's name or a keyword matched, and how complex its logic is. Those are
+- It rates each zone by meaning: whether the change alters what the
+  project's catalog names critical, consensus and gas on one project, money
+  or access on another, never because a file's name or a keyword matched,
+  and how complex its logic is. Those are
   the numbers the parameter table maps to finders, models and effort, so it
   decides how the review goes and what it spends, docs and mechanical code
   taking a cheaper model.

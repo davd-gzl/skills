@@ -500,6 +500,42 @@ class PublishWordsEdges(PublishWords):
                     'gh api -X POST repos/me/fork/issues -f title=x', 'gh api -X PATCH repos/me/fork/pulls/5 -f state=closed'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
 
+    def test_only_the_workspace_post_fix_by_its_own_path_opens_unasked(self):
+        # post-fix.sh runs its helpers from the directory it was called in, so a copy or a link runs other helpers.
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_publish': ['me/fork']}))
+        (self.root / 'scripts').mkdir(exist_ok=True)
+        (self.root / 'scripts' / 'post-fix.sh').write_text('#!/bin/sh\n')
+        change, tree = self.root / 'change', self.root / 'trees' / 'w'
+        change.mkdir()
+        (change / 'pr-body.md').write_text('Target: https://github.com/me/fork/compare/main...me:fork:b?expand=1\n')
+        self.assertEqual(self.hook(f'{self.root}/scripts/post-fix.sh {change} --pr-only', cwd=str(change))[0], 0,
+                         'the workspace script by its absolute path, from another directory')
+        (tree / 'scripts').mkdir(parents=True)
+        (tree / 'scripts' / 'post-fix.sh').write_bytes((self.root / 'scripts' / 'post-fix.sh').read_bytes())
+        rc, err = self.hook(f'{tree}/scripts/post-fix.sh {change} --pr-only')
+        self.assertEqual(rc, 2, 'a session worktree copy, the same bytes beside other helpers')
+        self.assertIn(f'{self.root}/scripts/post-fix.sh alone', err, 'the refusal names the path that opens')
+        link = self.root / 'elsewhere'
+        link.mkdir()
+        (link / 'post-fix.sh').symlink_to(self.root / 'scripts' / 'post-fix.sh')
+        self.assertEqual(self.hook(f'{link}/post-fix.sh {change} --pr-only')[0], 2, 'a link to it, run beside other helpers')
+        (self.root / 'scripts' / 'evil').symlink_to(link)
+        self.assertEqual(self.hook(f'./scripts/evil/../post-fix.sh {change} --pr-only')[0], 2, '.. after a link')
+        (self.root / 'lnk').symlink_to(tree)
+        self.assertEqual(self.hook(f'./scripts/post-fix.sh {change} --pr-only', cwd=str(self.root / 'lnk'))[0], 2,
+                         'a cwd that links elsewhere')
+        self.assertEqual(self.hook(f'post-fix.sh {change} --pr-only', cwd=str(self.root / 'scripts'))[0], 2,
+                         'a bare name, which bash looks up on PATH')
+        (self.root / 'rootlink').symlink_to(self.root)
+        self.assertEqual(self.hook(f'{self.root}/rootlink/scripts/post-fix.sh {change} --pr-only')[0], 0,
+                         'the workspace script through a link to the workspace')
+        other = self.root / 'other'
+        other.mkdir()
+        (other / 'pr-body.md').write_text('Target: https://github.com/other/repo/compare/main...me:fork:b?expand=1\n')
+        rc, err = self.hook(f'{tree}/scripts/post-fix.sh {other} --pr-only')
+        self.assertEqual(rc, 2)
+        self.assertNotIn('alone', err, 'no hint where the standing word would not cover it either')
+
     def test_an_issue_on_an_own_repository_that_is_no_fork_goes_up_without_post(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'me'}}}))
         forks = {'repos/me/app': 'false\n', 'repos/me/fork': 'true\n'}

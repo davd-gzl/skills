@@ -12,6 +12,9 @@
 # refreshed login reaches the caller's copy; its config, which holds the MCP servers and tool grants every later
 # session obeys, goes in as a copy. Runs from the workspace root, found as review-setup.sh finds it.
 #
+# The `Cost:` line also names the tokens the orchestrator wrote to the 1-hour and 5-minute prompt cache and read from
+# it: its transcript dies with the sandbox's home, so that line is their only record.
+#
 # -h or --help prints this text and exits 0. Exit codes: 0, the report printed; 1, claude failed; 2, a bad argument.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
@@ -51,5 +54,7 @@ if [ -f "$HOME/.claude.json" ]; then cp "$HOME/.claude.json" "$copy"; box+=(--fi
 out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
   --tools Read,Write,Edit,Bash --allowedTools Read,Write,Edit,Bash --setting-sources '' --strict-mcp-config \
   --disable-slash-commands --output-format json --add-dir "${dirs[@]}") || true
-jq -er '.result, "Cost: \(.total_cost_usd)", if .is_error then error("claude failed") else empty end' <<< "$out" \
+jq -er '.result, "Cost: \(.total_cost_usd), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
+  + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)",
+  if .is_error then error("claude failed") else empty end' <<< "$out" \
   || { echo "review-orchestrator: claude failed: ${out: -300}" >&2; exit 1; }

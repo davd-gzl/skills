@@ -69,6 +69,16 @@ has. The rules stay few, simple and fast to follow.
   records how far it got. The code is as secure as the questions reach, and
   the run says how far that is.
 
+## Every bound in one place
+
+- A review's output is an interface, not a report: every bound the change
+  adds or relies on, each with the run that answered it, and beside them what
+  could still be missed, the open questions and the parts no agent finished.
+- A question about the change is looked up there first. When a run already
+  answered it, the answer is that run, given at once.
+- An agent picks up what is open and works over it without reading the whole
+  review again, and what it settles goes back into the same place.
+
 ## A sure finding comes with its fix
 
 - A review that only reports stops at the first layer: the defect behind a

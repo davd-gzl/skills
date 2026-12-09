@@ -35,9 +35,9 @@ has. The rules stay few, simple and fast to follow.
   agents on the same code mostly find the same things again.
 - A second model family reads where it adds what the first one misses, and
   cheaper models take docs and mechanical code.
-- The budget is real. A run prints what it will cost before it starts, and no
-  run is made only to measure something: the system learns from the work I
-  run anyway.
+- The budget is real. A run prints what it will cost before it starts. The
+  system learns first from the work I run anyway; a run made only to measure
+  is the exception, for what that work cannot show.
 
 ## No model approves its own work
 

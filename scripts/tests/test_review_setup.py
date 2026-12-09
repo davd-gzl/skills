@@ -123,11 +123,11 @@ class Setup(unittest.TestCase):
         self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
         self.assertIn('| B, bound angle |', r.stdout)
         self.assertIn('| A, on other-large |', r.stdout)
-        # light packs one finder of the session's model a bundle, and the cross-family one beside it.
+        # light packs one finder of the session's model a bundle, and no cross-family one.
         r = self.setup('--critical-path', '--preset', 'light')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
-        self.assertIn('| A, on other-large |', r.stdout)
+        self.assertIn(':: trees: no finder runs on other-large: light takes none', r.stdout)
+        self.assertNotIn('| A, on other-large |', r.stdout)
 
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'

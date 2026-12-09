@@ -152,12 +152,12 @@ class Packing(unittest.TestCase):
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
-        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 1 cross-family finder. ')):
+        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', preset, '--material', str(m), '--risk', str(risk), '--critical-path'],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(line, r.stdout, preset)
-            self.assertIn('runs on other-large over each code bundle, so the round launches under run-local.mjs', r.stdout, preset)
+            self.assertEqual('runs on other-large over each code bundle, so the round launches under run-local.mjs' in r.stdout, preset == 'standard', preset)
 
 
 class Stages(unittest.TestCase):

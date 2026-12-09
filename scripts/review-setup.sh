@@ -406,7 +406,7 @@ fi
 plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
   --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
-# The cross-family finders the plan packed: one a code bundle, light included, where the config names that model.
+# The cross-family finders the plan packed: one a code bundle, light aside, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* critical, \([0-9]*\) cross-family finders*\..*/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
 printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
@@ -491,6 +491,7 @@ if xf and not xf.startswith('claude-'):
         args[f'{name}_worktree'] = os.path.join(out, name)
     nxf = int(os.environ.get('NXF') or 0)
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, one over each code bundle, so launch under run-local.mjs' if nxf
+            else f'no finder runs on {xf}: light takes none' if preset == 'light'
             else f'no finder runs on {xf}: each code bundle takes one, and this round packs no code bundle')
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review

@@ -93,7 +93,7 @@ test('on a critical bundle B also checks the bounds against the catalog, and a c
   const offCritical = await go(nargs({ stages }), ans())
   assert.deepEqual(finds(offCritical).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:mistral-A-lines+removed'], 'every code bundle takes the cross-family finder')
   const lightXf = await go(nargs({ stages, preset: 'light' }), ans())
-  assert.deepEqual(finds(lightXf).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined], ['find:pkg:mistral-A-lines+removed', 'mistral-large-4-0']], 'light too')
+  assert.deepEqual(finds(lightXf).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined]], 'light takes no cross-family finder')
   const hot = await go(nargs({ risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }), ans())
   assert.deepEqual(finds(hot).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'],'a hot file is critical; no cross-family model, no extra finder')
   assert.deepEqual(finds(hot).map(c => c.opts.effort), ['xhigh', 'xhigh'], 'critical code keeps finder.effort')

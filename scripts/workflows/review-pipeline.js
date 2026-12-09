@@ -3,7 +3,7 @@ export const meta = {
   description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, one more on another model family on every bundle, on a critical bundle B checking its bounds against the catalog, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge over the whole union in file order, verifier.batch a judge, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
-    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on every code bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
+    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on every code bundle one more on the review_cross_family model where models.json names one; one a bundle on light, and no cross-family one; bound finders on the critical preset; claims only where the user names it, page in its own' },
     { title: 'Verify', detail: 'the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; then judges on skills/review-judge/SKILL.md take the whole union in file order, up to verifier.batch a judge; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
@@ -229,7 +229,7 @@ const BUNDLES = cutBundles()
 // The slots of a bundle, per Sizing in skills/review.md: two finders of the session's model, one on each framing, and
 // on every code bundle one more on framing A on the review_cross_family model where the consumer names one, which never
 // holds the round's critical path; on a critical bundle B also carries the bounds; never more than
-// finder.max_per_bundle, five. light keeps one finder of the session's model a bundle, on both framings, beside its
+// finder.max_per_bundle, five. light keeps one finder of the session's model a bundle, on both framings, and no
 // cross-family one.
 const FRAMING = {
   A: 'What the change does wrong: each changed function\'s result, its error paths, its boundary values, and what the removed code used to guarantee. Before reporting, open the callers and callees of each changed function. Read the diff top to bottom.',
@@ -243,7 +243,7 @@ const XF_HARNESS = ((A.stages || {}).cross_family || {}).harness
 const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
-const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB', 'xf']
+const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
 const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || XF).slice(0, MAX_PER_BUNDLE)
 // The finder that checks a critical bundle's bounds: B, or the one finder on light.
 const checksBounds = (u, slot) => u.critical && (slot === 'B' || slot === 'AB')

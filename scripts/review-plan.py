@@ -394,7 +394,7 @@ def apply(cfg, preset):
 def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
     """The finders review-pipeline.js packs, mirrored here so the plan and the runner count the same: the changed code
     cut into bundles as its cutBundles() cuts them, two finders a bundle, one on light, and a cross-family one on every
-    code bundle where the config names that model; a bundle is critical when it holds a hot file, or holds code under
+    code bundle where the config names that model, light aside; a bundle is critical when it holds a hot file, or holds code under
     critical_path; claims runs only on +claims,
     one finder over material.claim_files; page has a finder of its own; one finder per topic group and per loose topic.
     Each finder carries the runner's label, and a code finder its bundle, whether that bundle is critical, and its framing."""
@@ -458,7 +458,8 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     # to finder.bundle_lines, a change under it one bundle and a directory over it split by file, tests and docs riding
     # with the bundle whose code shares the longest directory. Each bundle takes framings A and B, one more on the
     # cross-family model where setup's config names it, and a critical one, holding a hot file, B checking its bounds;
-    # light one finder of the session's model a bundle, on both framings. Claims and page one finder each.
+    # light one finder of the session's model a bundle, on both framings, and no cross-family one. Claims and page one
+    # finder each.
     second = (cfg.get('finder') or {}).get('second') is not False
     cap = int(f.get('bundle_lines') or 400); most = int(f.get('max_per_bundle') or 5)
     xf = (cfg.get('cross_family') or {}).get('model')
@@ -501,7 +502,7 @@ def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections
     out = []
     for u in cut_bundles if code_on else []:
         critical = bool(u['code']) and (critical_path or any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code']))
-        slots = ((['A', 'B'] if second else ['AB']) + (['A:xf'] if xf else [])) if u['code'] else ['AB']
+        slots = ((['A', 'B'] + (['A:xf'] if xf else [])) if second else ['AB']) if u['code'] else ['AB']
         name = group_name(u['code'])
         # The runner's checksBounds(): B, or the one finder on light, takes the bound angle on a critical bundle.
         framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}

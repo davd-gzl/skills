@@ -24,6 +24,15 @@ SIGN_NEG_TEST = 'package calc\n\nimport "testing"\n\nfunc TestSignNeg(t *testing
 SIGN_ALL_TEST = SIGN_NEG_TEST + '\nfunc TestSignNonNeg(t *testing.T) {\n\tif Sign(1) != "nonneg" {\n\t\tt.Fatal("want nonneg")\n\t}\n}\n'
 # Tests code the base already has, so it passes there.
 DOUBLE_TEST = 'package calc\n\nimport "testing"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal("want 4")\n\t}\n}\n'
+# Spin's body is filled with a return or with FOREVER, a loop that never ends.
+SPIN = 'package calc\n\nfunc Spin() int {\n\t%s\n}\n'
+# Prints an unended line first, which go test's timeout panic and its PASS line then run into.
+SPIN_TEST = ('package calc\n\nimport (\n\t"fmt"\n\t"testing"\n)\n\nfunc TestSpin(t *testing.T) {\n\tfmt.Print(".")\n'
+             '\tif Spin() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n')
+FOREVER = 'for {\n\t}'
+# Sleeps 2s and checks Double, whose argument the head and the base pick apart, so the test changes and the code does not.
+SLOW_TEST = ('package calc\n\nimport (\n\t"testing"\n\t"time"\n)\n\nfunc TestSlow(t *testing.T) {\n\ttime.Sleep(2 * time.Second)\n'
+             '\tif Double(%d) == 0 {\n\t\tt.Fatal("want nonzero")\n\t}\n}\n')
 
 
 def git(cwd, *a):
@@ -36,18 +45,18 @@ class TestCheck(unittest.TestCase):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix='test-check-test-'))
         self.addCleanup(shutil.rmtree, self.dir, True)
 
-    def run_check(self, head_files, *extra):
+    def run_check(self, head_files, *extra, base_files=BASE, env=ENV):
         repo, base, rnd = self.dir / 'repo', self.dir / 'base', self.dir / 'round'
         rnd.mkdir()
         repo.mkdir()
         git(repo, 'init', '-q', '-b', 'main')
-        for files in (BASE, head_files):
+        for files in (base_files, head_files):
             for p, text in files.items():
                 (repo / p).parent.mkdir(parents=True, exist_ok=True)
                 (repo / p).write_text(text)
             git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'c')
         git(repo, 'worktree', 'add', '-q', '--detach', str(base), 'HEAD~1')
-        r = subprocess.run([str(SCRIPT), str(repo), str(base), str(rnd), *extra], capture_output=True, text=True, env=ENV)
+        r = subprocess.run([str(SCRIPT), str(repo), str(base), str(rnd), *extra], capture_output=True, text=True, env=env)
         self.assertNotIn('test-check-pin-', git(repo, 'worktree', 'list'), 'the scratch worktree of the pin check stays behind')
         path = rnd / 'candidates' / 'tests.json'
         cands = json.loads(path.read_text())['candidates'] if path.exists() else None
@@ -107,6 +116,57 @@ class TestCheck(unittest.TestCase):
         self.assertIn(':: warm: skipped, the Docker sandbox reads no warm cache\n', r.stderr)
         self.assertEqual(list(warm.iterdir()), [])
         self.assertNotIn(f'write={warm}', log.read_text().splitlines())
+
+    def test_a_test_that_never_ends_at_the_base_times_out_and_pins(self):
+        # Spin loops forever at the base; the head returns, so the changed test passes there and hangs at the base.
+        r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
+                                  base_files={**BASE, 'calc/spin.go': SPIN % FOREVER}, env={**ENV, 'TEST_CHECK_TIMEOUT': '3s'})
+        self.assertEqual((r.returncode, cands), (0, []), r.stderr)
+        self.assertIn(':: ./calc: TestSpin times out after 3s at the base\n', r.stderr)
+
+    def test_a_test_slow_at_both_sides_is_unsettled(self):
+        # TestSlow outlasts the timeout at the base and the head alike, so nothing says whether it pins.
+        r, cands = self.run_check({'calc/slow_test.go': SLOW_TEST % 4}, base_files={**BASE, 'calc/slow_test.go': SLOW_TEST % 2},
+                                  env={**ENV, 'TEST_CHECK_TIMEOUT': '1s'})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual([(c['file'], c['summary']) for c in cands],
+                         [('calc/slow_test.go', 'TestSlow runs past 1s at the base and does not pass within it at the head, so whether it pins the change is unsettled')])
+        self.assertIn('panic: test timed out after 1s', cands[0]['evidence'])
+
+    def test_a_zero_timeout_is_a_go_duration(self):
+        # go test reads -timeout 0 as no timeout at all.
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
+                                  env={**ENV, 'TEST_CHECK_TIMEOUT': '0'})
+        self.assertEqual((r.returncode, cands), (0, []), r.stderr)
+
+    def test_a_timeout_that_is_no_go_duration_is_refused(self):
+        r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
+                                  env={**ENV, 'TEST_CHECK_TIMEOUT': '120'})
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('''go test refuses TEST_CHECK_TIMEOUT '120': invalid value "120" for flag -timeout''', r.stderr)
+        self.assertIsNone(cands)
+
+    def test_a_timeout_is_refused_under_a_go_mod_naming_a_newer_go(self):
+        # The temp directory sits below a go.mod needing go 1.99, which GOTOOLCHAIN=auto would switch to, and GOPROXY=off
+        # fails to fetch, before parsing any flag.
+        tmp = self.dir / 'newer' / 'tmp'
+        tmp.mkdir(parents=True)
+        (tmp.parent / 'go.mod').write_text('module newer\n\ngo 1.99\n')
+        r, cands = self.run_check({'calc/spin.go': SPIN % 'return 1', 'calc/spin_test.go': SPIN_TEST},
+                                  env={**ENV, 'GOTOOLCHAIN': 'auto', 'TMPDIR': str(tmp), 'TEST_CHECK_TIMEOUT': '120'})
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('invalid value "120" for flag -timeout', r.stderr)
+
+    def test_a_test_skipped_at_the_base_does_not_pin(self):
+        # Ready is false at the base, where TestReady skips, and true at the head.
+        ready = 'package calc\n\nfunc Ready() bool {\n\treturn %s\n}\n'
+        ready_test = 'package calc\n\nimport "testing"\n\nfunc TestReady(t *testing.T) {\n\tif !Ready() {\n\t\tt.Skip("not ready")\n\t}\n}\n'
+        r, cands = self.run_check({'calc/ready.go': ready % 'true', 'calc/ready_test.go': ready_test},
+                                  base_files={**BASE, 'calc/ready.go': ready % 'false'})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual([(c['file'], c['summary']) for c in cands],
+                         [('calc/ready_test.go', 'TestReady is skipped or never run at the base, so it does not pin the change')])
+        self.assertIn('--- SKIP: TestReady', cands[0]['evidence'])
 
     def test_no_go_change(self):
         r, cands = self.run_check({'README.md': 'x\n'})

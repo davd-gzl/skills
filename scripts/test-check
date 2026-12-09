@@ -12,9 +12,14 @@ with no changed test runs nothing and all its changed lines count as uncovered. 
 profile covers is grouped into contiguous ranges, one candidate each.
 
 Pin check: each changed test runs at the base, in a scratch worktree of it holding the head's version of
-the test's file, `go test -v -run '^TestX$' ./<pkg>`. A test passing there does not pin the change, one
-candidate each; one failing, or failing to build because it uses new API, pins it. The scratch worktree is
-removed after.
+the test's file, `go test -v -timeout <t> -run '^TestX$' ./<pkg>`. A test passing there does not pin the
+change, one candidate each; one failing, or failing to build because it uses new API, pins it. The scratch
+worktree is removed after.
+
+<t> is TEST_CHECK_TIMEOUT, a Go duration, 2m when unset, so a test that never ends at the base stops there,
+not after Go's 10 minutes. A test timing out at the base runs once at the head under the same <t>: a pass
+there pins the change like a failing test. Otherwise the test may be only slow, and one candidate says
+whether it pins is unsettled. The coverage run keeps Go's default.
 
 Every `go test` runs the change author's code. --sandbox runs each as `<sandbox-run.sh> <tree> -- ...`;
 a caller without a sandbox runs that untrusted code on its own machine, with its own home and network.
@@ -39,6 +44,11 @@ stderr.
 import json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
 
 MARK = '@@test-check-ran@@'
+TIMEOUT = os.environ.get('TEST_CHECK_TIMEOUT') or '2m'
+# What go test's own -timeout panics with, matched anywhere in a line, since a test's unended output line runs into it.
+TIMED_OUT = r'panic: test timed out after '
+# The line that ends a test binary's run in go test's output.
+ENDED = r'^(--- FAIL|ok\s|FAIL\s)'
 # Runs go test, the profile written to a temp file of whichever machine runs it and printed after the mark,
 # since a sandbox drops the tree's writes when the command ends.
 COVER_SH = f'echo {MARK}; p=$(mktemp) || exit 125; go test -coverprofile="$p" "$@"; rc=$?; echo {MARK}; cat "$p" 2>/dev/null; rm -f "$p"; exit $rc'
@@ -140,7 +150,22 @@ def warm(sandbox, tree, pkgs, cache):
 
 def build_failed(rc, out):
     if re.search(r'\[(build|setup) failed\]', out): return True
-    return rc != 0 and not re.search(r'^(--- FAIL|ok\s|FAIL\s)', out, re.M)
+    return rc != 0 and not re.search(ENDED, out, re.M)
+
+
+def passes(name, rc, out):
+    """Matched anywhere in a line, since a test's unended output line runs into the PASS line."""
+    return rc == 0 and bool(re.search(rf'--- PASS: {re.escape(name)} ', out))
+
+
+def timeout_refused():
+    """go test's refusal of TIMEOUT, else ''. Run in an empty directory: go test parses its flags before it looks
+    for a module, so it builds and runs nothing. GOTOOLCHAIN=local, since a go.mod above the directory naming a
+    newer go would otherwise switch toolchains before the flags are parsed."""
+    with tempfile.TemporaryDirectory(prefix='test-check-timeout-') as d:
+        r = subprocess.run(['go', 'test', '-timeout', TIMEOUT, '-run', '^$'], cwd=d, capture_output=True, text=True,
+                           env={**os.environ, 'GOTOOLCHAIN': 'local'})
+    return key_line(r.stdout + r.stderr, r'for flag -timeout')
 
 
 def key_line(out, pattern):
@@ -205,6 +230,8 @@ def main(argv):
         if not p.is_dir(): raise Stop(2, f'test-check: no directory at {p}')
     if sandbox and not os.access(sandbox, os.X_OK): raise Stop(2, f'test-check: no executable sandbox at {sandbox}')
     if not shutil.which('go'): raise Stop(2, 'test-check: go is not on PATH')
+    refused = timeout_refused()
+    if refused: raise Stop(2, f'test-check: go test refuses TEST_CHECK_TIMEOUT {TIMEOUT!r}: {refused}')
     head = pathlib.Path(git(head, 'rev-parse', '--show-toplevel').strip())
     base = pathlib.Path(git(base, 'rev-parse', '--show-toplevel').strip())
     head_sha, base_sha = git(head, 'rev-parse', 'HEAD').strip(), git(base, 'rev-parse', 'HEAD').strip()
@@ -290,19 +317,40 @@ def main(argv):
                 shutil.copyfile(head / tfile, dest)
                 try:
                     for name in sorted(n for n, t in tests[pkg] if t == tfile):
-                        rc, out, shown = go_test(sandbox, scratch, mod, PLAIN_SH, ['-v', '-run', f'^{name}$', arg])
+                        args = ['-v', '-timeout', TIMEOUT, '-run', f'^{name}$', arg]
+                        rc, out, shown = go_test(sandbox, scratch, mod, PLAIN_SH, args)
                         where = f' in {mod}' if str(mod) != '.' else ''
-                        passed = rc == 0 and re.search(rf'^\s*--- PASS: {re.escape(name)} ', out, re.M)
-                        state = 'passes' if passed else 'fails to build' if build_failed(rc, out) else 'fails' if rc else 'does not pass'
+                        passed = passes(name, rc, out)
+                        timed_out, unsettled = rc and re.search(TIMED_OUT, out), False
+                        if timed_out:
+                            # Stuck at the base, or only slow: a pass at the head within the same timeout tells them apart.
+                            head_rc, head_out, _ = go_test(sandbox, head, mod, PLAIN_SH, args)
+                            unsettled = not passes(name, head_rc, head_out)
+                        state = ('passes' if passed else 'fails to build' if build_failed(rc, out)
+                                 else f'times out after {TIMEOUT}{", the head not passing within it either" if unsettled else ""}' if timed_out
+                                 else 'fails' if rc else 'is skipped or never run')
                         print(f':: {arg}: {name} {state} at the base', file=sys.stderr)
-                        if not passed: continue
+                        # A run exiting 0 did not fail at the base, whether it passed, skipped or ran nothing.
+                        if rc and not unsettled: continue
                         line = next(a for n, a, _ in test_funcs((head / tfile).read_text(errors='replace')) if n == name)
-                        cands.append({'file': tfile, 'line': line, 'angle': 'tests', 'band': 'Missing test', 'fix_kind': 'test',
-                                      'summary': f'{name} passes at the base, so it does not pin the change',
-                                      'failure_scenario': f'{name}, the head\'s version of {tfile}, passes on the base code too: reverting the change leaves it green, so it guards nothing the diff adds',
-                                      'verify_by': f'{shown}{where} in a worktree of the base holding the head\'s {tfile}: expect a failure, observe a pass',
-                                      'checked': True, 'run': True,
-                                      'evidence': f'{shown}{where} at the base {base_sha[:12]} with the head\'s {tfile}: {key_line(out, rf"--- PASS: {re.escape(name)} ")}'})
+                        c = {'file': tfile, 'line': line, 'angle': 'tests', 'band': 'Missing test', 'fix_kind': 'test', 'checked': True, 'run': True}
+                        at_base = f'{shown}{where} at the base {base_sha[:12]} with the head\'s {tfile}'
+                        if passed:
+                            c.update(summary=f'{name} passes at the base, so it does not pin the change',
+                                     failure_scenario=f'{name}, the head\'s version of {tfile}, passes on the base code too: reverting the change leaves it green, so it guards nothing the diff adds',
+                                     verify_by=f'{shown}{where} in a worktree of the base holding the head\'s {tfile}: expect a failure, observe a pass',
+                                     evidence=f'{at_base}: {key_line(out, rf"--- PASS: {re.escape(name)} ")}')
+                        elif rc == 0:
+                            c.update(summary=f'{name} is skipped or never run at the base, so it does not pin the change',
+                                     failure_scenario=f'{name}, the head\'s version of {tfile}, exits 0 on the base code without passing: a test that does not run there cannot fail there, so it guards nothing the diff adds',
+                                     verify_by=f'{shown}{where} in a worktree of the base holding the head\'s {tfile}: expect a failure, observe a skip or no test run',
+                                     evidence=f'{at_base}: {key_line(out, r"--- SKIP|no tests to run") or key_line(out, ENDED)}')
+                        else:
+                            c.update(summary=f'{name} runs past {TIMEOUT} at the base and does not pass within it at the head, so whether it pins the change is unsettled',
+                                     failure_scenario=f'{name}, the head\'s version of {tfile}, does not end within {TIMEOUT} at the base, and does not pass within it at the head: a test only slow at both sides passes on the base code given time, and guards nothing the diff adds',
+                                     verify_by=f'{shown}{where} with a longer -timeout, at the head and in a worktree of the base holding the head\'s {tfile}: a pass at the base means it does not pin',
+                                     evidence=f'{at_base}: {key_line(out, TIMED_OUT)}; at the head: {key_line(head_out, TIMED_OUT) or key_line(head_out, ENDED)}')
+                        cands.append(c)
                 finally:
                     if existed: git(scratch, 'checkout', '--', tfile)
                     else: dest.unlink()

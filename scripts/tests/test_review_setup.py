@@ -603,11 +603,12 @@ esac
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f'export GNOROOT={root.resolve()}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
 
-    def fake_test_check(self, code, candidates=()):
-        # A test-check that logs its arguments, writes its candidates to the round's candidates/tests.json and exits code.
+    def fake_test_check(self, code, candidates=(), writes=True):
+        # A test-check that logs its arguments, writes its candidates to the round's candidates/tests.json unless writes
+        # is false, as a crash writes nothing, and exits code.
         tc = self.root / 'skills' / 'scripts' / 'test-check'; tc.unlink()
-        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\nmkdir -p "$3/candidates"\n'
-                      f"printf '%s' '{json.dumps({'candidates': list(candidates)})}' > \"$3/candidates/tests.json\"\necho 'its last line'\nexit {code}\n")
+        write = f"printf '%s' '{json.dumps({'candidates': list(candidates)})}' > \"$3/candidates/tests.json\"\n" if writes else ''
+        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\nmkdir -p "$3/candidates"\n{write}echo \'its last line\'\nexit {code}\n')
         tc.chmod(0o755)
 
     def test_a_go_head_runs_test_check_under_the_sandbox_and_its_candidates_reach_the_judges(self):
@@ -627,6 +628,12 @@ esac
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: test-check ran nothing, exit 3: its last line', r.stdout)
+        self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
+        # A crash exits 1 and writes nothing, so the tests.json the runs above left is older than it.
+        self.fake_test_check(1, writes=False)
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: test-check ran nothing, exit 1 with no tests.json from this run: its last line', r.stdout)
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
 
     def test_a_go_head_names_the_sandbox_its_tests_run_in_and_another_head_none(self):

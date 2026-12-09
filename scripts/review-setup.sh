@@ -597,9 +597,13 @@ if [ -f "$HEAD_WT/go.mod" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)
   mkdir -p "$SCRATCH/gocache"
+  # Marks the run's start: a tests.json an earlier setup of this round left is older, and stands in for no run.
+  touch "$SCRATCH/test-check.start"
   tc_rc=0
   tc_out=$(cd / && PATH="${GO_BIN:+$GO_BIN:}$PATH" WORKSPACE_ROOT="$ROOT" SANDBOX_BIN="$SCRATCH/bin" "$HERE/test-check" "$(cd "$HEAD_WT" && pwd -P)" \
     "$(cd "$BASE_WT" && pwd -P)" "$tc_round" --sandbox "$HERE/sandbox-run.sh" --warm "$(cd "$SCRATCH/gocache" && pwd -P)" 2>&1) || tc_rc=$?
+  # A crash, a traceback or a SyntaxError, also exits 1, so a tests.json this run wrote decides what 1 means.
+  [ "$tc_rc" = 1 ] && [ ! "$tc_round/candidates/tests.json" -nt "$SCRATCH/test-check.start" ] && tc_rc='1 with no tests.json from this run'
   case $tc_rc in
     0|1) python3 -I - "$SCRATCH/args.json" "$tc_round/candidates/tests.json" <<'PY'
 import json, sys

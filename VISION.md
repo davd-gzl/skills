@@ -10,8 +10,9 @@ Agents do the reading, the measuring and the drafting. Nothing they make
 reaches anyone without my word. A run is sized by the risk of the code, never
 by its length, and numbers decide the shape of every run: a script computes
 them the same way each time, and a config trained on past runs maps them to
-agents. Every run ends on metrics anyone can reproduce. Every agent owns a part of the code whole, within the attention it
-has. The rules stay few, simple and fast to follow.
+agents. Every run ends on metrics anyone can reproduce. Every agent owns a
+part of the code whole, within the attention it has. The rules stay few,
+simple and fast to follow.
 
 ## Agents draft, I publish
 
@@ -107,9 +108,10 @@ has. The rules stay few, simple and fast to follow.
 - A review that only reports stops at the first layer: the defect behind a
   finding stays hidden until someone fixes it. So when a run proves a finding,
   the review writes the fix too.
-- Sure means a run, never a feeling: the check fails without the fix, passes
-  with it, and the code's other tests still pass. On my own work the fix is
-  applied; on someone else's it is offered as a change they apply in one click.
+- However the fix is found, the best one is provable: a check fails without
+  it, passes with it, and the code's other tests still pass. A proof is
+  preferred, not required. On my own work the fix is applied; on someone
+  else's it is offered as a change they apply in one click.
 - The next round attacks the fixed code, one layer deeper. The rounds are
   capped, and a hole that comes back each round is a design question for me,
   never another patch.

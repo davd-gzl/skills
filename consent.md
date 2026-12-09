@@ -144,6 +144,16 @@ the workspace `AGENTS.md` adds:
 - Closing a pull request on a repository the user owns, with no comment and
   no branch delete: the fork's pull request closes in the turn its upstream
   one opens, per *Presenting the change* in `skills/change.md`.
+- Closing an issue on a repository `standing_issue_close` in `workspace.json`
+  names, once a pull request fixes it: the agent has read that pull request's
+  diff whole and it removes the cause the issue reports, and
+  `gh pr view <n> -R <its repo> --json state,baseRefName` reads `MERGED` into
+  the default branch `gh repo view <its repo> --json defaultBranchRef` names.
+  First `gh issue comment <issue> -R <repo>` naming the pull request, under the
+  checks a comment takes there, then `gh issue close <issue> -R <repo>` alone;
+  the reply shows both. It holds only where the Invariant 1 list in
+  *Invariant exceptions* in the workspace `AGENTS.md` names that close, and
+  it overrides the offer of *Writing it down* in `skills/workspace.md`.
 - Editing a change's fork branch once its pull request is open, in the turn
   its edits were asked for and only what that turn asked for, left uncommitted
   for `push`. Every text and every upstream action

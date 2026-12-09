@@ -576,6 +576,16 @@ class PublishWordsEdges(PublishWords):
                     'gh issue close 5 -R up/fixes', 'gh issue comment 5 -R up/fixes -b x'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
 
+    def test_an_issue_closes_without_close_on_a_listed_repository(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_issue_close': ['Up/Fixes']}))
+        self.assertEqual(self.hook('gh issue close 5 -R up/fixes')[0], 0)
+        for cmd in ('gh issue close 5 -R other/repo', 'gh pr close 5 -R up/fixes', 'gh issue delete 5 -R up/fixes',
+                    'gh issue close https://github.com/other/repo/issues/5 -R up/fixes', 'gh issue close 5',
+                    'gh issue close 5 -R up/fixes -c x', 'gh issue close 5 -R up/fixes --reason "not planned"',
+                    'gh issue close 5 -R up/fixes -R other/repo', 'gh issue close 5 -R up/fixes/extra',
+                    'GH_HOST=evil.example gh issue close 5 -R up/fixes'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+
     def test_every_change_still_waits_on_an_own_repository_that_asks_for_it(self):
         (self.root / 'workspace.json').write_text(
             json.dumps({'standing_publish': ['me/fork'], 'word_for_every_change': ['me/fork']}))

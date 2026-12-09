@@ -687,6 +687,14 @@ def standing_issue_edit():
         return set()
 
 
+def standing_issue_close():
+    """The repositories, each `owner/repo`, where an issue a merged pull request fixes closes unasked."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_issue_close', [])}
+    except (OSError, ValueError):
+        return set()
+
+
 def _own_draft(repo, number):
     """Whether a pull request is an open draft the user authored; a failed read keeps the word."""
     out = _gh_api(f'repos/{repo}/pulls/{number}', '[.state, .draft, .user.login] | map(tostring | ascii_downcase) | @tsv')
@@ -716,6 +724,17 @@ def _gh_target(t):
             return m.group(1)
     r = _gh_verb(t)
     return next((x for i, x in enumerate(r) if i > 1 and x.isdigit() and not r[i - 1].startswith('-')), None)
+
+
+def _closes_listed_issue(t, cwd, line=''):
+    """Whether a gh line is `gh issue close <number> -R <repo>` alone, the repo one `standing_issue_close` names:
+    no URL, no comment and no reason, so its text goes up through `gh issue comment` and that verb's checks."""
+    repos = _gh_repos(t, cwd, line)
+    r = _gh_verb(t)
+    # gh sends -R host/owner/repo, or any repo under GH_HOST, to another host.
+    flag = [t[i + 1] for i, x in enumerate(t[:-1]) if x in ('-R', '--repo')]
+    return len(flag) == 1 and re.fullmatch(r'[\w.-]+/[\w.-]+', flag[0]) is not None and 'GH_HOST' not in line \
+        and len(r) == 3 and r[2].isdigit() and len(repos) == 1 and repos <= standing_issue_close()
 
 
 def _drafts_only(t, cwd, line=''):
@@ -840,6 +859,9 @@ def publish_words(cmd, cwd=None):
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
+            continue
+        elif verb == ('issue', 'close') and _closes_listed_issue(t, cwd, cmd):
+            # An issue a merged pull request fixes closes unasked, per the Automatic list of skills/consent.md.
             continue
         elif verb in {('pr', 'close'), ('issue', 'close')}:
             needs.append({'close'})

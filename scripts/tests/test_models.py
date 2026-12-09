@@ -33,9 +33,14 @@ class Models(unittest.TestCase):
         review = models.review_models({'finder': {'cap': 4}, 'verifier': {}, '_doc': ''}, cfg)
         self.assertEqual(review, {'finder': {'cap': 4, 'model': 'claude-a'}, 'verifier': {}, '_doc': '', 'cross_family': {'model': 'x/b', 'harness': 'opencode'}})
         for bad, tasks in (({'finder': {'model': 'x'}}, {}), ({'finder': {}}, {'review_nope': {'try': ['a']}}),
-                           ({'finder': {}, 'verifier': {}}, {'review_read': {'try': ['a']}})):
+                           ({'finder': {}, 'verifier': {}}, {'review_read': {'try': ['a']}}),
+                           ({'finder': {}}, {'review_judge_light': {'try': ['a']}})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 models.review_models(bad, {**CFG, 'tasks': tasks})
+
+    def test_a_tier_task_of_a_known_stage_is_left_unread_and_blocks_no_launch(self):
+        tasks = {'review_finder_light': {'try': ['a']}, 'review_finder_critical': {'try': ['a']}}
+        self.assertEqual(models.review_models({'finder': {}}, {**CFG, 'tasks': tasks}), {'finder': {}})
 
     def test_no_models_json_is_every_step_on_the_session_model(self):
         cfg = models.load(path=self.tmp / 'absent.json')

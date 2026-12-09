@@ -51,11 +51,16 @@ simple and fast to follow.
   judges.
 - Before the finders, one agent reads the whole change with the project's
   context and the tools' output, like a triager telling how complicated it
-  is, so the finders' attention lands where it has the most impact.
-- It can only add to that floor: regroup the zones by what the code does,
-  raise a zone's attention where the change alters what the project's
-  catalog names critical, consensus and gas on one project, money or access
-  on another, and order the zones. It never drops a file, an angle or a
+  is, so the finders' attention lands where it has the most impact. It
+  runs only on a change large or tangled enough to need it, past a line the
+  rounds train; a small change takes the floor alone.
+- It can only add to that floor. It draws the zones by what the code does,
+  so a line count never cuts one. It rates how complex each zone's logic is,
+  and a table the rounds train turns that rating into how many finders the
+  zone gets; a zone needing several is split along its own parts, each
+  finder owning one whole. It raises a zone's attention where the change
+  alters what the project's catalog names critical, consensus and gas on one
+  project, money or access on another. It never drops a file, an angle or a
   zone's attention, and never rates by a file's name or a keyword.
 - It gives directions, never closed questions: what a zone does and where it
   reaches, so each finder covers the whole zone. It never says where a bug

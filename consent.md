@@ -60,11 +60,8 @@ repository**: opening a pull request, its title, body and labels, and marking
 it ready included. Thread replies sent on `post` or a standing word on
 the user's own pull request also re-request the review of each thread's author
 still requesting changes by their last review other than a comment, unless the
-user says not to; a comment mentioning them never stands in for it. What posts
-unasked is the revised body, title and class label of the user's own open pull
-request, per the Automatic list below, an issue on a repository the user's
-login owns that is no fork, and each item of the Invariant 1 list in
-*Invariant exceptions* in the workspace `AGENTS.md`.
+user says not to; a comment mentioning them never stands in for it. Artifacts
+published together are cross-referenced unasked in that turn.
 
 On a repository the user's login owns that is no fork, the login being
 `identities.public.name` in `workspace.json` and
@@ -159,10 +156,9 @@ the workspace `AGENTS.md` adds:
   design decision are applied too, each named in the handover, per that file.
 - Running a review through the workflow runner,
   `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
-  `skills/review.md`. The stages are agents by design: a serial round holds
-  every tool result in one thread and re-reads it on every later call. The
-  harness asks for a word before a workflow; this is that word, standing. A
-  round that runs serially anyway names the reason in its round note.
+  `skills/review.md`. The harness asks for a word before a workflow; this is
+  that word, standing. A round that runs serially names the reason in its
+  round note.
 - Posting the draft a request produces, where that request carries `post`:
   finish the work, apply every correction it turns up, a review finding's
   included, then post in the same turn and show the sent text. Work the

@@ -35,6 +35,8 @@ struct Candidate {
     summary: String,
     verify_by: String,
     band: String,
+    /// The model of the finder that raised it, from its file's `share`; a merged line's joined.
+    found_by: String,
 }
 
 /// One row a finder settled without a judge.
@@ -98,6 +100,8 @@ pub struct Row {
     /// Why a judge's CONFIRMED reads PLAUSIBLE, or its REFUTED UNVERIFIED, here; empty where it was
     /// not downgraded.
     pub downgraded: String,
+    /// The model of each finder that raised the finding, empty where none recorded one.
+    pub found_by: String,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -167,6 +171,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
     let mut loose: Vec<Candidate> = Vec::new();
     let mut dropped = Vec::new();
     for (_, value) in files {
+        let model = value.get("share").map(finder_of).unwrap_or_default();
         for c in listed(value, "candidates") {
             let cand = Candidate {
                 index: c.get("index").and_then(Value::as_u64).map(|n| n as usize),
@@ -176,6 +181,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
                 summary: text(c, "summary"),
                 verify_by: text(c, "verify_by"),
                 band: text(c, "band"),
+                found_by: model.clone(),
             };
             if cand.file.is_empty() {
                 continue;
@@ -227,6 +233,36 @@ fn merge_into(prev: &mut Candidate, next: &Candidate) {
     if band_rank(&next.band) < band_rank(&prev.band) {
         prev.band = next.band.clone();
     }
+    prev.found_by = join_models(&prev.found_by, &next.found_by);
+}
+
+/// A finder as its share records it: the model, then its effort and the skills commit where the share carries them,
+/// `model-a at high on skills 2c8b107`. No ", " inside, since `join_models` splits on it.
+fn finder_of(share: &Value) -> String {
+    let mut out = text(share, "model");
+    if out.is_empty() {
+        return out;
+    }
+    let effort = text(share, "effort");
+    if !effort.is_empty() {
+        out.push_str(&format!(" at {effort}"));
+    }
+    let skills = text(share, "skills");
+    if !skills.is_empty() {
+        out.push_str(&format!(" on skills {skills}"));
+    }
+    out
+}
+
+/// Two `found_by` lists as one, each model once, in the order first seen.
+fn join_models(a: &str, b: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for m in a.split(", ").chain(b.split(", ")) {
+        if !m.is_empty() && !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out.join(", ")
 }
 
 /// A band's place in the posting order; an unknown band posts last.
@@ -501,6 +537,7 @@ fn rows(
             } else {
                 String::new()
             },
+            found_by: cand.map(|c| c.found_by.clone()).unwrap_or_default(),
         });
     }
     for (i, c) in cands.iter().enumerate() {
@@ -517,6 +554,7 @@ fn rows(
             .and_then(|j| row_of[j]);
         if let Some(r) = judged {
             out[r].angle = format!("{} + {} at {}:{}", out[r].angle, c.angle, c.file, c.line);
+            out[r].found_by = join_models(&out[r].found_by, &c.found_by);
             continue;
         }
         let small = c.band == "Nit" || c.band == "Suggestion";
@@ -542,6 +580,7 @@ fn rows(
             base: None,
             held: String::new(),
             downgraded: String::new(),
+            found_by: c.found_by.clone(),
         });
     }
     number_rows(&mut out);
@@ -570,6 +609,7 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
             line: v.line,
             check: v.verify_by.clone(),
             observed: "not used: the verdict's evidence lacks how: or where:, so it was rejected; judge it again".to_string(),
+            found_by: String::new(),
             artifact: String::new(),
             tier: tiers.get(&v.file).cloned().unwrap_or_default(),
             angle: v.angle.clone(),
@@ -952,6 +992,9 @@ fn claims_md(
             out.push_str(&format!("{}\n\n", sentence(&r.tldr)));
         }
         out.push_str(&format!("- Check: {}\n", cell(&r.check)));
+        if !r.found_by.is_empty() {
+            out.push_str(&format!("- Found by: {}\n", r.found_by));
+        }
         let label = if r.state == "REFUTED" { "Refuted by" } else { "Observed" };
         out.push_str(&format!("- {label}: {}\n", cell(&r.observed)));
         if !r.artifact.is_empty() {
@@ -1734,6 +1777,28 @@ mod tests {
     }
 
     #[test]
+    fn each_finding_names_the_model_of_every_finder_that_raised_it() {
+        let (round, _) = fixture("found-by");
+        fs::write(
+            round.join("candidates/find-8.json"),
+            r#"{"share": {"model": "model-b", "effort": "high", "skills": "2c8b107"}, "candidates": [{"file": "pkg/b.go", "line": 4, "angle": "B", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            round.join("candidates/find-9.json"),
+            r#"{"share": {"model": "model-a"}, "candidates": [{"file": "pkg/a.go", "line": 10, "angle": "A", "summary": "zero ttl never expires", "verify_by": "go test ./pkg -run TestTTL", "band": "Warning"}, {"file": "pkg/b.go", "line": 4, "angle": "A", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
+        )
+        .unwrap();
+        let (_, claims, _) = run_on(&round, &[]);
+        assert!(claims.contains("- Check: go test ./pkg -run TestTTL \\| mutate TTL to 0\n- Found by: model-a\n"), "{claims}");
+        assert!(
+            claims.contains("- Found by: model-b at high on skills 2c8b107, model-a\n"),
+            "a line two finders raised names both, each with the effort and skills commit its share carries: {claims}"
+        );
+        assert!(!claims.contains("- Found by: \n"), "a finding no finder recorded a model for prints no line: {claims}");
+    }
+
+    #[test]
     fn the_judges_mechanism_is_the_last_cell_and_round_stop_reads_it() {
         let (round, _) = fixture("mechanism");
         fs::write(
@@ -1771,7 +1836,7 @@ mod tests {
 
     #[test]
     fn a_candidate_copied_beside_its_finder_keeps_one_check() {
-        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into() };
+        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into(), found_by: "m1".into() };
         let b = a.clone();
         merge_into(&mut a, &b);
         assert_eq!(a.verify_by, "go test");
@@ -2267,6 +2332,7 @@ mod tests {
             base,
             held: String::new(),
             downgraded: String::new(),
+            found_by: String::new(),
         };
         let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
         let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));

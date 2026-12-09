@@ -43,6 +43,8 @@ export const meta = {
 //   finders_only    true: stop once the finders return and judge nothing, returning their candidates
 //   skip_judges     true: run the finders and the reflector, judge nothing, and return every candidate unjudged
 //   only_finders    the labels of the finders to run, a measurement rerun of some of them; absent, every finder runs
+//   judge_from      {<job>: <the object candidates/find-<job>.json holds>}: no finder launches, each takes its saved
+//                   result, and the reflector and the judges run over them, on a run with the same packing
 //   review_sandbox  the path of scripts/review-sandbox, where toolchain_env names no SANDBOX= to find it beside
 //   round_bin       the round tool setup checked, which the returned assemble command runs; ./scripts/round where absent
 if (args && args.args_file && typeof workflow !== 'function') throw new Error('args.args_file needs the Workflow tool\'s workflow(); run-local.mjs takes args.json itself')
@@ -288,9 +290,10 @@ const slotWord = f => {
   return f.slot === 'xf' ? `${String(XF).split(/[-_]/)[0]}-A-${angles}` : `${f.slot}-${angles}`
 }
 for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotWord(f)}`) }
-// The record finder.bundle_lines is measured from, per Sizing in skills/review.md: each finder over code saves it beside
-// its candidates, copied as given, the changed lines of code it was handed and its slot.
-const shareOf = f => f.kind === 'code' ? { model: f.xf ? XF : RUNS_ON('finder'), slot: slotName(f), lines: f.lines } : null
+// The record each finder saves beside its candidates, copied as given: the model it ran on, its effort and the skills
+// commit of the round, which round assemble prints on each finding, and for a finder over code the changed lines it was handed and its slot, which finder.bundle_lines
+// is measured from, per Sizing in skills/review.md.
+const shareOf = f => ({ model: f.xf ? XF : RUNS_ON('finder'), effort: effortOf(f).effort || stageOpts('finder').effort, ...(A.skills_sha ? { skills: A.skills_sha } : {}), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
 
 // The topics: a grouped one is a bound of a security fix, the critical preset's, attacked with a run by the bound
 // finder of its group; an ungrouped one is the user's place to read, from plan review, a finder of its own.
@@ -465,7 +468,7 @@ ${APPLIED(files.length ? files : null)}
 A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as framing B lists it on a critical bundle.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
 ${body}
-${SAVE('candidates', `find-${f.job}`, shareOf(f) ? `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}` : '')}`
+${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
 // A critical bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
 // A code finder off the critical path runs at finder.effort_off_critical where the config sets one: a finder's minutes
@@ -686,7 +689,10 @@ cands.push(...TEST_CANDS.map(c => merge({ ...c, angle: c.angle || 'tests' })).fi
 // the reflector, never to a rerun. The reflector starts once every finder has returned, the cross-family ones
 // included, and the judges once it has grouped the union.
 let G = 0
-const runFinder = f => finderAgent(f).then(r => r || (log(`${f.label} died; it runs once more`), finderAgent(f)))
+// args.judge_from: each finder takes the result a past run of it saved, keyed by its job number, and none launches; a
+// job with none saved reads as a finder that died.
+const runFinder = f => A.judge_from ? Promise.resolve(A.judge_from[f.job] || null)
+  : finderAgent(f).then(r => r || (log(`${f.label} died; it runs once more`), finderAgent(f)))
 await parallel(FINDERS.map(f => () => runFinder(f).then(r => { cands.push(...collect([f], [r])); return r })))
 // args.finders_only: the round stops once the finders return, judging nothing, to measure what the finders raise;
 // args.skip_judges stops after the reflector the same way.
@@ -744,7 +750,7 @@ const FIND_N = FINDERS.length
 log(`verified ${all.length}: ${kept.filter(v => v.state === 'CONFIRMED').length} confirmed, ${kept.filter(v => v.state === 'PLAUSIBLE').length} plausible, ${refuted.length} refuted, ${kept.filter(v => v.state === 'UNVERIFIED').length} unverified`)
 const ROUND_N = String(PARENT_ROUND || A.round_dir).split('/').filter(Boolean).pop().split('-')[0]
 const TITLE = A.claims_title || `Claims: ${A.target} round ${ROUND_N}, ${String(A.sha).slice(0, 9)}, ${A.model || 'the session model'}, ${A.preset || 'standard'} review`
-const SHAPE = `${SHAPE_NAME}, ${FIND_N === 1 ? 'one finder' : `${FIND_N} finders`}, ${all.length} candidates, each judged with a run of its own by an agent that was not its finder, at the head and the merge base${all.filter(v => v.unrun).length ? `, ${all.filter(v => v.unrun).length} unrun with their checks named for the reviewer` : ''}; ${refuted.length} refuted.${THIN.length ? ` ${THIN.length} cell${THIN.length === 1 ? '' : 's'} left thin for the next round.` : ''}${BLIND ? ' Blind round: PR threads not read, by instruction.' : ''}`
+const SHAPE = `${SHAPE_NAME}, ${FIND_N === 1 ? 'one finder' : `${FIND_N} finders`}${A.judge_from ? ' taken from a past run\'s saved results, none started' : ''}, ${all.length} candidates, each judged with a run of its own by an agent that was not its finder, at the head and the merge base${all.filter(v => v.unrun).length ? `, ${all.filter(v => v.unrun).length} unrun with their checks named for the reviewer` : ''}; ${refuted.length} refuted.${THIN.length ? ` ${THIN.length} cell${THIN.length === 1 ? '' : 's'} left thin for the next round.` : ''}${BLIND ? ' Blind round: PR threads not read, by instruction.' : ''}`
 const quote = t => `"${String(t).replace(/["$`\\]/g, '\\$&')}"`
 // The round binary setup checked, args.round_bin: a consumer's own ./scripts/round may run an older build.
 const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --repo ${A.head_worktree} --sha ${A.sha}${A.base_sha ? ` --base ${A.base_sha}` : ''}${A.risk_json ? ` --risk ${A.risk_json}` : ''}${A.blob_url ? ` --url ${A.blob_url}` : ''} --title ${quote(TITLE)} --shape ${quote(SHAPE)}${A.own_pr ? ' --own-pr yes' : ''} --evidence yes${A.combined === true ? ' --combined yes' : ''}`

@@ -184,7 +184,7 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
 })
 
 test('a finder reports Criticals and Warnings alone, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
-  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 } }), ans())
+  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 }, skills_sha: '2c8b107' }), ans())
   const p = finds(r)[0].prompt
   assert.match(p, /Return Criticals and Warnings alone, likeliest first: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
@@ -196,7 +196,7 @@ test('a finder reports Criticals and Warnings alone, each quoted, and runs nothi
   assert.doesNotMatch(p, /worktree add/)
   assert.match(p, /The slice pack, written once for the round: \/s\/slices\.md/)
   assert.match(p, /The whole change, for context: pkg\/a\.go \(25, code, yours\); pkg\/b\.go \(15, code, yours\)/)
-  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","slot":"A","lines":40\}/)
+  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","effort":"[a-z]+","skills":"2c8b107","slot":"A","lines":40\}/, 'the share names the effort and the skills commit the finder ran on')
   assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'])
 })
 
@@ -318,6 +318,15 @@ test('finders_only stops once the finders return: their candidates by finder, th
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 0)
   assert.deepEqual(r.result.candidates.map(c => [c.line, c.by]), [[10, 'find:pkg:A-lines+removed'], [30, 'find:pkg:B-reach']])
   assert.deepEqual(r.result.thin.map(c => c.unit), ['A'])
+})
+
+test('judge_from launches no finder: the saved results go to the reflector and the judges, and a job with none saved reads as died', async () => {
+  const r = await go(nargs({ judge_from: { 1: { candidates: [cand({ line: 10 })], unfinished: [] } } }), ans({ 'judge*': echo('CONFIRMED') }))
+  assert.equal(finds(r).length, 0)
+  assert.equal(r.by('reflect').length, 1)
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
+  assert.ok(r.result.thin.some(c => /find:pkg:B-reach.* died/.test(c.why)), JSON.stringify(r.result.thin))
+  assert.match(r.result.shape, /finders taken from a past run's saved results, none started/, 'the round says its finds came from a past run')
 })
 
 test('a judge\'s other real bug on a line no candidate holds goes to one more judge', async () => {

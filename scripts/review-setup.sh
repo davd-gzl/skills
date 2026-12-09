@@ -431,7 +431,7 @@ fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
 CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
-import json, os, re, shlex, shutil, sys
+import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
 groups = rest[1:1 + int(rest[0])]
@@ -587,6 +587,11 @@ bound = f', {len(groups)} of them bound finders, one per topic group' if groups 
 print(f":: shape: the finders the runner packs from the work, the finder table above{bound}; own pull request {own_pr}")
 print(f":: session model {model or 'unnamed, pass --model'}")
 os.makedirs(f'{S}/work', exist_ok=True)
+# The skills commit the round runs, +dirty where the checkout carries edits, which each finder's share records.
+skills = os.path.dirname(os.environ['HERE'])
+rev = subprocess.run(['git', '-C', skills, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
+dirty = subprocess.run(['git', '-C', skills, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()
+if rev: args['skills_sha'] = rev + ('+dirty' if dirty else '')
 json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
 # test-check: on a Go head, the change's own tests run under the sandbox, what they leave uncovered and what they fail

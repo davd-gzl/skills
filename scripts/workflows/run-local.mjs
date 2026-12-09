@@ -12,8 +12,8 @@
 // sh(cmd) runs a shell step in args.head_worktree.
 //
 // --harness claude runs each stage as `claude -p` on the Claude account claude is signed in to, at the stage's own
-// effort, with settings, hooks, MCP and slash commands off, Bash and the file tools allowed and every rule the opencode
-// config below denies passed as --disallowedTools; --variants does not apply there.
+// effort, with settings, hooks, MCP and slash commands off, Bash and the file tools its only tools, all allowed, and
+// every rule the opencode config below denies passed as --disallowedTools; --variants does not apply there.
 //
 // --harness vibe runs each stage as `vibe -p --auto-approve`, always under --sandbox, on the Mistral key vibe keeps
 // in the keyring, read here and passed in as MISTRAL_API_KEY; --model is a vibe model such as mistral-large-4-0 and
@@ -321,7 +321,8 @@ async function call(h, model, variant, label, body, opts) {
     say(`start ${label} on ${model}${opts.effort ? ' at ' + opts.effort : ''}`)
     r = await run(h, ['-p', '--model', model, ...(opts.effort ? ['--effort', opts.effort] : []), '--output-format', 'json',
       ...(KEEP ? [] : ['--no-session-persistence']), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
-      '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep', '--add-dir', ...DIRS, '--disallowedTools', ...DENIED], body)
+      '--tools', 'Bash,Read,Write,Edit,Glob,Grep', '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep',
+      '--add-dir', ...DIRS, '--disallowedTools', ...DENIED], body)
     let e = {}; try { e = JSON.parse(r.out) } catch { errors.push(r.out.trim().slice(-300)) }
     session = e.session_id || ''; text = e.result || ''; cost = e.total_cost_usd
     if (e.is_error) errors.push(String(e.result || e.subtype).slice(0, 300))

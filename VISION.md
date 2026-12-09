@@ -69,6 +69,18 @@ has. The rules stay few, simple and fast to follow.
   records how far it got. The code is as secure as the questions reach, and
   the run says how far that is.
 
+## A sure finding comes with its fix
+
+- A review that only reports stops at the first layer: the defect behind a
+  finding stays hidden until someone fixes it. So when a run proves a finding,
+  the review writes the fix too.
+- Sure means a run, never a feeling: the check fails without the fix, passes
+  with it, and the code's other tests still pass. On my own work the fix is
+  applied; on someone else's it is offered as a change they apply in one click.
+- The next round attacks the fixed code, one layer deeper. The rounds are
+  capped, and a hole that comes back each round is a design question for me,
+  never another patch.
+
 ## Every claim is measured
 
 - A claim about code comes from a command run in this session, never from

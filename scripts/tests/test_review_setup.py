@@ -619,19 +619,24 @@ esac
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')), 'no go.mod, no test-check')
         self.assertFalse((self.dir / 'tc.args').exists())
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
+        # A Go head runs no test without --coverage, the round's +coverage.
         r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: test-check: not run, the round names no +coverage', r.stdout)
+        self.assertFalse((self.dir / 'tc.args').exists())
+        r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['test_candidates'], [c])
         self.assertIn(':: test-check: 1 candidate over the change\'s own tests go to the judges', r.stdout)
         self.assertIn(f'--sandbox {self.root}/skills/scripts/sandbox-run.sh', (self.dir / 'tc.args').read_text())
         self.fake_test_check(3)
-        r = self.setup()
+        r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: test-check ran nothing, exit 3: its last line', r.stdout)
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
         # A crash exits 1 and writes nothing, so the tests.json the runs above left is older than it.
         self.fake_test_check(1, writes=False)
-        r = self.setup()
+        r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: test-check ran nothing, exit 1 with no tests.json from this run: its last line', r.stdout)
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
@@ -650,9 +655,13 @@ esac
     def test_a_go_head_s_warm_cache_is_built_by_test_check_and_named_to_every_sandbox_even_where_nothing_built_it(self):
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
         self.fake_test_check(2)
+        warm = self.scratch.resolve() / 'gocache'
+        # With no +coverage nothing builds it, and it exists all the same.
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        warm = self.scratch.resolve() / 'gocache'
+        self.assertTrue(warm.is_dir())
+        r = self.setup('--coverage')
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f'--warm {warm}', (self.dir / 'tc.args').read_text())
         self.assertIn(f'SANDBOX_GOCACHE={warm}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
         # The fake built nothing, and sandbox-run refuses a SANDBOX_GOCACHE that does not exist.

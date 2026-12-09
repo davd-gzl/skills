@@ -158,8 +158,8 @@ ${BUDGET(stage, tools)}`
 
 // The measured material, args.material from ./scripts/review-plan.py --diff: an angle with nothing to work on stays off.
 const M = A.material
-// The tests angle is gone: ./scripts/test-check runs a Go change's own tests in setup, its candidates judged like an
-// analyzer's.
+// The tests angle is gone: ./scripts/test-check runs a Go change's own tests in setup, on +coverage, its candidates
+// judged like an analyzer's.
 // The catalog's sections this diff touches, args.sections from round sections: {sections: [{name, files, lines}],
 // unmapped: [file]}, each line one thing that breaks there. The catalog angle checks the diff against them, and runs
 // only where the diff touches a section.
@@ -676,7 +676,7 @@ function fold(groups) {
 
 phase('Find')
 // args.analyzer_candidates, the project's analyzers run at the head against the merge base before the finders, and
-// args.test_candidates, ./scripts/test-check's run of a Go change's own tests in setup: each joins the union the
+// args.test_candidates, ./scripts/test-check's run of a Go change's own tests in setup on +coverage: each joins the union the
 // judges settle, merged per line, the bands below Warning dropped where the round keeps none.
 const cands = [...(A.analyzer_candidates || []).map(c => merge({ ...c, angle: c.angle || 'analyzer' })).filter(Boolean)]
 const TEST_CANDS = (A.test_candidates || []).filter(c => !CRIT_ONLY() || SERIOUS.has(c.band))

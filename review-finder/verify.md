@@ -32,8 +32,8 @@ A finder that runs no check writes each check below under `verify_by`, a
   listed entry, a card, a link, name under `verify_by` a `git log -S` trace of
   its line at the merge base, for the judge to read the change that added it:
   one added at someone's request is a candidate naming that change.
-- tests: `scripts/test-check` checks the tests a Go change adds. On any other
-  change, a test the diff adds is checked only where a candidate names it,
+- tests: on a `+coverage` round, `scripts/test-check` checks the tests a Go
+  change adds. Otherwise a test the diff adds is checked only where a candidate names it,
   its `verify_by` the mutation that should turn it red: revert the fix, swap
   the configuration the test claims to pin, plant a sentinel panic in a body a
   comment says runs. A test still green after that pins nothing, and neither

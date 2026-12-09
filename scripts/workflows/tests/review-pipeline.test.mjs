@@ -320,6 +320,14 @@ test('finders_only stops once the finders return: their candidates by finder, th
   assert.deepEqual(r.result.thin.map(c => c.unit), ['A'])
 })
 
+test('judge_from launches no finder: the saved results go to the reflector and the judges, and a job with none saved reads as died', async () => {
+  const r = await go(nargs({ judge_from: { 1: { candidates: [cand({ line: 10 })], unfinished: [] } } }), ans({ 'judge*': echo('CONFIRMED') }))
+  assert.equal(finds(r).length, 0)
+  assert.equal(r.by('reflect').length, 1)
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
+  assert.ok(r.result.thin.some(c => /find:pkg:B-reach.* died/.test(c.why)), JSON.stringify(r.result.thin))
+})
+
 test('a judge\'s other real bug on a line no candidate holds goes to one more judge', async () => {
   const r = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] },
     'judge:a.go:A-lines+removed': p => ({ ...echo('CONFIRMED')(p), other_bugs: [{ file: 'pkg/q.go', line: 7, summary: 'q', check: 'go test -run TestQ ./pkg' }] }), 'judge*': echo('CONFIRMED') }))

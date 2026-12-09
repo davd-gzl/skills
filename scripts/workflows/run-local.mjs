@@ -77,7 +77,8 @@ const SLOTS = Math.max(1, Number(flag('slots', 4)))
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
-A.model = A.model || MODEL
+// Every stage with no model of its own runs on --model, so the runner labels and records it under that one.
+A.model = MODEL
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
 const LOG = path.join(ROUND, 'run-local.log')

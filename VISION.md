@@ -4,6 +4,9 @@ How I want AI agents to work on my code, and why this repository is shaped
 the way it is. [README.md](README.md) says what is here; this file says what
 it is for.
 
+Every line below describes how the work should be, not how it is today.
+Where the files and tools differ, they change to follow it.
+
 ## TL;DR
 
 Agents do the reading, the measuring and the drafting. Nothing they make

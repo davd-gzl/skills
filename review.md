@@ -311,11 +311,12 @@ projects/<repo>/reviews/<slug>/
 ## Retro
 
 Before the handover, run `./scripts/review-retro.py <workflow-dir> --model
-<session model>` once and write `## Retro` at the end of `claims.md`, from
-that table and the run's notifications, never from memory:
+<session model> --yield <round dir>` once and write `## Retro` at the end of `claims.md`,
+from those tables and the run's notifications, never from memory:
 
 - what failed, every agent the retro names on its exit 1 among it, and what worked, each with its turns per model;
 - who found what: the table of `./scripts/review-tally.py <round dir> --metrics <the consumer's agent metrics>`, naming each angle that raised nothing, beside its finders' turns and context;
+- what each finder cost for what it confirmed, from the `--yield` table, naming each finder whose Confirmed Warning+ cell is empty: a plan whose costliest finder confirmed no Warning is the plan to cut next round;
 - the measured cost and minutes against the projection setup printed;
 - each key of `_unmeasured` in `scripts/workflows/review-pipeline.json`, its value and what this round says of it, from the tally and the retro table, per the reading the key names: keep, or a proposed value with this round as its evidence, changed on the user's word;
 - every property of the change itself, unchanged output or a claimed bound, that ended under `dropped` or as a finder's clearing with no run behind it: a gap of the round, named as one;

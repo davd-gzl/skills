@@ -4,7 +4,7 @@ import json, os, pathlib, shutil, subprocess, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = ROOT / 'scripts' / 'review-graph'
 
-# Weigh's body, long enough for jscpd's 50-token floor, copied into weighOld in another package.
+# Weigh's body, long enough for jscpd's default token floor, copied into weighOld in another package.
 LOOP = '''	total := 0
 	for i, x := range xs {
 		if x%2 == 0 {

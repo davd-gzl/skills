@@ -98,8 +98,13 @@ permission.external_directory = { ...asMap(permission.external_directory),
 const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
+// The cross-family finder runs only beside a second finder on a code bundle, as the pipeline's slotsOf packs it: light,
+// second false, packs none, and a preset whose angles name no code angle, critical's, runs no code finder; its harness
+// then starts nothing, so its preflight is never run.
+const FINDER = { ...(A.stages || {}).finder, ...PRESET_STAGES.finder }
+const XF_PACKED = FINDER.second !== false && (!Array.isArray(FINDER.angles) || FINDER.angles.some(a => !['claims', 'page'].includes(a)))
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
-const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
+const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets' && (k !== 'cross_family' || XF_PACKED))
   .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
 const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])

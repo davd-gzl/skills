@@ -294,6 +294,28 @@ test('under run-local\'s slots the cross-family finders hold none, so the reflec
   assert.equal(order.length, 6, 'five cross-family finders, each released by the reflector')
 })
 
+test('the cross-family finders run at most four at once', async () => {
+  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+  const file_lines = Object.fromEntries('abcdef'.split('').map(d => [`${d}/x.go`, 300]))
+  let now = 0, max = 0
+  await run(nargs({ stages, file_lines }), async (p, o) => {
+    if (/^find:/.test(o.label) && o.model) { max = Math.max(max, ++now); await new Promise(res => setTimeout(res, 20)); now--; return { candidates: [], unfinished: [], dropped: [SETTLED] } }
+    if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
+    if (nameOf(o) === 'reflect') return { other_bugs: [] }
+    return { verdicts: [] }
+  }, SRC, {}, 1)
+  assert.equal(max, 4)
+})
+
+test('a null among a finder\'s entries is dropped, its readable candidates still reach a judge, and the round reaches the reflector', async () => {
+  const r = await go(nargs(), ans({
+    'find:pkg:A-lines+removed': { candidates: [cand(), null], unfinished: [null] },
+    'find:pkg:B-reach': { candidates: [cand({ angle: 'B' })], unfinished: [] } }))
+  assert.equal(r.by('reflect').length, 1)
+  assert.ok(judges(r).length > 0, 'the candidate both finders raised is judged')
+  assert.ok(r.logs.some(l => /find:pkg:A-lines\+removed returned 2 entries that are no object, dropped/.test(l)))
+})
+
 test('the judge asks whether the candidate is real, checks its quote, runs it at the head and the merge base, and reads the description and the slice pack', async () => {
   const r = await go(nargs({ description_file: '/s/description.md', slice_pack: '/s/slices.md' }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt

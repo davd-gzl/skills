@@ -83,8 +83,11 @@ fs.mkdirSync(ROUND, { recursive: true })
 const LOG = path.join(ROUND, 'run-local.log')
 const say = s => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.error(line); fs.appendFileSync(LOG, line + '\n') }
 
-// The generated config: the workspace's ask rules denied, the round's own trees readable.
-const ws = JSON.parse(fs.readFileSync(path.join(ROOT, 'opencode.json'), 'utf8'))
+// The generated config: the workspace's ask rules denied, the round's own trees readable. A workspace that runs no
+// opencode keeps no opencode.json, and its stages take the denials below alone; an opencode stage there is refused
+// below, since it runs with the launching shell's credentials.
+const WS_CONFIG = path.join(ROOT, 'opencode.json')
+const ws = fs.existsSync(WS_CONFIG) ? JSON.parse(fs.readFileSync(WS_CONFIG, 'utf8')) : {}
 const deny = v => v === 'ask' ? 'deny' : v
 const permission = Object.fromEntries(Object.entries(ws.permission || {}).map(([k, v]) =>
   [k, typeof v === 'string' ? deny(v) : Object.fromEntries(Object.entries(v).map(([p, r]) => [p, deny(r)]))]))
@@ -109,6 +112,7 @@ const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(P
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
 const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])
 const CONFIG = path.join(ROUND, 'run-local.opencode.json')
+if (HARNESSES.has('opencode') && !fs.existsSync(WS_CONFIG)) { say(`an opencode stage needs ${WS_CONFIG}, whose ask rules it runs denied; none is there`); process.exit(2) }
 if (HARNESSES.has('opencode')) fs.writeFileSync(CONFIG, JSON.stringify({ $schema: 'https://opencode.ai/config.json',
   agent: { 'review-stage': { description: 'one stage of a review round; publishes nothing', mode: 'primary', permission } } }, null, 1))
 // The same denials for claude -p, one Bash rule each, and the round's trees beside the workspace it runs from.
@@ -138,8 +142,10 @@ const login = p => fs.existsSync(home(p)) ? ['--file', `${home(p)}:${p}`] : []
 const SHOWN = {
   opencode: bin => ['--ro', bin, '--env', 'OPENCODE_CONFIG', '--env', 'GOFLAGS', ...login('.local/share/opencode/auth.json')],
   claude: bin => ['--ro', bin, '--env', 'GOFLAGS', ...login('.claude/.credentials.json'), ...login('.claude.json')],
-  // The tool's environment and the Python it was built on.
-  vibe: bin => ['--ro', path.dirname(path.dirname(bin)), '--ro', home('.local/share/uv/python'), '--env', 'MISTRAL_API_KEY', '--env', 'GOFLAGS', '--env', 'VIBE_HOME'],
+  // The tool's environment and the Python it was built on, uv's own where uv installed one: a vibe on the system's
+  // Python, or one pip or pipx installed, has no uv directory, which the sandbox would refuse.
+  vibe: bin => ['--ro', path.dirname(path.dirname(bin)), ...(fs.existsSync(home('.local/share/uv/python')) ? ['--ro', home('.local/share/uv/python')] : []),
+    '--env', 'MISTRAL_API_KEY', '--env', 'GOFLAGS', '--env', 'VIBE_HOME'],
 }
 // The workspace and the trees under review take writes that vanish with the stage; only the target's directory, which
 // holds the round directory and the overview, and the scratch, where a stage leaves what the parent reads, keep them.
@@ -222,6 +228,10 @@ const variantFor = (effort, variants = VARIANTS) => {
   return variants.find(v => LEVELS.indexOf(v) >= at) || variants[variants.length - 1]
 }
 const QUOTA = /usage limit|insufficient (account )?funds|quota|billing|payment required|credit balance/i
+// A per-minute limit worded "quota", Gemini's 429, names the wait it lifts after: that call died, never the account.
+// A daily cap may name a wait too, and still ends the harness for the round.
+const RETRY_IN = /retry in \d/i
+const PER_DAY = /per ?day/i
 const dead = {}
 const ran = {}
 // models.json's key per call: the label, or the label and a count where it ran before.
@@ -354,7 +364,7 @@ async function call(h, model, variant, label, body, opts) {
   }
   record(label, { model, harness: h, ...(h === 'claude' ? { effort: opts.effort } : { variant }), cost, session, code: r.code })
   const problem = [r.err, ...errors].join(' ')
-  if (QUOTA.test(problem)) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
+  if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
   if (r.code !== 0 || (!text && errors.length)) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
   if (!opts.schema) return text

@@ -703,14 +703,38 @@ const runFinder = f => finderAgent(f).then(r => r || (log(`${f.label} died; it r
 let OPUS_LEFT = FINDERS.filter(f => !f.xf).length, OPUS_DONE
 const opusDone = new Promise(res => { OPUS_DONE = res })
 if (!OPUS_LEFT) OPUS_DONE()
+// An entry that is no object, a null run-local's answerJson lets through, is dropped before collect() reads the answer,
+// since collect() merges each readable candidate as it goes and one throwing after it would lose that candidate. An
+// answer it still cannot read sends the finder's cells to the round note, and the finder still counts as returned, so
+// the reflector never waits on it.
+const ENTRIES = ['candidates', 'unfinished', 'dropped', 'leads', 'bounds']
+const readable = (f, r) => {
+  if (!r || typeof r !== 'object') return r
+  const out = { ...r }
+  for (const k of ENTRIES) if (Array.isArray(r[k])) out[k] = r[k].filter(x => x && typeof x === 'object')
+  const bad = ENTRIES.reduce((n, k) => n + (Array.isArray(r[k]) ? r[k].length - out[k].length : 0), 0)
+  if (bad) log(`${f.label} returned ${bad} entr${bad === 1 ? 'y' : 'ies'} that ${bad === 1 ? 'is' : 'are'} no object, dropped`)
+  return out
+}
 const found = f => () => runFinder(f).then(r => {
-  cands.push(...collect([f], [r]))
+  try { cands.push(...collect([f], [readable(f, r)])) } catch (e) {
+    log(`${f.label} returned an answer the runner cannot read, ${String((e && e.message) || e).slice(0, 120)}; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`)
+    THIN.push(...f.cells.map(u => thinCell(u, `${f.label} returned an unreadable answer`)))
+  }
   if (!f.xf && --OPUS_LEFT === 0) OPUS_DONE()
   return r
 })
 // The cross-family finders start outside parallel(): under run-local.mjs its slots are one FIFO, and a cross-family
-// finder holding one would queue the session's finders and judges behind it.
-const findAll = Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.filter(f => f.xf).map(f => Promise.resolve().then(found(f)).catch(() => null))])
+// finder holding one would queue the session's finders and judges behind it. They hold four slots of their own instead,
+// run-local's --slots default, so a change of many bundles never starts one CLI a bundle at once.
+const XF_SLOTS = 4
+let xfActive = 0
+const xfQueue = []
+const xfSlot = fn => new Promise((resolve, reject) => {
+  const go = () => { xfActive++; Promise.resolve().then(fn).then(resolve, reject).finally(() => { xfActive--; if (xfQueue.length) xfQueue.shift()() }) }
+  xfActive < XF_SLOTS ? go() : xfQueue.push(go)
+})
+const findAll = Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.filter(f => f.xf).map(f => xfSlot(found(f)).catch(() => null))])
 await opusDone
 // args.finders_only: the round stops once the finders return, judging nothing, to measure what the finders raise;
 // args.skip_judges stops after the reflector the same way.

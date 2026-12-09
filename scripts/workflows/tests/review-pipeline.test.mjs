@@ -216,7 +216,7 @@ test('the critical preset runs bound finders by group, each covered only by a qu
   assert.match(pass.result.assemble, /round assemble \/w\/reviews\/1-r\/1-abc1234\/critical-2 /)
 })
 
-test('no judge starts before the reflector returns; the whole union goes to judges in file and line order, across files and finders, never more than verifier.batch a judge, each candidate with a run of its own', async () => {
+test('no judge starts before the reflector returns; one judge takes a bundle\'s candidates in file and line order, across finders, a file outside every bundle joining the nearest one, and a bundle splits only past verifier.budget_lines, never inside a file', async () => {
   const order = []
   const answer = ans({
     'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
@@ -224,19 +224,38 @@ test('no judge starts before the reflector returns; the whole union goes to judg
     reflect: () => { order.push('reflect'); return { other_bugs: [{ file: 'pkg/c.go', line: 8, summary: 'u', check: 'go test ./pkg', mechanism: 'u' }, { file: 'pkg/c.go', line: 5, summary: 'v', check: 'go test ./pkg', mechanism: 'v' }] } },
     'judge*': p => { order.push('judge'); return echo('CONFIRMED')(p) } })
   const r = await go(nargs(), answer)
-  assert.equal(CFG().verifier.batch, 5)
-  assert.deepEqual(judges(r), ['judge:a.go+1:5', 'judge:c.go:reflect'], '7 candidates over 3 files: 5 then 2, in file order')
-  assert.deepEqual(order, ['reflect', 'judge', 'judge'], 'no judge launches before the reflector returns')
-  const p = r.by('judge:a.go+1:5')[0].prompt
-  assert.match(p, /You are the judge of 5 candidates on pkg\/a\.go, pkg\/b\.go[\s\S]*: pkg\/a\.go:10 [\s\S]*: pkg\/a\.go:20 [\s\S]*: pkg\/a\.go:40 [\s\S]*: pkg\/b\.go:30 [\s\S]*: pkg\/b\.go:35 /)
+  assert.equal(CFG().verifier.budget_lines, null, 'the judges\' budget follows finder.bundle_lines')
+  assert.deepEqual(r.result.group_sizes, [7], 'one bundle, pkg/c.go outside the diff joining it: one judge')
+  assert.deepEqual(order, ['reflect', 'judge'], 'no judge launches before the reflector returns')
+  const p = r.calls.find(c => /^judge/.test(c.opts.label)).prompt
+  assert.match(p, /You are the judge of 7 candidates on pkg\/a\.go, pkg\/b\.go, pkg\/c\.go[\s\S]*: pkg\/a\.go:10 [\s\S]*: pkg\/a\.go:20 [\s\S]*: pkg\/a\.go:40 [\s\S]*: pkg\/b\.go:30 [\s\S]*: pkg\/b\.go:35 [\s\S]*: pkg\/c\.go:5 [\s\S]*: pkg\/c\.go:8 /)
   assert.match(p, /each gets a check, a run and a verdict of its own, and a run for one never settles another/)
-  assert.match(r.by('judge:c.go:reflect')[0].prompt, /: pkg\/c\.go:5 [\s\S]*: pkg\/c\.go:8 /)
-  assert.deepEqual(r.result.group_sizes, [5, 2])
   assert.equal(r.result.confirmed, 7)
-  const stages = CFG(); stages.verifier = { ...stages.verifier, batch: 3 }
-  const three = await go(nargs({ stages }), answer)
-  assert.deepEqual(three.result.group_sizes, [3, 3, 1], 'a batch never exceeds verifier.batch')
-  assert.equal(three.result.confirmed, 7)
+  const stages = CFG(); stages.verifier = { ...stages.verifier, budget_lines: 20 }
+  const split = await go(nargs({ stages }), answer)
+  assert.deepEqual(split.result.group_sizes, [3, 4], 'a.go\'s 20 lines fill one judge; b.go starts the next, c.go\'s none ride along')
+  assert.equal(split.result.confirmed, 7)
+  const two = await go(nargs(sizes({ 'a/x.go': 300, 'b/y.go': 300 })), ans({
+    'find#1': { candidates: [cand({ file: 'a/x.go' }), cand({ file: 'b/y.go', line: 3 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(two.result.group_sizes, [1, 1], 'two bundles, one judge each, under the budget')
+  const wide = CFG(); wide.verifier = { ...wide.verifier, budget_lines: 1000 }
+  const apart = await go(nargs({ stages: wide, ...sizes({ 'a/x.go': 300, 'b/y.go': 300 }) }), ans({
+    'find#1': { candidates: [cand({ file: 'a/x.go' }), cand({ file: 'b/y.go', line: 3 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(apart.result.group_sizes, [1, 1], 'a budget wide enough for both still keeps two bundles apart')
+  const tested = await go(nargs(sizes({ 'pkg/a.go': 300, 'pkg/a_test.go': 200 })), ans({
+    'find#1': { candidates: [cand({ file: 'pkg/a.go' }), cand({ file: 'pkg/a_test.go', line: 3 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(tested.result.group_sizes, [2], 'a test file counts no lines against the judge\'s budget, as against the bundle\'s')
+})
+
+test('a judge that settles part of its batch hands the rest to a continuation, again while each settles one; one settling none ships the rest unrun', async () => {
+  const three = { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ line: 30, mechanism: 'p' })], unfinished: [] }
+  const oneAtATime = p => ({ verdicts: echo('CONFIRMED')(p).verdicts.slice(0, 1) })
+  const r = await go(nargs(), ans({ 'find#1': three, 'judge*': oneAtATime }))
+  assert.equal(r.result.confirmed, 3, 'three calls, one verdict each')
+  assert.equal(judges(r).length, 3)
+  const stuck = await go(nargs(), ans({ 'find#1': three, 'judge*': (p, o) => /:more/.test(o.label) ? { verdicts: [] } : oneAtATime(p) }))
+  assert.equal(stuck.result.confirmed, 1)
+  assert.equal(judges(stuck).length, 2, 'a continuation that settles nothing is the last')
 })
 
 test('the judge asks whether the candidate is real, checks its quote, runs it at the head and the merge base, and reads the description and the slice pack', async () => {

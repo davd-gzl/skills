@@ -171,9 +171,11 @@ class Stages(unittest.TestCase):
             self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
             self.assertEqual(agents, sum(r[5] for r in rows), preset)
 
-    def test_a_reflector_and_a_judge_per_batch_and_light_keeps_criticals_and_warnings_alone(self):
+    def test_a_reflector_and_a_judge_per_bundle_and_light_keeps_criticals_and_warnings_alone(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 2, 'seven candidates, batches of five, one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 1, 'seven candidates in one bundle, one judge, one reflector')
+        rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 

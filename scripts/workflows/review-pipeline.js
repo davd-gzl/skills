@@ -1,10 +1,10 @@
 export const meta = {
   name: 'review-pipeline',
-  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, one more on another model family on every bundle, on a critical bundle B checking its bounds against the catalog, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge over the whole union in file order, verifier.batch a judge, each run on its own; it returns the round assemble command, and the master writes the draft',
+  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, one more on another model family on every bundle but light\'s, on a critical bundle B checking its bounds against the catalog, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge one a bundle, split where the files of its candidates pass verifier.budget_lines, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on every code bundle one more on the review_cross_family model where models.json names one; one a bundle on light, and no cross-family one; bound finders on the critical preset; claims only where the user names it, page in its own' },
-    { title: 'Verify', detail: 'the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; then judges on skills/review-judge/SKILL.md take the whole union in file order, up to verifier.batch a judge; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; then judges on skills/review-judge/SKILL.md take the union one bundle a judge, its candidates in file order, split where their files pass verifier.budget_lines; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -576,7 +576,7 @@ function collect(finders, results) {
 }
 
 // The judge, on skills/review-judge/SKILL.md, per Steps in skills/review.md: a fresh agent over a batch of the round's
-// candidates in file order, up to verifier.batch, each run and settled on its own. Its question is whether the candidate is real; a passing repro
+// candidates, one bundle's, each run and settled on its own. Its question is whether the candidate is real; a passing repro
 // promotes it, a missing one never demotes it, and a REFUTED verdict that quotes neither a check's output nor the lines
 // that disprove it ships UNVERIFIED. A call that throws runs once more; one that fails twice keeps its candidate,
 // unrun.
@@ -620,8 +620,9 @@ async function judgeOnce(cs, name, label) {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
-// One judge per batch, each candidate with a verdict of its own; what a call leaves without one goes to one
-// continuation, then ships unrun. A disk under the floor stops every later judge.
+// One judge per batch, each candidate with a verdict of its own; what a call leaves without one goes to a
+// continuation, and again while each continuation settles at least one, then ships unrun. A disk under the floor stops
+// every later judge.
 async function judgeGroup(cs, tag) {
   if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}`))); return }
   GROUP_SIZES.push(cs.length)
@@ -634,19 +635,42 @@ async function judgeGroup(cs, tag) {
   const label = uniq(`judge:${files[0]}${files.length > 1 ? `+${files.length - 1}` : ''}:${who}`)
   const got = await judgeOnce(cs, `judge-${tag}`, label)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
-  if (left.length && !DISK_LOW) {
+  for (let k = 1; left.length && !DISK_LOW; k++) {
     log(`${label}: ${left.length} candidate${left.length === 1 ? '' : 's'} without a verdict; a continuation takes ${left.length === 1 ? 'it' : 'them'}`)
-    const more = await judgeOnce(left, `judge-${tag}-more`, uniq(`${label}:more`))
+    const more = await judgeOnce(left, `judge-${tag}-more${k > 1 ? k : ''}`, uniq(`${label}:more`))
+    if (!more.length) break
     got.push(...more); left = left.filter(c => !more.some(v => v.index === c.index))
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }
-// The batches: every candidate of the round, in file and line order, up to verifier.batch a judge, so a judge builds
-// its package once for as many candidates as it can settle and one file's candidates sit together.
-const BATCH = Number(((A.stages || {}).verifier || {}).batch) || 5
+// The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
+// so a judge builds its picture of one part of the change once. A bundle splits only where its candidates' code files
+// pass verifier.budget_lines, the changed lines of code one judge reads, counted as finder.bundle_lines counts them and
+// following it where the config sets none; a file is never split, and its candidates sit in file and line order. A
+// candidate on a file no bundle holds joins the bundle whose code shares the longest directory with it, as a test does,
+// and counts no lines.
+const JUDGE_LINES = Number(((A.stages || {}).verifier || {}).budget_lines) || BUNDLE_LINES
+const nearness = (file, u) => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(file) ? testedDir(file) : dirOf(file), dirOf(c))))
+const homeOf = file => BUNDLES.find(u => u.files.includes(file)) ||
+  BUNDLES.reduce((best, u) => nearness(file, u) > nearness(file, best) ? u : best, BUNDLES[0])
 const batches = cs => {
-  const sorted = [...cs].sort((a, b) => String(a.file).localeCompare(String(b.file)) || (a.line || 0) - (b.line || 0))
-  return Array.from({ length: Math.ceil(sorted.length / BATCH) }, (_, i) => sorted.slice(i * BATCH, (i + 1) * BATCH))
+  const byBundle = new Map()
+  for (const c of [...cs].sort((a, b) => String(a.file).localeCompare(String(b.file)) || (a.line || 0) - (b.line || 0))) {
+    const u = homeOf(String(c.file))
+    if (!byBundle.has(u)) byBundle.set(u, [])
+    byBundle.get(u).push(c)
+  }
+  const out = []
+  for (const group of byBundle.values()) {
+    let cur = [], lines = 0
+    for (const file of [...new Set(group.map(c => String(c.file)))]) {
+      const here = group.filter(c => String(c.file) === file), n = isCode(file) ? linesOfFile(file) : 0
+      if (cur.length && lines + n > JUDGE_LINES) { out.push(cur); cur = []; lines = 0 }
+      cur.push(...here); lines += n
+    }
+    if (cur.length) out.push(cur)
+  }
+  return out
 }
 
 phase('Find')
@@ -660,7 +684,7 @@ cands.push(...TEST_CANDS.map(c => merge({ ...c, angle: c.angle || 'tests' })).fi
 // Every finder starts at once, and one that dies runs once more. What a finder leaves unfinished and its leads go to
 // the reflector, never to a rerun. The reflector starts once every finder of the session's model has returned, and
 // the cross-family finders are a tail it never waits on. The judges start once the finders and the reflector have
-// all returned, over the whole union, so each batch is as full as verifier.batch allows.
+// all returned, over the whole union, so each bundle's candidates reach one judge.
 let G = 0
 const runFinder = f => finderAgent(f).then(r => r || (log(`${f.label} died; it runs once more`), finderAgent(f)))
 let OPUS_LEFT = FINDERS.filter(f => !f.xf).length, OPUS_DONE

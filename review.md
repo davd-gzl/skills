@@ -102,13 +102,14 @@ catalog lists under `## Excluded`: the bundles cover the rest of the diff. One f
 sections as questions, B on a critical bundle, every run of it, and A
 elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
 shallow finder's cells, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
-handover. A test file rides with the code it tests: on a Go change
-`scripts/test-check` measures the coverage of the changed lines and checks each
-new test pins at the base, and its candidates go to the judge; on any other,
-no stage checks an added test, and a judge runs one only where a candidate
-names it. Claims runs on no preset.
+handover. A test file rides with the code it tests: no stage runs the tests
+but on `+coverage`, where on a Go change `scripts/test-check` measures which
+changed lines the change's own tests reach, and its candidates go to the judge.
+Run by hand with `--pin`, for an outside contributor's change, it also checks
+that each new test fails at the base. A judge runs a test only where a
+candidate names it. Claims runs on no preset.
 
-- **An angle the user names in the launch turn runs, whatever the word**: `review <target> +claims`, `+claim` or `+comment` all name the claims angle, and the master adds it to `args.stages.finder.angles`.
+- **An angle the user names in the launch turn runs, whatever the word**: `review <target> +claims`, `+claim` or `+comment` all name the claims angle, and the master adds it to `args.stages.finder.angles`; `+coverage` passes `--coverage` to `./scripts/review-setup.sh`.
 
 ### Sizing
 

@@ -68,7 +68,7 @@ def workspace_root():
     return r.stdout.strip() if r.returncode == 0 else None
 
 # The angles a preset may list, which the projection prices by count: no tests angle, since ./scripts/test-check runs
-# a Go change's own tests in setup. The runner no longer deals angles by name; this list only sizes the estimate.
+# a Go change's own tests in setup, on +coverage. The runner no longer deals angles by name; this list only sizes the estimate.
 ANGLES = ['lines', 'reach', 'removed', 'catalog', 'rollout', 'security', 'page', 'claims', 'craft', 'design']
 # The angles that read changed code alone, for the estimate.
 CODE_ANGLES = ('craft', 'security')

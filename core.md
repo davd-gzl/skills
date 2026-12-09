@@ -35,8 +35,7 @@ Five rules that outrank every skill and come before every task.
   word, and a finding in a review of someone else's pull request stays a review
   comment. A fix holding a call whose wrong pick costs more than redoing it asks
   the user that call, per `skills/consent.md`, except in the review loop of
-  `skills/review/own-pr.md`, which applies it. A request for ideas stays
-  read-only.
+  `skills/review/own-pr.md`, which applies it.
 
   For every other bug fixed in the turn, this rule outranks the ask clause of
   step 5 of *Fix* in `skills/change.md`, and the phrase "only what that turn
@@ -77,28 +76,26 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Thirteen rules. The first ten guard what reaches someone else or cannot be
+Fourteen rules. The first ten guard what reaches someone else or cannot be
 taken back, the eleventh keeps every model choice in config, the twelfth keeps
-the work moving until only the user can move it, and the last keeps each
-folder skill whole on its own. They outrank every skill file and
+the work moving until only the user can move it, the thirteenth keeps each
+folder skill whole on its own, and the last keeps every credential with the
+session. They outrank every skill file and
 the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
    pull request, comment, review, merge, branch delete or ready-marking is asked
    for in its own reply and answered in that turn. No word carries to a second
    action, a second artifact in the same turn, or a later turn, and a list of
-   pending targets named earlier never widens it. Two exceptions: a `merge`
-   typed with no target covers each pull request the `merge` lines of the
-   reply before it name, else the one pull request that reply names, on the
-   conditions `skills/commands/ws/merge.md` sets, and a `post all` covers each
-   draft the `post` lines of the reply before it name, on the conditions
-   `skills/commands/ws/post.md` sets. Two possible readings means
+   pending targets named earlier never widens it, but for a `merge` typed with
+   no target and a `post all`, each covering what its file under
+   `skills/commands/ws/` names. Two possible readings means
    publish nothing and name the choice: a submitted review cannot be deleted.
    While the consumer's `workspace.json` sets `merges` to anything but `true`,
-   the gate refuses every pull request merge a session's agent runs that no
-   `merge` or `push merge` of the turn asks for, a `fix quick` merge
-   included, and every `--auto` merge; the repository's own rules decide who
-   can merge. No agent merges on its own initiative but the merger agent of
+   the gate refuses every pull request merge no `merge` or `push merge` of the
+   turn asks for, a `fix quick` merge and every `--auto` merge included; the
+   repository's own rules decide who can merge. No agent merges
+   on its own initiative but the merger agent of
    `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
    labels and comments on the pull requests it handles under its own account.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a
@@ -106,40 +103,23 @@ the workspace's own files.
    repairs the agent's own mistake. A `post` given for an edit the reply before
    it named covers that edit whole: draft it, send it and show the sent text in
    the same turn, never a second request for the word.
-   The other exceptions are in `skills/consent.md`: artifacts published together are
-   cross-referenced unasked in that turn, a `post` pushes what its draft links
-   first, a `post` given with the request covers the draft
-   that request finishes, a `fix quick` covers
-   the push, the pull request, its ready-marking and its merge for the fix it
-   finishes on every condition its file names, a question asked while the
-   request's work still runs ends no word, a reply sent on the user's own
-   pull request re-requests a reviewer still requesting changes, Invariant
-   2's `merge` readies the draft it merges, the revised body, title and class
-   label of the user's own open pull request go up unasked, an issue on a
-   repository the user's login owns that is no fork goes up unasked, and each item of the Invariant 1 list in
-   *Invariant exceptions* in the workspace `AGENTS.md` takes its standing word.
+   The other exceptions are the ones `skills/consent.md` names, and each item
+   of the Invariant 1 list in *Invariant exceptions* in the workspace
+   `AGENTS.md`, which takes its standing word.
 2. **`go`, `ok`, `yes`, `continue` and `sure` authorise nothing.** The user types
-   the slash command, per `skills/shortcuts.md`: `/ws:push`, `/ws:post`, which
-   also pushes what its draft links, `/ws:merge`, which also gives `ready` for the
-   user's own draft it names, per its file, and `push` for the
-   merge commit resolving its pull request's conflicts with the base, per
-   *Merging* in `skills/git.md`, `/ws:fix quick`, which gives `push`, `post`,
-   `ready` and the merge for the fix it finishes, per its file, `/ws:close`,
-   `/ws:delete`, `/ws:ready`, or another publishing command under
-   `skills/commands/ws/`.
+   the slash command `skills/shortcuts.md` names for the action, `/ws:push` or
+   `/ws:post` for one, and what it covers beside its own action is what its
+   file under `skills/commands/ws/` names.
    Every other rule and every reply names a command without its prefix, per
    that file, and `push` typed without its slash stays prose. A vague affirmative
    means "carry on with the local work", never the publish.
 3. **Every upstream the user does not own stays untouched without consent in the
    current turn, and the token is not the guard.** No push, branch, issue, pull
-   request, comment or review; a fork the user owns is free, a push to it
-   waiting for `push`, or the `post` whose draft links it, like every push the
-   push lists `skills/consent.md` names in `workspace.json` do not cover, the
-   revised body, title and class label of the user's own
-   open pull request the post that file gives them, each item of the
-   Invariant 3 list in *Invariant exceptions* in the workspace `AGENTS.md` the
-   post its row gives it,
-   and a reply on the user's own pull request the re-request it carries. A classic `ghp_`
+   request, comment or review, but the revised body, title and class label of
+   the user's own open pull request and the re-request a reply on it carries,
+   per `skills/consent.md`, and each item of the Invariant 3 list in
+   *Invariant exceptions* in the workspace `AGENTS.md`; a fork the user owns
+   is free, a push to it waiting as `skills/consent.md` says. A classic `ghp_`
    token carrying `repo` opens issues and cross-fork pull requests on a
    repository whose own API answers `"push": false`, so a permission check
    saying the write cannot land is not evidence that it cannot.
@@ -240,3 +220,11 @@ the workspace's own files.
     acts on and the tools on the path.** Its agent loads no other skill,
     rule file or script. A step another folder skill holds is never copied:
     the skill launches a fresh agent on that folder.
+14. **A review stage or orchestrator the session launches runs as a process
+    of its own inside `./scripts/agent-sandbox.sh`, never through a tool
+    that shares the session's process**, so no GitHub token, SSH agent, git
+    credential or keyring reaches it and nothing it runs can push, post or
+    merge, whatever its tools or its prompt. The session runs every step
+    that needs a credential, a GitHub read included, before the launch or
+    after the return. A deny list on an agent's tools narrows what it asks
+    for, never what its process reaches, and stands in for none of this.

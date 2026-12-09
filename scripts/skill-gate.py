@@ -687,6 +687,14 @@ def standing_issue_edit():
         return set()
 
 
+def standing_issue_close():
+    """The repositories, each `owner/repo`, where an issue a merged pull request fixes closes unasked."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_issue_close', [])}
+    except (OSError, ValueError):
+        return set()
+
+
 def _own_draft(repo, number):
     """Whether a pull request is an open draft the user authored; a failed read keeps the word."""
     out = _gh_api(f'repos/{repo}/pulls/{number}', '[.state, .draft, .user.login] | map(tostring | ascii_downcase) | @tsv')
@@ -718,6 +726,17 @@ def _gh_target(t):
     return next((x for i, x in enumerate(r) if i > 1 and x.isdigit() and not r[i - 1].startswith('-')), None)
 
 
+def _closes_listed_issue(t, cwd, line=''):
+    """Whether a gh line is `gh issue close <number> -R <repo>` alone, the repo one `standing_issue_close` names:
+    no URL, no comment and no reason, so its text goes up through `gh issue comment` and that verb's checks."""
+    repos = _gh_repos(t, cwd, line)
+    r = _gh_verb(t)
+    # gh sends -R host/owner/repo, or any repo under GH_HOST, to another host.
+    flag = [t[i + 1] for i, x in enumerate(t[:-1]) if x in ('-R', '--repo')]
+    return len(flag) == 1 and re.fullmatch(r'[\w.-]+/[\w.-]+', flag[0]) is not None and 'GH_HOST' not in line \
+        and len(r) == 3 and r[2].isdigit() and len(repos) == 1 and repos <= standing_issue_close()
+
+
 def _drafts_only(t, cwd, line=''):
     """Whether a gh verb posts only on the user's own draft, on a repository whose standing word covers one."""
     repos, number = _gh_repos(t, cwd, line), _gh_target(t)
@@ -729,10 +748,22 @@ def _drafts_only(t, cwd, line=''):
 POST_FIX_LINE = re.compile(r'([A-Za-z0-9_./-]+)((?: [A-Za-z0-9_./@:+,=-]+)+)(?: [12]?>&[12]| [12]?>[A-Za-z0-9_./-]+)*')
 
 
+def _post_fix_script():
+    return os.path.realpath(root() / 'scripts' / 'post-fix.sh')
+
+
+def _is_post_fix(typed, cwd):
+    """Whether typed runs the workspace's post-fix.sh from the workspace's scripts/, which it runs its helpers from:
+    never a bare name, which bash looks up on PATH, nor a link to it from another directory."""
+    path = Path(cwd or os.getcwd(), typed)
+    return '/' in typed and os.path.realpath(path) == _post_fix_script() \
+        and os.path.realpath(path.parent) == os.path.dirname(_post_fix_script())
+
+
 def _post_fix_opens_pr(cmd, cwd, repos):
     """Whether cmd is the workspace's post-fix.sh alone, opening only a pull request on one of repos."""
     line = POST_FIX_LINE.fullmatch(cmd.strip())
-    if not line or Path(cwd or os.getcwd(), line.group(1)).resolve() != (root() / 'scripts' / 'post-fix.sh').resolve():
+    if not line or not _is_post_fix(line.group(1), cwd):
         return False
     words = line.group(2).split()
     if '--issue-only' in words:
@@ -840,6 +871,9 @@ def publish_words(cmd, cwd=None):
         elif verb == ('pr', 'close') and _closes_own_quietly(t, cwd, cmd):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
+            continue
+        elif verb == ('issue', 'close') and _closes_listed_issue(t, cwd, cmd):
+            # An issue a merged pull request fixes closes unasked, per the Automatic list of skills/consent.md.
             continue
         elif verb in {('pr', 'close'), ('issue', 'close')}:
             needs.append({'close'})
@@ -1221,8 +1255,15 @@ def refusal(cmd, payload):
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
     for need in needs:
         if not any(gives(text, w) for w in need):
+            # A post-fix.sh line the standing word would cover but for the script's path: a copy in a worktree, say.
+            line = POST_FIX_LINE.fullmatch(cmd.strip())
+            fixed = line and _post_fix_script() + cmd.strip()[line.end(1):]
+            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path.'
+                    if fixed and os.path.basename(line.group(1)) == 'post-fix.sh' and _post_fix_opens_pr(
+                        fixed, payload.get('cwd'), (standing_publish() - every_change_repos()) | standing_publish_draft())
+                    else '')
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
-                    'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.')
+                    f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
     for repo, forced, deleted, ready, own_head, default in pushes:
         if deleted and not gives(text, 'delete'):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'

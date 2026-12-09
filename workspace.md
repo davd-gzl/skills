@@ -155,7 +155,8 @@ workspace's repository. The search runs `todo find` and, one word at a time,
 `gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
 for a finding an open issue names, put off or fixed in the turn, the reply
 names that issue and offers `close` for it, unless a `Fixes` line of the
-fixing pull request closes it on merge.
+fixing pull request closes it on merge, or the Automatic list of
+`skills/consent.md` closes it unasked.
 
 Before a pull request body on the workspace's own repository or on the skills
 repository goes up, first or revised, file each workflow finding it

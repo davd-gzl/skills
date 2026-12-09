@@ -118,6 +118,7 @@ Everything a reader needs to act sits above the fold; everything they need to ch
 
 **Count the words the author reads, not the words in the file.** Link text counts; the URL inside it does not, nor do the `## path:line` headers, the fenced blocks, or anything collapsed behind `<details>`. The target is one finding written tightly, read off the reviewer's own recent posted comments rather than a figure here, and it is a density and never a budget for the review as a whole: a review carrying six findings costs six times it and is not over-long. Cut padding to reach it, never a finding. Every finding the author should see is anchored and posted; the total is whatever that comes to.
 
+- When a pull request already carries the user's comment and there is more to tell its author, fold the new text into that comment as an edit, never a second comment.
 - **Several findings in one block go as a list, one bullet per problem.** Each bullet carries its own links, so a reader connects a claim to the line it rests on without holding a paragraph in their head. Prose is for the block carrying one finding.
 - Cut every clause the fix already implies. A trailing clause naming what the current code omits, misses, or does differently restates the gap the fix has already closed; delete it.
 - No process words: no `Verified`, `measured`, `I ran`, `reproduced`, `on <sha>`. Evidence lives in the collapsed repro or `claims.md`, never in the visible line. A picture is the exception, and it keeps the sentence naming what it shows and what produced it.

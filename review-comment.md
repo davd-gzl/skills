@@ -164,7 +164,7 @@ after it.
 
 Verify each line before handing over:
 
-1. The header carries `Verdict:`, `Model:`, `Commit:` and `Overview:`, and the overview link resolves. `Model:` names the models and efforts `./scripts/review-retro.py <workflow-dir> --served` prints, since the config names what was asked for and not what ran.
+1. The header carries `Verdict:`, `Model:`, `Commit:` and `Overview:`, and the overview link resolves. `Model:` names the models and efforts `<round dir>/models.json` records, since the config names what was asked for and not what ran.
 2. The Body names at most three checks, each runtime-only, none CI-visible, none recapping anchored findings past the opening summary.
 3. No repro block has a passing run as its only output.
 4. Every non-Warning inline comment opens with its band; Warnings open with the TL;DR. Every comment names a problem the author should act on, and carries a `**Proposed fix:**` line only where its judge's rerun ended on `fix: fixed`, or above a refactor's `suggestion` block.

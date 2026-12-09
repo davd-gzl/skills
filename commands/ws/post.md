@@ -3,7 +3,7 @@ description: Push what the shown draft links, then send the draft; ai adds the A
 argument-hint: "[ai] [all]"
 disable-model-invocation: true
 ---
-Send the shown draft to its target: $ARGUMENTS. `ai` adds the marker of *Posting* in `skills/review-comment.md`. Push only the work the draft links or opens from first, through the flow `/ws:push` runs, its checks and scrub included, then send the draft.
+Send the shown draft to its target: $ARGUMENTS. `ai` adds the marker of *Posting* in `skills/review-comment.md`. Push only the work the draft links or opens from first, through the flow `/ws:push` runs, its checks and scrub included, then send the draft. A draft revising a comment already posted is sent by editing that comment in place, and where that comment carries the marker, the edit keeps it without `ai`, overriding for that edit the sentence of *Posting* in `skills/review-comment.md` that keeps the marker to `post ai`.
 
 `all` sends, in this session, each draft the `post` lines of the reply before name, one at a time, as a `post` typed for that line alone would, and names each in the reply. A `post` line is a closing-block line whose word is `post` alone, per *The closing block* in `skills/reply.md`.
 

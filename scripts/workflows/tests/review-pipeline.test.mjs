@@ -269,6 +269,31 @@ test('a cross-family finder returning after the reflector has its candidates jud
   assert.equal(r.result.confirmed, 1, 'its candidate still reaches a judge')
 })
 
+test('a cross-family finder returning after the reflector still leaves its unread file on thin', async () => {
+  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+  const r = await go(nargs({ stages }), ans({
+    'find:pkg:mistral-A-lines+removed': async () => { await new Promise(res => setTimeout(res, 30)); return { candidates: [], unfinished: [], dropped: [SETTLED], walked: ['pkg/a.go'] } },
+    'find*': { candidates: [], unfinished: [], dropped: [SETTLED], walked: ['pkg/a.go', 'pkg/b.go'] } }))
+  assert.deepEqual(r.result.thin.filter(c => /no run of A:xf read it/.test(c.why)).map(c => c.files), [['pkg/b.go']])
+})
+
+test('under run-local\'s slots the cross-family finders hold none, so the reflector never waits on them', async () => {
+  // Five bundles of one 300-line file, three finders each; four slots, as run-local.mjs serves parallel().
+  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+  const file_lines = Object.fromEntries('abcde'.split('').map(d => [`${d}/x.go`, 300]))
+  const order = []
+  let release
+  const held = new Promise(res => { release = res; setTimeout(res, 200) })
+  await run(nargs({ stages, file_lines }), (p, o) => {
+    if (/^find:/.test(o.label) && o.model) return held.then(() => { order.push('xf'); return { candidates: [], unfinished: [], dropped: [SETTLED] } })
+    if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
+    if (nameOf(o) === 'reflect') { order.push('reflect'); release(); return { other_bugs: [] } }
+    return { verdicts: [] }
+  }, SRC, {}, 4)
+  assert.equal(order[0], 'reflect')
+  assert.equal(order.length, 6, 'five cross-family finders, each released by the reflector')
+})
+
 test('the judge asks whether the candidate is real, checks its quote, runs it at the head and the merge base, and reads the description and the slice pack', async () => {
   const r = await go(nargs({ description_file: '/s/description.md', slice_pack: '/s/slices.md' }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt

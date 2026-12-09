@@ -511,9 +511,13 @@ const THIN = []
 const WALKS = []
 const covers = (paths, p) => paths.some(w => w === p || w.endsWith(`/${p}`))
 // A bundle's code file that no run of a framing read, nor named unfinished, is an unread cell; a framing with any run
-// that returned no walked list is skipped, since what that run read is unknown.
+// that returned no walked list is skipped, since what that run read is unknown. It runs before the reflector and again
+// once every finder has returned, for the cross-family finders the reflector never waits on; a framing is read once.
+const UNREAD_DONE = new Set()
 function unreadCells() {
   for (const key of new Set(WALKS.map(w => `${w.f.bundle.id}:${w.f.slot}`))) {
+    if (UNREAD_DONE.has(key)) continue
+    UNREAD_DONE.add(key)
     const runs = WALKS.filter(w => `${w.f.bundle.id}:${w.f.slot}` === key)
     if (runs.some(w => !w.walked)) continue
     const f = runs[0].f
@@ -690,11 +694,14 @@ const runFinder = f => finderAgent(f).then(r => r || (log(`${f.label} died; it r
 let OPUS_LEFT = FINDERS.filter(f => !f.xf).length, OPUS_DONE
 const opusDone = new Promise(res => { OPUS_DONE = res })
 if (!OPUS_LEFT) OPUS_DONE()
-const findAll = parallel(FINDERS.map(f => () => runFinder(f).then(r => {
+const found = f => () => runFinder(f).then(r => {
   cands.push(...collect([f], [r]))
   if (!f.xf && --OPUS_LEFT === 0) OPUS_DONE()
   return r
-})))
+})
+// The cross-family finders start outside parallel(): under run-local.mjs its slots are one FIFO, and a cross-family
+// finder holding one would queue the session's finders and judges behind it.
+const findAll = Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.filter(f => f.xf).map(f => Promise.resolve().then(found(f)).catch(() => null))])
 await opusDone
 // args.finders_only: the round stops once the finders return, judging nothing, to measure what the finders raise;
 // args.skip_judges stops after the reflector the same way.
@@ -708,6 +715,7 @@ const unjudged = mode => {
 }
 if (A.finders_only === true) {
   await findAll
+  unreadCells()
   return unjudged('finders_only')
 }
 // The reflector, per Reflect in skills/review-judge/SKILL.md, a fresh agent over the union so far: each lead and each
@@ -728,13 +736,14 @@ const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.fil
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
-if (A.skip_judges === true) { await findAll; return unjudged('skip_judges') }
+if (A.skip_judges === true) { await findAll; unreadCells(); return unjudged('skip_judges') }
 // Through parallel, so the judges share the runner's agent slots and one queued behind a low disk never starts. The
 // cross-family finders' candidates, a tail nothing waits on, are judged in batches of their own once they return.
 const judgeAll = cs => parallel(batches(cs).map(b => { const tag = `g${++G}`; return () => judgeGroup(b, tag) }))
 const FIRST_WAVE = [...cands]
 const judgingFirst = judgeAll(FIRST_WAVE)
 await findAll
+unreadCells()
 await Promise.all([judgingFirst, judgeAll(cands.filter(c => !FIRST_WAVE.includes(c)))])
 log(`judges: ${cands.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what

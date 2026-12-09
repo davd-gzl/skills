@@ -10,7 +10,7 @@ Agents do the reading, the measuring and the drafting. Nothing they make
 reaches anyone without my word. A run is sized by the risk of the code, never
 by its length, and numbers decide the shape of every run: a script computes
 them the same way each time, and a config trained on past runs maps them to
-agents. Every agent owns a part of the code whole, within the attention it
+agents. Every run ends on metrics anyone can reproduce. Every agent owns a part of the code whole, within the attention it
 has. The rules stay few, simple and fast to follow.
 
 ## Agents draft, I publish
@@ -70,6 +70,10 @@ has. The rules stay few, simple and fast to follow.
   records the numbers it saw, the values it ran with and what its findings
   led to, judged by what happened after, never by the run's own verdicts. The
   values are then refit on that record, and change on my word.
+- Every run ends by writing its metrics, and they are reproducible: the
+  record holds the inputs and the command, so anyone running that command on
+  the same inputs gets the same numbers. A metric nobody can recompute
+  trains nothing.
 
 ## Attention is the limit
 

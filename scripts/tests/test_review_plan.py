@@ -158,6 +158,22 @@ class Packing(unittest.TestCase):
             self.assertIn(line, r.stdout, preset)
             self.assertEqual('runs on other-large over each critical bundle' in r.stdout, preset == 'standard', preset)
 
+    def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_with_the_cross_family_tail(self):
+        # 24 code files of 13 lines, one bundle: the runner's batches() packs files whole up to verifier.budget_lines.
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
+        (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
+        def judges(*a, env=None):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30', *a],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
+        self.assertEqual(judges(), 1, 'one bundle under the budget, one judge')
+        self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
+        self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
+        self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'the cross-family finder\'s candidates take a judge of their own')
+
 
 class Stages(unittest.TestCase):
     def cfg(self, preset):

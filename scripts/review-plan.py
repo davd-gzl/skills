@@ -305,7 +305,8 @@ def main():
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
-            c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = pack_of(c)
+            # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
+            c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if x.get('slot') != 'A:xf']
             ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
@@ -371,7 +372,8 @@ def main():
     if not m:
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
         print('No target: this prices the preset on no diff, never a pull request. A target\'s price is --diff <worktree> <base> <head>.')
-    if low and low[1] < agents:
+    # One judge a bundle holds the floor's agents at the ceiling's on any diff with code, so the floor shows by its output.
+    if low and low[2] < out:
         print(f'That is the ceiling, every finder returning what the measured round\'s did. The floor, one candidate per finder, is {low[1]} agents, ~{low[2] // 1000}k output, ~{low[5] // 1000000}M cache read, {clock(low[4])} min: a diff with material for one bundle lands there, and the judge rows above are the count it cannot fill.')
     if minutes[1] > minutes[0]:
         print(f"The clock is a range: the low end is model time alone, the high end adds {suite_min} min of suite per run-shaped candidate the judge reruns. A round whose judge runs no suite lands at the low end.")

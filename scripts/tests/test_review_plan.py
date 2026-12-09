@@ -1,6 +1,6 @@
 """review-plan: the round review-pipeline.js runs, priced: its packing, its planner, its judges by proof, and no
 merge, writer, text or overview agent."""
-import copy, importlib.util, json, os, pathlib, subprocess, tempfile, unittest
+import copy, importlib.util, json, os, pathlib, re, subprocess, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 _s = importlib.util.spec_from_file_location('review_plan', ROOT / 'scripts' / 'review-plan.py')
 rp = importlib.util.module_from_spec(_s); _s.loader.exec_module(rp)
@@ -173,7 +173,20 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
-        self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'the cross-family finder\'s candidates take a judge of their own')
+        for crit in ((), ('--critical-path',)):
+            self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 2, f'the cross-family finder\'s candidates take a judge of their own {crit}')
+
+    def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
+        (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
+        plan = lambda *a: subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), *a],
+                                         cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)}).stdout
+        one = plan('--preset', 'standard')
+        agents = re.search(r'Projected round, 1 cross-family finder aside: (\d+) agents', one).group(1)
+        self.assertIn(f'| standard | {agents} |', plan('--compare'), 'the cross-family finder set aside in both')
+        self.assertIn('The floor, one candidate per finder, is', one, 'one bundle, the floor shows by its output')
 
 
 class Stages(unittest.TestCase):

@@ -19,8 +19,8 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge per batch, the round's candidates in file order, up to
-verifier.batch a judge. The master runs
+runner's label; a reflector; and a judge a bundle, its candidates in file order, a bundle the judges'
+verifier.budget_lines splits priced as one. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
 _baseline.draft_min. The judge's wave over the other bugs it reports is not priced, until a round of this runner
 measures it. A finder's turns, context and output are the baseline's whatever its bundle's lines, and the projection
@@ -295,13 +295,16 @@ def main():
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
     pack_of = lambda c: finders(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
+    # The judges' batches follow the bundles the runner cuts, which a preset running no code finder, critical's, still
+    # cuts: counted with every code angle on.
+    judged = lambda c: bundles_of(pack_of({**c, 'finder': {**c.get('finder', {}), 'angles': None}}))
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
             c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = pack_of(c)
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p))[1:]
+            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
         return
@@ -322,8 +325,8 @@ def main():
     cfg['_suite_min'] = suite_min
     packing = pack_of(cfg)
     n1 = len(packing); off = off_critical(cfg, packing)
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off)
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off)
+    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg))
+    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg))
     b = cfg.get('_baseline', {})
     print('| Stage | Model | Effort | Knob | Reads | Agents |')
     print('| --- | --- | --- | --- | --- | --- |')
@@ -560,7 +563,12 @@ def off_critical(cfg, packing):
     return sum(1 for p in packing if p['kind'] == 'code' and not p['critical'])
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0):
+def bundles_of(packing):
+    """The code bundles a packing reads, each a judge's batch."""
+    return len({p['bundle'] for p in packing if p['kind'] == 'code'})
+
+
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1):
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
     off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
@@ -580,12 +588,12 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
-    batch = int(v.get('batch') or 5)
-    judges = -(-n // batch) if n else 0  # the round's candidates in file order, batch to a judge
+    # One judge a bundle, as the runner batches them; a bundle the judges' line budget splits is not seen here.
+    judges = min(n, max(1, bundles)) if n else 0
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], f'a reflector, then a judge per batch of up to {batch} candidates in file order, each run on its own',
+        ('verifier', run_on(v), v['effort'], 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
@@ -605,7 +613,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * 0.5) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
     # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another.
-    minutes_high = minutes + min(runs, batch) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    minutes_high = minutes + (-(-runs // judges) if judges else 0) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)

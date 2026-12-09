@@ -43,30 +43,25 @@ simple and fast to follow.
   system learns first from the work I run anyway; a run made only to measure
   is the exception, for what that work cannot show.
 
-## A planner reads the change first
+## A planner orients the finders
 
-- Before any finder runs, one agent reads the whole change with the
-  project's context and the tools' output, like a triager telling how
-  complicated it is. It checks the design first: a change that should not
-  exist stops the round there, before tokens go to anything else. Only a
-  sound design goes on to the semantic review.
-- It draws the semantic zones: the change's whole logic, direct and
-  indirect, grouped by what it does, never by directory or file name.
-- It rates each zone by meaning: whether the change alters what the
-  project's catalog names critical, consensus and gas on one project, money
-  or access on another, never because a file's name or a keyword matched,
-  and how complex its logic is. Those are
-  the numbers the parameter table maps to finders, models and effort, so it
-  decides how the review goes and what it spends, docs and mechanical code
-  taking a cheaper model.
-- It never says where a bug is or what to look for. It splits the work, and
-  each finder owns its zone and finds the rest: a planner handing out
-  assumptions makes restrained finders.
-- One bad plan must not spoil the review. The zones a rule cuts and the risk
-  score stay a floor it cannot remove, and a finder that reads its zone as
-  more critical than planned raises it for the judges.
-- On a small change it only checks the design, and the whole change goes to
-  one zone.
+- The round never depends on it. Without it, the zones a rule cuts, with
+  every angle read on every zone, already cover the whole change; a finder
+  that reads its zone as more critical than it looked raises it for the
+  judges.
+- Before the finders, one agent reads the whole change with the project's
+  context and the tools' output, like a triager telling how complicated it
+  is, so the finders' attention lands where it has the most impact.
+- It can only add to that floor: regroup the zones by what the code does,
+  raise a zone's attention where the change alters what the project's
+  catalog names critical, consensus and gas on one project, money or access
+  on another, and order the zones. It never drops a file, an angle or a
+  zone's attention, and never rates by a file's name or a keyword.
+- It gives directions, never closed questions: what a zone does and where it
+  reaches, so each finder covers the whole zone. It never says where a bug
+  is; a planner handing out assumptions makes restrained finders.
+- A design it doubts goes to me at the launch, as a question, and the round
+  still runs.
 
 ## Another model checks the code
 

@@ -171,7 +171,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
     let mut loose: Vec<Candidate> = Vec::new();
     let mut dropped = Vec::new();
     for (_, value) in files {
-        let model = value.get("share").map(|s| text(s, "model")).unwrap_or_default();
+        let model = value.get("share").map(finder_of).unwrap_or_default();
         for c in listed(value, "candidates") {
             let cand = Candidate {
                 index: c.get("index").and_then(Value::as_u64).map(|n| n as usize),
@@ -234,6 +234,24 @@ fn merge_into(prev: &mut Candidate, next: &Candidate) {
         prev.band = next.band.clone();
     }
     prev.found_by = join_models(&prev.found_by, &next.found_by);
+}
+
+/// A finder as its share records it: the model, then its effort and the skills commit where the share carries them,
+/// `model-a at high on skills 2c8b107`. No ", " inside, since `join_models` splits on it.
+fn finder_of(share: &Value) -> String {
+    let mut out = text(share, "model");
+    if out.is_empty() {
+        return out;
+    }
+    let effort = text(share, "effort");
+    if !effort.is_empty() {
+        out.push_str(&format!(" at {effort}"));
+    }
+    let skills = text(share, "skills");
+    if !skills.is_empty() {
+        out.push_str(&format!(" on skills {skills}"));
+    }
+    out
 }
 
 /// Two `found_by` lists as one, each model once, in the order first seen.
@@ -1763,7 +1781,7 @@ mod tests {
         let (round, _) = fixture("found-by");
         fs::write(
             round.join("candidates/find-8.json"),
-            r#"{"share": {"model": "model-b"}, "candidates": [{"file": "pkg/b.go", "line": 4, "angle": "B", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
+            r#"{"share": {"model": "model-b", "effort": "high", "skills": "2c8b107"}, "candidates": [{"file": "pkg/b.go", "line": 4, "angle": "B", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
         )
         .unwrap();
         fs::write(
@@ -1773,7 +1791,10 @@ mod tests {
         .unwrap();
         let (_, claims, _) = run_on(&round, &[]);
         assert!(claims.contains("- Check: go test ./pkg -run TestTTL \\| mutate TTL to 0\n- Found by: model-a\n"), "{claims}");
-        assert!(claims.contains("- Found by: model-b, model-a\n"), "a line two finders raised names both: {claims}");
+        assert!(
+            claims.contains("- Found by: model-b at high on skills 2c8b107, model-a\n"),
+            "a line two finders raised names both, each with the effort and skills commit its share carries: {claims}"
+        );
         assert!(!claims.contains("- Found by: \n"), "a finding no finder recorded a model for prints no line: {claims}");
     }
 

@@ -290,10 +290,10 @@ const slotWord = f => {
   return f.slot === 'xf' ? `${String(XF).split(/[-_]/)[0]}-A-${angles}` : `${f.slot}-${angles}`
 }
 for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotWord(f)}`) }
-// The record each finder saves beside its candidates, copied as given: the model it ran on, which round assemble prints
-// on each finding, and for a finder over code the changed lines it was handed and its slot, which finder.bundle_lines
+// The record each finder saves beside its candidates, copied as given: the model it ran on, its effort and the skills
+// commit of the round, which round assemble prints on each finding, and for a finder over code the changed lines it was handed and its slot, which finder.bundle_lines
 // is measured from, per Sizing in skills/review.md.
-const shareOf = f => ({ model: f.xf ? XF : RUNS_ON('finder'), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
+const shareOf = f => ({ model: f.xf ? XF : RUNS_ON('finder'), effort: effortOf(f).effort || stageOpts('finder').effort, ...(A.skills_sha ? { skills: A.skills_sha } : {}), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
 
 // The topics: a grouped one is a bound of a security fix, the critical preset's, attacked with a run by the bound
 // finder of its group; an ungrouped one is the user's place to read, from plan review, a finder of its own.

@@ -184,7 +184,7 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
 })
 
 test('a finder reports Criticals and Warnings alone, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
-  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 } }), ans())
+  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 }, skills_sha: '2c8b107' }), ans())
   const p = finds(r)[0].prompt
   assert.match(p, /Return Criticals and Warnings alone, likeliest first: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
@@ -196,7 +196,7 @@ test('a finder reports Criticals and Warnings alone, each quoted, and runs nothi
   assert.doesNotMatch(p, /worktree add/)
   assert.match(p, /The slice pack, written once for the round: \/s\/slices\.md/)
   assert.match(p, /The whole change, for context: pkg\/a\.go \(25, code, yours\); pkg\/b\.go \(15, code, yours\)/)
-  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","slot":"A","lines":40\}/)
+  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","effort":"[a-z]+","skills":"2c8b107","slot":"A","lines":40\}/, 'the share names the effort and the skills commit the finder ran on')
   assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'])
 })
 

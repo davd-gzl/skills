@@ -39,14 +39,14 @@ has. The rules stay few, simple and fast to follow.
   system learns first from the work I run anyway; a run made only to measure
   is the exception, for what that work cannot show.
 
-## No model approves its own work
+## Another model checks the code
 
 - A model that designs, writes and reviews its own code shares its own blind
-  spots at every step. Ideally no model family approves code it wrote: another
-  family reviews it, and the two disagree where one of them is wrong.
-- That waits on a second family strong enough to be trusted with the verdict.
-  Until then the second family reads beside the first and adds what it finds,
-  and the first still judges.
+  spots at every step, so code written by one model is checked by another.
+- The judge is the most important part: it decides what is real. Ideally it
+  comes from another family too, but a strong judge is good enough when no
+  other family is strong enough. Today the strongest model judging its own
+  family's code is worth more than a weaker family judging it.
 
 ## The best review, within the budget
 

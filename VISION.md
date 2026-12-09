@@ -80,9 +80,9 @@ has. The rules stay few, simple and fast to follow.
   by layer splits the attention, so a zone splits only when it does not fit.
 - An attack can cross several layers: the changed lines, what they call and
   what calls them, the state they share with the rest of the system, and the
-  input from parties the code does not trust. Each project adds its own,
-  memory in a virtual machine for one. Every layer is read, and when a zone is
-  split, the outer readers start from the bounds the inner one listed.
+  input from parties the code does not trust. Each project adds its own.
+  Every layer is read, and when a zone is split, the outer readers start from
+  the bounds the inner one listed.
 - A project's catalog of what breaks there turns each layer into questions.
   A closed question is answered by a run. An open one cannot be closed, so it
   records how far it got. The code is as secure as the questions reach, and

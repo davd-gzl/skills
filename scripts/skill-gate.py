@@ -748,10 +748,22 @@ def _drafts_only(t, cwd, line=''):
 POST_FIX_LINE = re.compile(r'([A-Za-z0-9_./-]+)((?: [A-Za-z0-9_./@:+,=-]+)+)(?: [12]?>&[12]| [12]?>[A-Za-z0-9_./-]+)*')
 
 
+def _post_fix_script():
+    return os.path.realpath(root() / 'scripts' / 'post-fix.sh')
+
+
+def _is_post_fix(typed, cwd):
+    """Whether typed runs the workspace's post-fix.sh from the workspace's scripts/, which it runs its helpers from:
+    never a bare name, which bash looks up on PATH, nor a link to it from another directory."""
+    path = Path(cwd or os.getcwd(), typed)
+    return '/' in typed and os.path.realpath(path) == _post_fix_script() \
+        and os.path.realpath(path.parent) == os.path.dirname(_post_fix_script())
+
+
 def _post_fix_opens_pr(cmd, cwd, repos):
     """Whether cmd is the workspace's post-fix.sh alone, opening only a pull request on one of repos."""
     line = POST_FIX_LINE.fullmatch(cmd.strip())
-    if not line or Path(cwd or os.getcwd(), line.group(1)).resolve() != (root() / 'scripts' / 'post-fix.sh').resolve():
+    if not line or not _is_post_fix(line.group(1), cwd):
         return False
     words = line.group(2).split()
     if '--issue-only' in words:
@@ -1243,8 +1255,15 @@ def refusal(cmd, payload):
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
     for need in needs:
         if not any(gives(text, w) for w in need):
+            # A post-fix.sh line the standing word would cover but for the script's path: a copy in a worktree, say.
+            line = POST_FIX_LINE.fullmatch(cmd.strip())
+            fixed = line and _post_fix_script() + cmd.strip()[line.end(1):]
+            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path.'
+                    if fixed and os.path.basename(line.group(1)) == 'post-fix.sh' and _post_fix_opens_pr(
+                        fixed, payload.get('cwd'), (standing_publish() - every_change_repos()) | standing_publish_draft())
+                    else '')
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
-                    'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.')
+                    f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
     for repo, forced, deleted, ready, own_head, default in pushes:
         if deleted and not gives(text, 'delete'):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'

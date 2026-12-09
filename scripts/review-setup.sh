@@ -629,7 +629,7 @@ if [ -z "$BLIND" ] && ls "$slug"/*/claims.md >/dev/null 2>&1; then
   fi
 fi
 "$HERE/workflows/args-script.py" "$SCRATCH/args.js" "$SCRATCH/args.json" "${PRIOR[@]}" >/dev/null
-echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch with args {\"args_file\": \"$SCRATCH/args.js\"}; edit args.json and re-run $HERE/workflows/args-script.py only for a change after setup"
+echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug: pass ${PRIOR[*]} to run-local.mjs}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch per Launch in skills/review.md"
 # A Gradle project's first unit test run downloads its dependencies and builds every module: on one Android project the first
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the

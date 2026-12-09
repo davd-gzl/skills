@@ -31,7 +31,7 @@ export const meta = {
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
 //                   as stages.cross_family, the model of a critical bundle's extra finder
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
-//                   orchestrator's first stop, step 6 of The round in skills/review.md
+//                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
 //                   claims finder read it, and no other finder is told it exists
 //   author_points   the points the description tabulates as weighed, each with the author's answer: claims cells

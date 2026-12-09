@@ -14,14 +14,11 @@ The subject is a PR by default. Two others recur; they change only *Prepare* in
 ## Several targets
 
 1. The master prepares each target first, per *Prepare* in `skills/review.md`: its worktrees, its round directory, its `args`.
-2. Launch one round per target, all at once, each with its own `args`: one workflow per target, or one orchestrator per target, per *The orchestrator agent* in `skills/review.md`. Where the harness has neither, one agent per target instead, running the stages serially with this prompt, `<this file>` being the path of `skills/review.md`:
+2. Launch one round per target, all at once, each with its own `args`: one run per target, per *Launch* in `skills/review.md`, and one orchestrator per target drafting from its return, per *The orchestrator agent* there.
 
-> Run the review at `<this file>` on `<target>`, URL `<url>`, stages serial. Read `skills/writing-style.md` before drafting any prose; every line of `overview.md` and `comment_<model>.md` conforms to it. The worktrees already exist at `<paths>`: never create one at the shared path or switch branches. Do not commit, push, or post; the session does that at the end. Report back the draft path and a one-paragraph summary of the verdict and headline findings.
-
-3. Corrections to a dispatched agent go in one message, sent once every QA result is in: a resumed agent replays its whole transcript, so each message costs the round again. Prose edits are the master's own; an agent is resumed only for a run.
-4. The master runs the *Final check* in `skills/review-comment.md` over every returned draft, before the commit. A subagent's own pass never stands in for it.
-5. After all return, the master makes a single commit covering all reviews, its subject naming every target, pushed as *Standing words* in the workspace `AGENTS.md` says for its repository.
-6. Reconcile before handing over. When agents on coupled targets disagree, re-derive the answer from the source, name the constraint both sides must satisfy, and write the same conclusion into every affected draft. Never ship contradicting drafts, and never settle it by taking one agent's summary.
+3. The master runs the *Final check* in `skills/review-comment.md` over every returned draft, before the commit. A subagent's own pass never stands in for it.
+4. After all return, the master makes a single commit covering all reviews, its subject naming every target, pushed as *Standing words* in the workspace `AGENTS.md` says for its repository.
+5. Reconcile before handing over. When agents on coupled targets disagree, re-derive the answer from the source, name the constraint both sides must satisfy, and write the same conclusion into every affected draft. Never ship contradicting drafts, and never settle it by taking one agent's summary.
 
 A batch target set, `review all`: every open non-draft target absent from the
 review directory, minus bot-authored, WIP-titled and already-reviewed ones.

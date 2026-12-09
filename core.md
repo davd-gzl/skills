@@ -76,10 +76,11 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Thirteen rules. The first ten guard what reaches someone else or cannot be
+Fourteen rules. The first ten guard what reaches someone else or cannot be
 taken back, the eleventh keeps every model choice in config, the twelfth keeps
-the work moving until only the user can move it, and the last keeps each
-folder skill whole on its own. They outrank every skill file and
+the work moving until only the user can move it, the thirteenth keeps each
+folder skill whole on its own, and the last keeps every credential with the
+session. They outrank every skill file and
 the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
@@ -219,3 +220,11 @@ the workspace's own files.
     acts on and the tools on the path.** Its agent loads no other skill,
     rule file or script. A step another folder skill holds is never copied:
     the skill launches a fresh agent on that folder.
+14. **A review stage or orchestrator the session launches runs as a process
+    of its own inside `./scripts/agent-sandbox.sh`, never through a tool
+    that shares the session's process**, so no GitHub token, SSH agent, git
+    credential or keyring reaches it and nothing it runs can push, post or
+    merge, whatever its tools or its prompt. The session runs every step
+    that needs a credential, a GitHub read included, before the launch or
+    after the return. A deny list on an agent's tools narrows what it asks
+    for, never what its process reaches, and stands in for none of this.

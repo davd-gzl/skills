@@ -321,11 +321,6 @@ const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
 const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code').length > 1 ? 'pair' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
 log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${BUNDLE_LINES} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
-if (A.plan_only === true) {
-  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical })),
-    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0 })),
-    table: FINDERS.map(ROW).join('\n') }
-}
 
 const CANDIDATE = {
   type: 'object',
@@ -675,6 +670,20 @@ const batches = cs => {
     if (cur.length) out.push(cur)
   }
   return out
+}
+
+// args.plan_only: cut the bundles, pack the finders and count the judges' batches, then stop, launching no agent.
+// scripts/review-plan.py prices a round from this return rather than mirroring the runner. The judges are counted at
+// the ceiling, a candidate on every changed code file, plus the cross-family finders' tail over the code of the
+// bundles they read, each cut by batches() as a real round's are.
+if (A.plan_only === true) {
+  const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
+  const xfCode = [...new Set(FINDERS.filter(f => f.xf).flatMap(f => f.bundle.code))]
+  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical })),
+    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
+      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), bounds: !!f.bounds } : {}) })),
+    judges: batches(ceiling(BUNDLES.flatMap(u => u.code))).length + batches(ceiling(xfCode)).length,
+    table: FINDERS.map(ROW).join('\n') }
 }
 
 phase('Find')

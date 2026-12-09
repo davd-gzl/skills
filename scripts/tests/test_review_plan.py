@@ -37,7 +37,7 @@ class Packing(unittest.TestCase):
     def test_a_change_under_the_cap_is_one_bundle_read_on_two_framings_and_light_keeps_one(self):
         # 24 code files of 13 lines: 312 lines over eight directories, under the cap, one bundle.
         packing = rp.finders(self.cfg('standard'), MAT, risk=self.risk)
-        self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:root:A-lines+removed', 24, [('A', 1)]), ('find:root:B-reach', 24, [('B', 1)])])
+        self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:root:A-lines+removed', 24, ['A']), ('find:root:B-reach', 24, ['B'])])
         self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), MAT, risk=self.risk)], ['find:root:AB-lines+removed+reach'])
 
     def test_a_critical_bundle_adds_the_cross_family_finder(self):
@@ -124,7 +124,7 @@ class Packing(unittest.TestCase):
             self.assertFalse([p for p in rp.finders(self.cfg(preset), m, risk=risk) if p['kind'] == 'claims'], preset)
         named = self.cfg('heavy'); named['finder']['angles'] = named['finder']['angles'] + ['claims']
         claims = [p for p in rp.finders(named, m, risk=risk) if p['kind'] == 'claims']
-        self.assertEqual([(p['label'], p['files'], p['cells']) for p in claims], [('find:all:claims', ['pkg/conn/a_test.go', 'pkg/conn/b.go'], [('claims', 'claims')])])
+        self.assertEqual([(p['label'], p['files'], p['cells']) for p in claims], [('find:all:claims', ['pkg/conn/a_test.go', 'pkg/conn/b.go'], ['claims'])])
 
     def test_a_topic_group_and_a_loose_topic_each_get_a_finder(self):
         packing = rp.finders(self.cfg('critical'), MAT, topics=1, groups=[{'group': 'g', 'topics': [1, 2]}])
@@ -145,6 +145,7 @@ class Packing(unittest.TestCase):
             self.assertNotIn(old, launch)
         self.assertNotIn('Angles', out.stdout)
         self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
+        self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--critical-path')
         self.assertIn('| 2 | find:root:B-reach+bounds | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
@@ -175,6 +176,7 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
         for crit in ((), ('--critical-path',)):
             self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 2, f'the cross-family finder\'s candidates take a judge of their own {crit}')
+        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'the cross-family tail is cut by the line budget too')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))

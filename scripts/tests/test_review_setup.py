@@ -87,9 +87,11 @@ class Setup(unittest.TestCase):
             self.assertNotIn(gone, args['stages']); self.assertNotIn(gone, args)
         self.assertNotIn('model_notes', args)
         self.assertEqual(args['topics'], ['A never returns zero'])
-        (self.root / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'some-model': 800}}))
+        (self.root / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'some-model': 800}, 'review_slots': 12}))
         self.assertEqual(self.setup().returncode, 0)
-        self.assertEqual(json.load(open(self.scratch / 'args.json'))['stages']['finder']['bundle_lines'], {'default': 400, 'some-model': 800})
+        stages = json.load(open(self.scratch / 'args.json'))['stages']
+        self.assertEqual(stages['finder']['bundle_lines'], {'default': 400, 'some-model': 800})
+        self.assertEqual(stages['slots'], 12)
         diffs = sorted(p.relative_to(args['diff_dir']).as_posix() for p in pathlib.Path(args['diff_dir']).rglob('*.diff'))
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)

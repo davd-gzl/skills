@@ -17,7 +17,7 @@
 # and prices the plan the same way.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
-# workspace.json review_bundle_lines as finder.bundle_lines where the consumer sets it, and
+# workspace.json review_bundle_lines as finder.bundle_lines and review_slots as slots where the consumer sets them, and
 # the planner's rules are cut from it under args.rules_dir. --delta names a project's review.md: its own sections for
 # the finders, the judges and the master's own draft go to <scratch>/project/<stage>.md, named in args.project_rules,
 # and the `## Review tools` section of projects/<project>/AGENTS.md, the project holding the head's main checkout or

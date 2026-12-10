@@ -61,7 +61,6 @@ if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const VARIANTS = (flag('variants', '') || '').split(',').filter(Boolean)
-const SLOTS = Math.max(1, Number(flag('slots', 8)))
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
@@ -73,7 +72,9 @@ for (const pair of argv.slice(1).filter(a => /^\w+=/.test(a))) {
 }
 // Every stage with no model of its own runs on --model, so the runner labels and records it under that one.
 A.model = MODEL
-// The pipeline sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+// --slots, else the workspace.json review_slots that review-setup.sh writes as args.stages.slots, else 8. The pipeline
+// sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+const SLOTS = Math.max(1, Number(flag('slots', (A.stages || {}).slots || 8)))
 A.slots = SLOTS
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })

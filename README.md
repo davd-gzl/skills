@@ -159,7 +159,7 @@ and keeps it as a finding or refutes it.
 | `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
 | `/ws:review mistral <target>` | a second opinion | a second judge on another model family, on every batch |
 
-[`commands/ws/`](commands/ws/) defines each command, and `/ws:review cost`
+[`commands/ws/`](commands/ws/) defines each command, and `/ws:review plan`
 prints a round's stages and projected cost for a given diff before
 anything runs.
 

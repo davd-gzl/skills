@@ -56,14 +56,7 @@ blob link still resolves.
 2. No PR dump under `.worktrees/` for the round, and no prior-round read by the master: the workflow gets `args.blind: true`, whose sentence forbids the threads, the round directories, the dump and history.
 3. The round note and the draft's `Round:` line say `Blind round`.
 
-## Briefing and simplify
-
-The user's briefing, `review plan <target>`: steps 1 to 3 run, then the master
-asks what it could not read, three to five questions in one reply, the
-target's purpose, the invariants it must keep, where the user expects the risk
-and what they know of the area. Each answer naming a place or a property
-becomes a topic, `args.topics`, one finder each with that topic as its angle,
-and the run launches once the user answers.
+## Simplify
 
 A request to simplify a target: one agent reads the whole feature before the
 round and names the cuts that span more than one part. The round launches on

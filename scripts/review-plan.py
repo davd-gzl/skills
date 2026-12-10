@@ -224,7 +224,7 @@ def main():
     while i < len(args):
         if args[i] == '--config': path = args[i + 1]; i += 2
         elif args[i] == '--candidates': cands = int(args[i + 1]); i += 2
-        elif args[i] == '--topics': topics = int(args[i + 1]); i += 2  # /ws:review plan: one finder per topic the user named
+        elif args[i] == '--topics': topics = int(args[i + 1]); i += 2  # one finder per topic the user named
         elif args[i] == '--topic':
             # A topic after a --group is that group's bound; one before any --group stays ungrouped, a finder of its own.
             if groups: groups[-1]['topics'].append(len(topic_texts))

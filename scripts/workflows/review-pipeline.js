@@ -611,12 +611,14 @@ async function judgeOnce(cs, name, label) {
   return ((r && r.verdicts) || []).map(v => {
     const said = v.tried || v.evidence
     if (diskLow(said) && !DISK_LOW) { DISK_LOW = String(said).trim(); log(`disk: the judge found ${DISK_LOW}, under the ${DISK_MB} MB floor; no further judge is dispatched`) }
-    if (v.disclosure === true) DISCLOSED.push({ file: v.file, line: v.line, by: label })
+    // The index names the candidate, and the candidate owns the file and line: a judge that mixes two rows of a batch
+    // spanning files never moves a finding to another file or line.
     const c = cs.find(c => c.index === v.index)
+    if (v.disclosure === true) DISCLOSED.push({ file: c ? c.file : v.file, line: c ? c.line : v.line, by: label })
     if (!c) return null
     const bare = v.state === 'REFUTED' && !String(v.refuted_by || '').trim() && !String(v.head || '').trim()
     if (bare) log(`${label}: REFUTED #${c.index} quotes no check output and no disproving line, so it ships UNVERIFIED`)
-    return { ...v, ...(bare ? { state: 'UNVERIFIED' } : {}), evidence: evidenceOf(v), angle: c.angle, index: c.index, finder_summary: c.summary, by: (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle) }
+    return { ...v, ...(bare ? { state: 'UNVERIFIED' } : {}), evidence: evidenceOf(v), file: c.file, line: c.line, angle: c.angle, index: c.index, finder_summary: c.summary, by: (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle) }
   }).filter(Boolean)
 }
 const VERDICTS_GOT = []
@@ -653,7 +655,8 @@ async function judgeGroup(cs, tag) {
 // test does, and counts no lines.
 const VCFG = (A.stages && A.stages.verifier) || {}
 const JUDGE_LINES = Number(VCFG.budget_lines) || BUNDLE_LINES
-const JUDGE_CANDS = Math.max(0, Number(VCFG.budget_candidates)) || Infinity
+// A whole count: a fractional cap floors, never under one, so slice() never rounds a batch past it.
+const JUDGE_CANDS = Number(VCFG.budget_candidates) > 0 ? Math.max(1, Math.floor(Number(VCFG.budget_candidates))) : Infinity
 const nearness = (file, u) => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(file) ? testedDir(file) : dirOf(file), dirOf(c))))
 const homeOf = file => BUNDLES.find(u => u.files.includes(file)) ||
   BUNDLES.reduce((best, u) => nearness(file, u) > nearness(file, best) ? u : best, BUNDLES[0])

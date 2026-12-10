@@ -1267,8 +1267,8 @@ def refusal(cmd, payload):
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
     for need in needs:
         if not any(gives(text, w) for w in need):
-            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path '
-                    'on a line of its own: no cd, &&, ; or pipe.' if _post_fix_alone_opens_pr(cmd, payload.get('cwd')) else '')
+            hint = (f' A standing word opens a pull request only through {_post_fix_script()} <dir> --pr-only alone on its '
+                    'line, run by that path: no cd, &&, ; or pipe.' if _post_fix_alone_opens_pr(cmd, payload.get('cwd')) else '')
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
                     f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
     for repo, forced, deleted, ready, own_head, default in pushes:

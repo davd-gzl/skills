@@ -514,7 +514,7 @@ class PublishWordsEdges(PublishWords):
         (tree / 'scripts' / 'post-fix.sh').write_bytes((self.root / 'scripts' / 'post-fix.sh').read_bytes())
         rc, err = self.hook(f'{tree}/scripts/post-fix.sh {change} --pr-only')
         self.assertEqual(rc, 2, 'a session worktree copy, the same bytes beside other helpers')
-        self.assertIn(f'{self.root}/scripts/post-fix.sh alone', err, 'the refusal names the path that opens')
+        self.assertIn(f'{self.root}/scripts/post-fix.sh <dir> --pr-only alone', err, 'the refusal names the path that opens')
         link = self.root / 'elsewhere'
         link.mkdir()
         (link / 'post-fix.sh').symlink_to(self.root / 'scripts' / 'post-fix.sh')
@@ -550,7 +550,7 @@ class PublishWordsEdges(PublishWords):
                          (f'(cd {self.root} && ./scripts/post-fix.sh change --pr-only)', str(other))):
             rc, err = self.hook(cmd, cwd=cwd)
             self.assertEqual(rc, 2, cmd)
-            self.assertIn(f'{self.root}/scripts/post-fix.sh alone, run by that path on a line of its own', err, cmd)
+            self.assertIn(f'{self.root}/scripts/post-fix.sh <dir> --pr-only alone on its line', err, cmd)
         rc, err = self.hook(f'cd {self.root}; ./scripts/post-fix.sh {other} --pr-only | tail -3')
         self.assertEqual(rc, 2)
         self.assertNotIn('alone', err, 'no hint where the line alone would wait for the word too')

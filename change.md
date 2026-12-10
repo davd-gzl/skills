@@ -89,7 +89,8 @@ When one ask produces fixes in several areas, open one pull request per area,
 each on its own branch from the default branch, never one pull request merging
 them: a reviewer can merge the sync fixes without reading the CSS cleanup.
 Branches that touch the same lines stack, the later one based on the earlier
-and saying so in its body. Before each push, read `git diff --stat
+and saying so in its body; once the earlier one merges, the later one's base
+moves to the default branch, an edit to its pull request. Before each push, read `git diff --stat
 <base>...HEAD` against the pull request's title: a file outside its area moves
 to that area's branch.
 

@@ -30,6 +30,18 @@ simple and fast to follow.
 - Each agent gets the tools its step needs and nothing more. A tool it never
   uses fills its context and widens what it can reach.
 
+## My decisions are written down once
+
+- Every decision I make goes into one record, in my own words, with its date
+  and the scope it covers: one project, or all of them.
+- Before asking me anything, an agent reads that record. Where an entry covers
+  the question, it answers from it, cites the entry and carries on. It asks
+  only where nothing covers it, and my answer becomes a new entry.
+- An entry I contradict later is replaced, never kept beside the new one, so
+  the record holds one answer per question.
+- A run left alone goes to its end this way: it stops only for a word I keep
+  for myself, never for a choice the record already makes.
+
 ## Spend by risk, not by size
 
 - A small change to critical code can need more care than a large change to

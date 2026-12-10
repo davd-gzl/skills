@@ -354,4 +354,23 @@ class RoundRecord(unittest.TestCase):
         out = locked(INLINE, files={'tests/repro.sh': 'true\n'})
         self.assertEqual(out.returncode, 0, out.stderr)
 
+class ThinCells(unittest.TestCase):
+    """A round posts only once each cell result.json leaves thin has a settled line in thin.json."""
+    RESULT = '{"thin": [{"unit": "callers"}, {"unit": "tests"}]}'
+    def test_an_unsettled_cell_is_refused(self):
+        out = locked(INLINE, files={'result.json': self.RESULT,
+                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests"}]}'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('1 thin cell(s) with no settled line', out.stderr)
+        self.assertNotIn('DRY RUN', out.stderr)
+    def test_a_cell_settled_twice_does_not_cover_a_missing_one(self):
+        out = locked(INLINE, files={'result.json': self.RESULT,
+                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "a.go:3"}, {"unit": "callers", "settled": "a.go:3"}]}'})
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('1 thin cell(s) with no settled line', out.stderr)
+    def test_every_cell_settled_posts(self):
+        out = locked(INLINE, files={'result.json': self.RESULT,
+                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]}'})
+        self.assertEqual(out.returncode, 0, out.stderr)
+
 if __name__ == '__main__': unittest.main()

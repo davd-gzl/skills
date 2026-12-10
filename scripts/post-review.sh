@@ -332,6 +332,18 @@ fi
 # written, and the disclosure lock above had nothing to read.
 [ -z "$ARGS_FILE" ] || [ ${#CANDIDATES[@]} -gt 0 ] \
   || die "refused, $ARGS_FILE names a round, whose runner writes candidates/ records, and $DIR/candidates/ holds none. Nothing was posted."
+# A round posts only once it reviewed everything: each cell result.json leaves thin has a settled line in thin.json.
+if [ -s "$DIR/result.json" ]; then
+open=$(python3 -I -c 'import json, sys
+key = lambda c: json.dumps({k: v for k, v in c.items() if k != "settled"}, sort_keys=True)
+thin = json.load(open(sys.argv[1])).get("thin") or []
+try: cells = json.load(open(sys.argv[2])).get("cells") or []
+except OSError: cells = []
+done = {key(c) for c in cells if str(c.get("settled") or "").strip()}
+print(sum(1 for c in thin if key(c) not in done))' "$DIR/result.json" "$DIR/thin.json") \
+  || die "refused, $DIR/result.json or thin.json beside it cannot be read. Nothing was posted."
+[ "$open" = 0 ] || die "refused, the round did not review everything: $open thin cell(s) with no settled line in $DIR/thin.json. Nothing was posted."
+fi
 # A symlink under tests/ points a reader, or a later push of the round, at a file outside it.
 links=""; [ ! -d "$DIR/tests" ] || links=$(find "$DIR/tests" -type l)
 [ -z "$links" ] || die "refused, $DIR/tests/ holds a symlink: $(printf '%s\n' "$links" | sed -n '1,5p' | tr '\n' ' ')copy the file in, or drop it. Nothing was posted."

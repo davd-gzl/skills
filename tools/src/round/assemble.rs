@@ -406,7 +406,10 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
         else {
             continue;
         };
-        if read_state(second) == read_state(&first) {
+        // A second judge that could not build the check demotes nothing, as in the runner.
+        if read_state(second) == read_state(&first)
+            || !["CONFIRMED", "REFUTED"].contains(&read_state(second))
+        {
             continue;
         }
         if from_file(v, "settle-") && ["CONFIRMED", "REFUTED"].contains(&read_state(v)) {
@@ -428,7 +431,10 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
     }
     for v in out.iter_mut().filter(|v| v.index.is_some()) {
         let on_index: Vec<&Verdict> = raw.iter().filter(|r| r.index == v.index).collect();
-        let agree = on_index.iter().filter(|r| r.state == v.state).count();
+        // A row the two judges split ships PLAUSIBLE with the first judge's evidence, a state no
+        // judge wrote: count the judges who share the state its evidence's own judge wrote.
+        let own = on_index.iter().rev().find(|r| r.source == v.source).map_or(v.state.as_str(), |r| r.state.as_str());
+        let agree = on_index.iter().filter(|r| r.state == own).count();
         v.judges = (agree, on_index.len());
     }
     out
@@ -1780,6 +1786,8 @@ mod tests {
         assert_eq!(got[0].state, "PLAUSIBLE", "a settle run that decides nothing");
         assert!(got[0].details.contains("the first reads CONFIRMED, the second-family judge REFUTED"), "{}", got[0].details);
         assert_eq!(got[0].judges, (1, 3), "the settle judge read PLAUSIBLE too");
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "PLAUSIBLE")]);
+        assert_eq!(got[0].state, "CONFIRMED", "a second judge that decided nothing demotes nothing");
         let got = verdicts(&[v("second-judge-g1", 2, "CONFIRMED")]);
         assert_eq!(got[0].state, "CONFIRMED", "an index only the second judge settled");
     }

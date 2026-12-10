@@ -190,9 +190,9 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
-        for crit in ((), ('--critical-path',)):
-            self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 1, f'the cross-family finder\'s candidates join the same judges {crit}')
-        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 12, 'and the same line budget')
+        self.assertEqual(judges(env={'WORKSPACE_ROOT': str(ws)}), 1, 'the cross-family finder\'s candidates join the same judges')
+        self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'a critical batch takes a second judge on the cross-family model')
+        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'twelve critical batches, each judged twice')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))

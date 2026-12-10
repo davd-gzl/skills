@@ -609,7 +609,7 @@ You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.len
 - Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
 - Head ${A.sha}, worktree ${A.head_worktree}; merge base ${A.base_sha}, worktree ${A.base_worktree}. Your scratch worktree: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/${name} ${A.sha}, removed at the end.
 ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${[...new Set(cs.map(c => c.file))].map(f => `${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
-${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n' : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
+${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n` : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried')}
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
@@ -639,7 +639,7 @@ const GROUP_SIZES = []
 // the same batch beside it, blind to its verdicts, wherever a cross-family finder runs, so never on light. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
-const SECOND_JUDGES = { agreed: 0, disagreed: [] }
+const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
 const XF_JUDGES = FINDERS.some(f => f.xf)
 const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/ but the one you write.`
 // One judge per batch, each candidate with a verdict of its own; what a call leaves without one goes to a
@@ -656,7 +656,9 @@ async function judgeGroup(cs, tag) {
   const who = raiser ? raiser.split(':').pop() : raisers.length > 1 || files.length > 1 ? String(cs.length) : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag
   const label = uniq(`judge:${files[0]}${files.length > 1 ? `+${files.length - 1}` : ''}:${who}`)
   const own = cs.critical && VCFG.effort_critical ? { effort: VCFG.effort_critical } : {}
-  const second = cs.critical && XF_JUDGES ? judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN).catch(() => []) : null
+  // The second judge and each settling judge run after the first, one at a time: under run-local.mjs a batch holds one
+  // of --slots, and a second CLI started inside it would run past that bound.
+  const second = cs.critical && XF_JUDGES ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN) : null
   const got = await judgeOnce(cs, `judge-${tag}`, label, own)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   for (let k = 1; left.length && !DISK_LOW; k++) {
@@ -665,26 +667,41 @@ async function judgeGroup(cs, tag) {
     if (!more.length) break
     got.push(...more); left = left.filter(c => !more.some(v => v.index === c.index))
   }
-  const split = []
-  for (const s of second ? await second : []) {
+  const split = [], compared = new Set()
+  const seconds = second ? await second() : []
+  // A critical row the second judge left without a verdict, its call dead or the index omitted, was judged once: the
+  // result names it.
+  if (second) for (const c of cs.filter(c => !seconds.some(s => s.index === c.index))) {
+    SECOND_JUDGES.unjudged.push({ index: c.index, file: c.file, line: c.line })
+    log(`${label}: #${c.index} has no verdict from the second judge on ${XF}, so one judge settled it`)
+  }
+  for (const s of seconds) {
     const v = got.find(g => g.index === s.index)
     // A candidate only the second judge settled takes its verdict, as round assemble reads it.
     if (!v) { if (left.some(c => c.index === s.index)) { got.push(s); left = left.filter(c => c.index !== s.index) } continue }
+    // A second judge returning one index twice is compared once, so one settle judge owns settle-<batch>-<index>.
+    if (compared.has(s.index)) continue
+    compared.add(s.index)
+    // A judge stopped at the disk floor ran nothing, so its placeholder neither agrees nor disagrees.
+    if ([v, s].some(x => diskLow(x.tried) || diskLow(x.evidence))) continue
     if (v.state === s.state) { SECOND_JUDGES.agreed++; continue }
+    // A second judge that could not build the check demotes nothing: only its CONFIRMED or REFUTED disagrees.
+    if (!['CONFIRMED', 'REFUTED'].includes(s.state)) { SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled: v.state }); continue }
     split.push([v, s])
   }
   // A disagreement goes to a fresh judge of the first one's model, handed both verdicts with their reasons, which settles
   // it with a run of its own into settle-<batch>-<index>.json; a row it leaves unsettled ships PLAUSIBLE naming both.
-  await Promise.all(split.map(async ([v, s]) => {
+  for (const [v, s] of split) {
     const why = x => `${x.state}: ${x.tldr || ''} ${x.details || ''} ${x.how ? `Run: ${x.how}` : ''}`.trim()
     const note = `Two judges disagree on this candidate, and you settle it with a run of your own. The first judge read ${why(v)}\nThe second judge, of another model family, read ${why(s)}\nWeigh both reasons and their evidence, then run the check that decides. Where no run decides it, return PLAUSIBLE.`
-    const [r] = await judgeOnce(cs.filter(c => c.index === v.index), `settle-${tag}-${v.index}`, uniq(`${label}:settle`), own, note)
+    // A disk under the floor stops every later judge, a settling one too: the row ships unsettled.
+    const [r] = DISK_LOW ? [] : await judgeOnce(cs.filter(c => c.index === v.index), `settle-${tag}-${v.index}`, uniq(`${label}:settle`), own, note)
     const settled = r && ['CONFIRMED', 'REFUTED'].includes(r.state) ? r.state : null
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
     log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge settles it ${settled}` : 'no run settles it, so it ships PLAUSIBLE'}`)
     if (settled) Object.assign(v, r)
     else Object.assign(v, { state: 'PLAUSIBLE', details: `${v.details || ''} The two judges disagree: the first reads ${v.state}, the second-family judge ${s.state}: ${s.tldr || ''}`.trim() })
-  }))
+  }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }
 // The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
@@ -739,13 +756,14 @@ const batches = cs => {
 // args.plan_only: cut the bundles, pack the finders and count the judges' batches, then stop, launching no agent.
 // scripts/review-plan.py prices a round from this return rather than mirroring the runner. The judges are counted at
 // the ceiling, a candidate on every changed code file, cut by batches() as a real round's are; the cross-family
-// finders' candidates join the same union, on the same files.
+// finders' candidates join the same union, on the same files. A critical batch counts its second judge too where a
+// cross-family finder runs; a third judge per disagreement is not counted, its rate unmeasured.
 if (A.plan_only === true) {
   const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
   return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical })),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
       ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), bounds: !!f.bounds } : {}) })),
-    judges: batches(ceiling(BUNDLES.flatMap(u => u.code))).length,
+    judges: batches(ceiling(BUNDLES.flatMap(u => u.code))).reduce((n, b) => n + (b.critical && XF_JUDGES ? 2 : 1), 0),
     table: FINDERS.map(ROW).join('\n') }
 }
 // The reflector's groups, a member kept only where its file and line are its number's, and groups sharing a member
@@ -899,7 +917,7 @@ const RESULT = { target: A.target, sha: A.sha, shape_name: SHAPE_NAME, bundles: 
   ...(THIN.length ? { thin: THIN } : {}),
   ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
   ...(OTHER_BUGS.length ? { other_bugs: OTHER_BUGS } : {}),
-  ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length ? { second_judges: SECOND_JUDGES } : {}),
+  ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length || SECOND_JUDGES.unjudged.length ? { second_judges: SECOND_JUDGES } : {}),
   sweep: `./scripts/round-sweep.sh ${A.head_worktree} ${A.scratch}` }
 // A disclosure stops the round's draft, per Disclosures and older defects: nothing is drafted for the author, and the
 // finding goes to the user alone at the top of the handover with no repro steps; round assemble exits 3 on it too.

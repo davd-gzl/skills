@@ -579,7 +579,7 @@ test('a critical batch\'s judge runs at xhigh beside a second judge on the cross
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))
   assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
     ['judge:a.go:A-lines+removed', undefined, 'xhigh'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
-  assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [] })
+  assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
   assert.deepEqual(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'no critical bundle, no second judge')
   assert.deepEqual(judges(await go(nargs({ stages: XFS(), preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 1, 'light runs no cross-family model')
 })

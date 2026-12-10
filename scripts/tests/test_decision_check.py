@@ -79,7 +79,7 @@ class Check(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
-    def run_in(self, record, *args, staged=None):
+    def run_in(self, record, *args, staged=None, spec_staged=SPEC):
         with tempfile.TemporaryDirectory() as root:
             if record is not None:
                 Path(root, 'workspace.json').write_text(json.dumps({'user_decisions': 'd.md'}))
@@ -92,6 +92,10 @@ class Cli(unittest.TestCase):
                 subprocess.run(['git', 'init', '-q', root], check=True)
                 subprocess.run(['git', '-C', root, 'add', 'd.md'], check=True)
                 Path(root, 'd.md').write_text(record)
+                if spec_staged is not None:
+                    Path(root, 'spec.md').write_text(spec_staged)
+                    subprocess.run(['git', '-C', root, 'add', 'spec.md'], check=True)
+                    Path(root, 'spec.md').write_text(SPEC)
             return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True,
                                   env={**os.environ, 'WORKSPACE_ROOT': root})
 
@@ -104,6 +108,12 @@ class Cli(unittest.TestCase):
         broken = RECORD.replace('"one bundle each"', '```\ncode\n```\n"one bundle each"')
         self.assertEqual(self.run_in(RECORD, '--staged', staged=broken).returncode, 1)
         self.assertEqual(self.run_in(broken, '--staged', staged=RECORD).returncode, 0)
+
+    def test_staged_reads_each_source_from_the_index_too(self):
+        untracked = self.run_in(RECORD, '--staged', staged=RECORD, spec_staged=None)
+        self.assertIn('the source spec.md is no file', untracked.stdout)
+        unstaged = self.run_in(RECORD, '--staged', staged=RECORD, spec_staged='Nothing said yet.\n')
+        self.assertIn('"cheap means one model" is in none of its linked sources', unstaged.stdout)
 
 
 if __name__ == '__main__':

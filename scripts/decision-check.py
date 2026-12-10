@@ -20,8 +20,9 @@ and kept in no file is checked by no one, so its entry says no more than it.
 Exit 1 naming each entry whose heading, Date line, scope, quote or source breaks
 the format, a quote its linked files do not hold among them, each fence in the
 record and each other heading after the first entry; 0 when none does; 2 when the record cannot
-be read. --staged reads the record from git's index, as the pre-commit hook does
-on a commit staging it.
+be read. --staged reads the record, and each source its repository tracks, from
+git's index, as the pre-commit hook does on a commit staging it: a source left
+untracked there is no file.
 """
 import argparse
 import json
@@ -52,8 +53,30 @@ def entries(text):
             block.append(line)
 
 
-def problems(text, base, projects):
-    """One line per way the record breaks the format, naming the entry."""
+def on_disk(path):
+    """The text of the file at path, None where there is none."""
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        return fh.read()
+
+
+def in_index(root):
+    """A source reader for --staged: a file of root's repository as git's index holds it, None where the index
+    holds none and the file sits untracked in it; a file of another repository or none, from the disk."""
+    def read(path):
+        rel = os.path.relpath(path, root)
+        shown = subprocess.run(['git', '-C', root, 'show', f':{rel}'], capture_output=True, text=True)
+        if shown.returncode == 0:
+            return shown.stdout
+        untracked = subprocess.run(['git', '-C', root, 'ls-files', '--others', '--exclude-standard', '--', rel],
+                                   capture_output=True, text=True).stdout.strip()
+        return None if untracked else on_disk(path)
+    return read
+
+
+def problems(text, base, projects, source=on_disk):
+    """One line per way the record breaks the format, naming the entry; source(path) reads a linked file."""
     out, seen, started, read = [], set(), False, {}
     for n, line in enumerate(text.splitlines(), 1):
         started = started or line.startswith('## ')
@@ -79,9 +102,8 @@ def problems(text, base, projects):
             out.append(f'{eid}: no `— ` line saying where the words came from')
         files = [f.split('#')[0] for l in sources for f in LINK.findall(l) if '://' not in f and f.split('#')[0]]
         for f in files:
-            if f not in read and os.path.isfile(os.path.join(base, f)):
-                with open(os.path.join(base, f), encoding='utf-8', errors='replace') as fh:
-                    read[f] = ' '.join(fh.read().split())
+            if f not in read and (held := source(os.path.join(base, f))) is not None:
+                read[f] = ' '.join(held.split())
             if f not in read:
                 out.append(f'{eid}: the source {f} is no file')
         held = ' '.join(read.get(f, '') for f in files)
@@ -111,7 +133,8 @@ def main():
         return 2
     proj = os.path.join(base, 'projects')
     projects = {d for d in os.listdir(proj) if os.path.isdir(os.path.join(proj, d))} if os.path.isdir(proj) else set()
-    found = problems(text, os.path.dirname(os.path.join(base, rel)), projects)
+    found = problems(text, os.path.dirname(os.path.join(base, rel)), projects,
+                     in_index(base) if args.staged else on_disk)
     for p in found:
         print(f'{rel}: {p}')
     return 1 if found else 0

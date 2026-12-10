@@ -38,7 +38,9 @@ the run's return as `<round dir>/result.json`. Run steps 9 to 14 from it.
   3, ends the round there**: write the return's `disclosure` list to
   `<round dir>/disclosure.json` as `{"disclosures": [...]}`, so the post's
   lock reads it, and return with the finding alone at the top of the report
-  and no repro steps.
+  and no repro steps. A `disclosure` list under `args.disclosure_in_review`,
+  with no `stopped`, ends nothing: the draft carries each, per *Disclosures
+  and older defects* in `skills/review.md`.
 - Any other `stopped` return goes back to the session at once, which resumes
   the run per *The run's return* in `skills/review.md`.
 - Its `other_bugs`, real bugs a judge met that no candidate named, go in

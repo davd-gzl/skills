@@ -148,7 +148,10 @@ the workspace's own files.
    ordinary review output. Otherwise every artifact, a fix branch included,
    stays in a private tree, the
    decision goes to the user before anything is written, and no public file,
-   commit message or path names the disclosure repository. The write-up shape
+   commit message or path names the disclosure repository. A review round on a
+   repository the Invariant 6 list of *Invariant exceptions* in the workspace
+   `AGENTS.md` names carries one it meets in its draft, with no hold. The
+   write-up shape
    is `skills/archive/security-advisory-2026-09-04.md`.
 7. **Nothing claims AI authorship or discloses AI use.** No `Co-Authored-By` naming a model, no
    "Generated with", no "Assisted by AI", in a commit, body, issue, comment or

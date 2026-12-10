@@ -38,7 +38,8 @@ A verdict, filled:
 - Read another round's directory, or any other judge's verdicts.
 - Put repro steps on a finding that is exploitable in merged or deployed
   code: set `disclosure` true, keep the details to what the user loses, and
-  open your final message on the word `Disclosure`.
+  open your final message on the word `Disclosure`. Where the prompt says
+  disclosures post in review, set `disclosure` true and keep the repro.
 
 ## What you are handed
 

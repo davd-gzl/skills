@@ -40,7 +40,8 @@
 #
 # Five locks hold every post, a dry run's included. A round whose candidates/*.json or verdicts/*.json,
 # a critical pass's beside them included, carries "disclosure": true, or whose disclosure.json
-# ({"disclosures": [...]}, the master's copy of the runner's return) lists one, posts nothing; so does
+# ({"disclosures": [...]}, the master's copy of the runner's return) lists one, posts nothing, but on a repository
+# the workspace's workspace.json lists under disclosure_in_review, where it posts in the review; so does
 # a round named by --args with no candidates/ record, and one whose tests/ holds a symlink. The pull
 # request's head must be the commit the round directory names, and args.pr_head where --args is given.
 # On a round named by --args, every row ./scripts/prose-check.py prints for the draft must be fixed or
@@ -285,15 +286,21 @@ NC=${#C_PATH[@]}
 
 # A disclosure goes to the user before anything is written, per Invariant 6 of skills/core.md, so a round whose
 # record flags one anywhere, a critical pass's included, or whose disclosure.json, the master's copy of the runner's
-# return, lists one, posts nothing. A record that does not parse cannot be cleared.
+# return, lists one, posts nothing. A record that does not parse cannot be cleared. A repository the workspace's
+# workspace.json lists under disclosure_in_review is itself the private tree a disclosure goes to, so there the lock
+# reads the records for parsing alone; a workspace.json that cannot be read lists nothing.
+IN_REVIEW=""
+[ -z "$ROOT" ] || IN_REVIEW=$(python3 -I -c 'import json, sys; l = json.load(open(sys.argv[1])).get("disclosure_in_review"); print("yes" if isinstance(l, list) and sys.argv[2] in l else "")' \
+  "$ROOT/workspace.json" "$REPO" 2>/dev/null) || IN_REVIEW=""
 shopt -s nullglob
 RECORDS=("$DIR"/candidates/*.json "$DIR"/verdicts/*.json "$DIR"/critical-*/candidates/*.json "$DIR"/critical-*/verdicts/*.json)
 CANDIDATES=("$DIR"/candidates/*.json)
 shopt -u nullglob
 DISCLOSED=""; [ -e "$DIR/disclosure.json" ] && DISCLOSED=$DIR/disclosure.json
 if [ ${#RECORDS[@]} -gt 0 ] || [ -n "$DISCLOSED" ]; then
-  why=$(python3 -I - "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
+  why=$(python3 -I - "$IN_REVIEW" "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
 import json, sys
+in_review = sys.argv.pop(1) == 'yes'
 def flagged(x):
     if isinstance(x, dict):
         return x.get('disclosure') is True or any(flagged(v) for v in x.values())
@@ -309,11 +316,11 @@ if sys.argv[1]:
     listed = rec.get('disclosures') if isinstance(rec, dict) else None
     if err: bad.append(err)
     elif not isinstance(listed, list): bad.append(f'{sys.argv[1]} holds no "disclosures" list')
-    elif listed: bad.append(f'{sys.argv[1]} lists {len(listed)} disclosure(s)')
+    elif listed and not in_review: bad.append(f'{sys.argv[1]} lists {len(listed)} disclosure(s)')
 for f in sys.argv[2:]:
     rec, err = load(f)
     if err: bad.append(err)
-    elif flagged(rec): bad.append(f'{f} carries "disclosure": true')
+    elif flagged(rec) and not in_review: bad.append(f'{f} carries "disclosure": true')
 if bad:
     sys.exit('; '.join(bad))
 PY
@@ -474,7 +481,7 @@ fi
 # A carry-forward Body says earlier rounds confirmed "these"; with no inline comment and no Related:
 # bullet there are none, and the review posts a verdict over nothing.
 if [ "$NC" = 0 ] && grep -qiE 'earlier (review )?rounds confirmed these' <<<"$BODY_SECTION" \
-  && ! grep -qE '^[-*][[:space:]]+(\*\*)?Related( [a-z]+)?:' <<<"$BODY_SECTION"; then
+  && ! grep -qE '^[-*][[:space:]]+(\*\*)?Related( \(follow-up\))?( [a-z]+)?:' <<<"$BODY_SECTION"; then
   die "the Body carries forward what earlier rounds confirmed, but no inline section and no Related: bullet names any of it; name the findings, or post nothing. Nothing was posted."
 fi
 

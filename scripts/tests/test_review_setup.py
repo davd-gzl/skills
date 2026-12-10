@@ -18,7 +18,7 @@ class Setup(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.root = self.dir / 'ws'; self.root.mkdir()
         (self.root / 'workspace.json').write_text('{}\n')
-        self.stand_in_skills(); self.round_usage('[--evidence yes] [--combined yes]')
+        self.stand_in_skills(); self.round_usage('[--evidence yes] [--combined yes] [--disclosure-in-review yes]')
         self.head = self.dir / 'head'; self.head.mkdir()
         git(self.head, 'init', '-q')
         (self.head / 'a.go').write_text('package a\n\nfunc A() int { return 1 }\n'); git(self.head, 'add', '.'); git(self.head, 'commit', '-qm', 'base')
@@ -59,7 +59,7 @@ class Setup(unittest.TestCase):
     def round_sections(self, obj):
         # The shim answers round sections with obj, as the tool would print it, and the usage check as before.
         shim = self.root / 'skills' / 'scripts' / 'round'; real = self.root / 'skills' / 'scripts' / 'round.real'
-        shim.write_text(f'#!/bin/sh\nif [ "$1" = assemble ] && [ $# -eq 1 ]; then echo "round assemble <round dir> [--evidence yes] [--combined yes]"; exit 2; fi\n'
+        shim.write_text(f'#!/bin/sh\nif [ "$1" = assemble ] && [ $# -eq 1 ]; then echo "round assemble <round dir> [--evidence yes] [--combined yes] [--disclosure-in-review yes]"; exit 2; fi\n'
                         f"if [ \"$1\" = sections ]; then echo '{json.dumps(obj)}'; exit {1 if obj.get('unmapped') else 0}; fi\nexec \"{real}\" \"$@\"\n")
 
     def test_the_catalog_s_touched_sections_reach_the_args_and_the_finder_table(self):
@@ -221,6 +221,10 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn('has no --evidence: the round binary is stale; rebuild the tools', r.stderr)
         self.assertFalse(self.scratch.exists())
+        self.round_usage('[--evidence yes] [--combined yes]')
+        r = self.setup()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('has no --disclosure-in-review: the round binary is stale', r.stderr)
 
     def test_the_old_shape_s_options_are_refused(self):
         for gone in (('--solo',), ('--finders', '2'), ('--brief', 'x'), ('--config', 'scripts/workflows/review-pipeline.json'), ('--shape', 'solo')):
@@ -472,6 +476,11 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['pr_head'], '1' * 40)
         self.assertIn('pull request head 1111111111111111111111111111111111111111 differs from', r.stdout)
+        self.assertNotIn('disclosure_in_review', json.load(open(self.scratch / 'args.json')))
+        (self.root / 'workspace.json').write_text(json.dumps({'disclosure_in_review': ['o/r']}))
+        r = self.setup('--repo', 'o/r', '--target', '7', env={'PATH': f'{b}:{os.environ["PATH"]}'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['disclosure_in_review'], True)
 
     def test_an_early_exit_leaves_no_forge_read_running(self):
         # A forge whose pull request matches the head, so both background reads start, and whose every other call hangs;

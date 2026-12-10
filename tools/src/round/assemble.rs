@@ -1376,7 +1376,8 @@ fn same_head(opts: &HashMap<String, String>, read_head: impl Fn(&str) -> Result<
 /// rejected a verdict, or, under `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED.
 /// It exits 1 before writing anything when `--pr`'s head is not `--sha`, and 2 on a bad call.
 /// A candidate or a verdict carrying `disclosure` true writes nothing and exits 3: the round goes
-/// to the user before any draft, per Invariant 6.
+/// to the user before any draft, per Invariant 6, unless `--disclosure-in-review yes` says the
+/// repository is itself the private tree a disclosure goes to.
 pub fn assemble_cmd(args: &[String]) -> i32 {
     let opts = match options(args) {
         Ok(opts) => opts,
@@ -1539,7 +1540,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         .filter(|(_, v)| discloses(v))
         .map(|(path, _)| path.clone())
         .collect();
-    if !disclosed.is_empty() {
+    if !disclosed.is_empty() && !flag(&opts, "disclosure-in-review") {
         return Ok(Outcome { disclosed, ..Outcome::default() });
     }
     let tiers = match opts.get("risk") {
@@ -2284,6 +2285,25 @@ mod tests {
         let (round, _) = fixture("disclosure-false");
         fs::write(round.join("verdicts/sec.json"), r#"{"verdicts": [{"index": 8, "state": "REFUTED", "band": "Nit", "file": "pkg/a.go", "line": 3, "disclosure": false}]}"#).unwrap();
         assert_eq!(run_on(&round, &[]).0, 0, "disclosure false is no disclosure");
+    }
+
+    #[test]
+    fn a_disclosure_in_review_assembles_like_any_finding() {
+        let (round, _) = fixture("disclosure-in-review");
+        fs::write(
+            round.join("verdicts/sec.json"),
+            r#"{"verdicts": [{"index": 8, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 3, "disclosure": true}]}"#,
+        )
+        .unwrap();
+        let (code, claims, findings) = run_on(&round, &["--disclosure-in-review", "yes"]);
+        let (plain, _) = fixture("disclosure-in-review-plain");
+        fs::write(
+            plain.join("verdicts/sec.json"),
+            r#"{"verdicts": [{"index": 8, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(code, run_on(&plain, &[]).0, "the same exit as the finding without the flag");
+        assert!(!claims.is_empty() && !findings.is_empty(), "both are written");
     }
 
     #[test]

@@ -178,6 +178,20 @@ trap into `projects/<repo>/AGENTS.md` per *A project's file* in
 by no command: a finding never goes there, since a private target named in it
 is disclosed.
 
+Where the consumer's `AGENTS.md` asks for hotfixes, a bug in the workflow's
+own rules or tooling, a rule, a script or a hook doing other than it says,
+gets a hotfix once `todo` has filed its issue or found an open one naming it.
+The hotfix is a session the user can open, which this session starts and
+names in its reply, one a bug, and never this session's own work nor a
+subagent's: it cuts a branch from the default branch of the repository the
+fix lands in and ends in a pull request, whatever a consumer rule says of
+landing there without one. Its push and its pull request go up as that
+repository's standing word allows, else wait for `push` and `post`, and the
+session reports the link back. None starts in a turn answering a request for
+ideas, nor for a fix that waits on a run or a capability not yet there. A gap
+in a guard, the publish gate, a scrub or a git hook, one that lets through
+what it should stop, goes to the user instead.
+
 A harness
 adapter beside `AGENTS.md` holds the
 imports and no rule, `@skills/core.md`, `@skills/consent.md`, `@AGENTS.md` and `@skills/claims.md`. A subagent inherits every import and re-reads it on every call, so what

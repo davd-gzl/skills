@@ -760,5 +760,164 @@ esac
         self.setup()
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['head_worktree'], str(self.head), 'a Claude second finder reads the trees as they are')
 
+    def own_forge(self, tip, author='me'):
+        """A forge where the pull request's author is the given login, signed in as me, its base's tip at tip."""
+        b = self.dir / 'fakebin'; b.mkdir(exist_ok=True)
+        head = git(self.head, 'rev-parse', 'HEAD')
+        (b / 'gh').write_text(f'''#!/bin/sh
+case "$*" in
+  "pr view"*) echo "{author} fix/x {head} {tip} a title";;
+  "api user"*) echo me;;
+  "api repos/"*) echo 0;;
+  "pr list"*|"search prs"*) echo '[]';;
+esac
+''')
+        (b / 'gh').chmod(0o755)
+        return {'PATH': f'{b}:{os.environ["PATH"]}'}
+
+    def own_round(self, n, *extra, tip=None, author='me', name=None, loop=True):
+        """Setup over round n of the own-PR slug, a loop round unless loop is false, the round directory a passing run
+        made removed again."""
+        env = self.own_forge(tip or git(self.head, 'rev-parse', 'HEAD~1'), author)
+        rd = self.root / 'projects' / 'demo' / 'reviews' / 'own' / (name or f'{n}-{git(self.head, "rev-parse", "HEAD")[:8]}')
+        made = not rd.exists()
+        r = self.setup('--repo', 'o/r', '--target', '7', '--round-dir', str(rd.relative_to(self.root)), *(['--loop'] if loop else []), *extra, env=env)
+        if made: shutil.rmtree(rd, True)
+        return r
+
+    def earlier(self, k, loop=True):
+        """An earlier round k in the own-PR slug, marked as the loop's unless loop is false."""
+        d = self.root / 'projects' / 'demo' / 'reviews' / 'own' / f'{k}-abcdef{k}'; d.mkdir(parents=True)
+        if loop: (d / 'loop').write_text('')
+        return d
+
+    def test_the_loop_s_first_round_behind_its_base_is_refused_and_a_later_one_says_so(self):
+        moved = git(self.head, 'commit-tree', 'HEAD~1^{tree}', '-p', 'HEAD~1', '-m', 'the base moved')
+        r = self.own_round(1, tip=moved)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('1 commit behind its base', r.stderr)
+        r = self.own_round(1, tip='2' * 40)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('not in this clone: fetch it', r.stderr)
+        r = self.own_round(1)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('own-PR loop: round 1 of at most 5', r.stdout)
+        # A fix's own round, step 10 of Fix, carries no --loop: no count, no check, whatever its base.
+        r = self.own_round(1, tip=moved, loop=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('own-PR loop', r.stdout)
+        self.assertNotIn('behind its base', r.stdout)
+        # Nor does it make the loop's first round a later one.
+        self.earlier(1, loop=False)
+        r = self.own_round(2, tip=moved)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('1 commit behind its base', r.stderr)
+        # A later loop round on the last round's head, not the base, still measures the head against the tip.
+        self.earlier(2)
+        snap = self.dir / 'snapshot'; git(self.head, 'worktree', 'add', '-q', '--detach', str(snap), 'HEAD')
+        (self.head / 'a.go').write_text('package a\n\nfunc A() int { return 3 }\n'); git(self.head, 'commit', '-qam', 'the fix')
+        self.base = snap
+        r = self.own_round(3, tip=moved)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('own-PR loop: round 2 of at most 5', r.stdout)
+        self.assertIn('1 commit behind its base', r.stdout)
+
+    def test_a_loop_round_marks_its_directory(self):
+        rd = self.root / 'projects' / 'demo' / 'reviews' / 'own' / f'1-{git(self.head, "rev-parse", "HEAD")[:8]}'
+        r = self.setup('--repo', 'o/r', '--target', '7', '--round-dir', str(rd.relative_to(self.root)), '--loop',
+                       env=self.own_forge(git(self.head, 'rev-parse', 'HEAD~1')))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((rd / 'loop').is_file())
+
+    def test_a_loop_round_past_the_cap_waits_for_the_user_s_word(self):
+        slug = self.root / 'projects' / 'demo' / 'reviews' / 'own'
+        for k in range(1, 6): self.earlier(k)
+        r = self.own_round(6)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('round 6', r.stderr)
+        self.assertIn('--past-cap', r.stderr)
+        r = self.own_round(6, '--past-cap')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # A critical pass closing the fifth round is the sixth.
+        (slug / '5-abcdef5' / 'claims.md').write_text('# Claims\n')
+        r = self.own_round(5, '--preset', 'critical', '--topic', 'A never returns zero', name='5-abcdef5')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('round 6', r.stderr)
+        # A loop's critical pass inside a round counts as a round of its own.
+        shutil.rmtree(slug / '5-abcdef5'); (slug / '4-abcdef4' / 'critical-1').mkdir(); (slug / '4-abcdef4' / 'critical-1' / 'loop').write_text('')
+        r = self.own_round(5)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('round 6', r.stderr)
+        # Rounds no --loop marked, a fix's own, count for nothing.
+        for k in range(1, 5): (slug / f'{k}-abcdef{k}' / 'loop').unlink()
+        r = self.own_round(5)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('own-PR loop: round 2 of at most 5', r.stdout)
+
+    def test_a_loop_round_without_a_round_dir_is_refused(self):
+        env = self.own_forge(git(self.head, 'rev-parse', 'HEAD~1'))
+        r = self.setup('--repo', 'o/r', '--target', '7', '--loop', env=env)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('--round-dir', r.stderr)
+        r = self.setup('--repo', 'o/r', '--target', '7', env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def machinery(self, base_touches=False, consumer=False):
+        """A skills head whose branch adds a line to scripts/workflows/run-local.mjs, or, with base_touches, a branch
+        touching no script whose base worktree sits on a newer base that does; with consumer, a workspace whose
+        scripts/review-setup.sh links into its skills/."""
+        self.head = self.dir / 'head2'; self.head.mkdir()
+        git(self.head, 'init', '-q')
+        (self.head / 'scripts' / 'workflows').mkdir(parents=True)
+        (self.head / 'scripts' / 'workflows' / 'run-local.mjs').write_text('// runner\n')
+        (self.head / 'tools').mkdir(); (self.head / 'tools' / 'Cargo.toml').write_text('[package]\n')
+        if consumer:
+            (self.head / 'skills' / 'scripts').mkdir(parents=True); (self.head / 'skills' / 'scripts' / 'review-setup.sh').write_text('# setup\n')
+            (self.head / 'scripts' / 'review-setup.sh').symlink_to('../skills/scripts/review-setup.sh')
+        else: (self.head / 'scripts' / 'review-setup.sh').write_text('# setup\n')
+        (self.head / 'a.go').write_text('package a\n'); git(self.head, 'add', '.'); git(self.head, 'commit', '-qm', 'base')
+        start = git(self.head, 'rev-parse', 'HEAD')
+        if base_touches:
+            (self.head / 'scripts' / 'workflows' / 'run-local.mjs').write_text('// runner, newer\n'); git(self.head, 'commit', '-qam', 'newer base')
+            newer = git(self.head, 'rev-parse', 'HEAD'); git(self.head, 'checkout', '-q', start)
+            git(self.head, 'checkout', '-qb', 'branch')
+            (self.head / 'a.go').write_text('package a\n\nfunc A() {}\n'); git(self.head, 'commit', '-qam', 'head')
+            self.base = self.dir / 'base2'; git(self.head, 'worktree', 'add', '-q', str(self.base), newer)
+        else:
+            (self.head / 'scripts' / 'workflows' / 'run-local.mjs').write_text('// runner, changed\n'); git(self.head, 'commit', '-qam', 'head')
+            self.base = self.dir / 'base2'; git(self.head, 'worktree', 'add', '-q', str(self.base), start)
+
+    def test_a_change_to_the_review_scripts_runs_the_branch_s_own_copy(self):
+        self.machinery()
+        r = self.own_round(1, tip=git(self.head, 'rev-parse', 'HEAD~1'))
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn(f'{self.head}/scripts/review-setup.sh', r.stderr)
+        # Someone else's pull request runs none of its own code, even under a forced --own-pr yes.
+        r = self.own_round(1, '--own-pr', 'yes', tip=git(self.head, 'rev-parse', 'HEAD~1'), author='alice')
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_later_round_reading_one_fix_still_runs_the_branch_s_own_copy(self):
+        # The branch changed a script earlier; this round's base worktree is the last round's head, its fix touching a.go.
+        self.machinery()
+        start = git(self.head, 'rev-parse', 'HEAD~1')
+        snap = self.dir / 'last-head'; git(self.head, 'worktree', 'add', '-q', '--detach', str(snap), 'HEAD')
+        (self.head / 'a.go').write_text('package a\n\nfunc A() {}\n'); git(self.head, 'commit', '-qam', 'the fix')
+        self.base = snap
+        self.earlier(1)
+        r = self.own_round(2, tip=start)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('review machinery', r.stderr)
+
+    def test_a_workspace_s_own_scripts_are_not_the_review_machinery(self):
+        self.machinery(consumer=True)
+        r = self.own_round(1, tip=git(self.head, 'rev-parse', 'HEAD~1'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_newer_base_s_script_change_is_not_the_branch_s(self):
+        self.machinery(base_touches=True)
+        r = self.own_round(1, tip=git(self.head, 'rev-parse', 'HEAD~1'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('review machinery', r.stderr)
+
 
 if __name__ == '__main__': unittest.main()

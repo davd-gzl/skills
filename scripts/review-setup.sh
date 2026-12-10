@@ -9,7 +9,7 @@
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
-#       [--critical-path] [--coverage]
+#       [--critical-path] [--coverage] [--loop] [--past-cap]
 #
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
@@ -34,6 +34,13 @@
 # [{group, topics}], and args.topics still every topic in the order given; each group runs one bound finder carrying
 # its topics alone, and a topic before any --group runs a finder of its own. --own-pr auto, the default, sets
 # args.own_pr where the pull request's author is the account gh is signed in as, per Own PR in skills/review.md.
+# --loop names a round of the own-PR loop in review/own-pr.md: it needs --round-dir, writes a `loop` file in the round's
+# directory, and counts the marked rounds of the change, every slug and each critical pass included, against the loop's
+# cap of five: a sixth runs only with --past-cap, the user's word. The loop's first round refuses a head behind its
+# base's tip, or a tip the clone lacks, but under --own-commits; a later one prints how far behind. Where the
+# signed-in login wrote the pull request and its diff changes scripts/ or tools/ of a skills checkout, setup refuses to
+# run any copy but the head's own. Run from a skills head's own scripts/, it builds that head's round binary, and its
+# `:: args at` line names the run-local.mjs to launch.
 # --own-commits names the pull request's own commits where no base isolates them, a stack on an open parent whose head
 # moved: the plan and the risk table then measure those commits' diffs alone. --gradle-warm names the unit
 # test task a head worktree carrying gradlew runs once in the background, testDebugUnitTest unless named, so the
@@ -52,10 +59,12 @@
 # -h or --help prints this text and exits 0.
 #
 # Exit codes: 0, setup done and args.json written; 1, a missing positional argument, or a step it runs failed,
-# blank-comments.py, round risk, review-plan.py, an own commit that does not apply, a
+# blank-comments.py, round risk, review-plan.py, the head's cargo build, an own commit that does not apply, a
 # round directory numbered off the slug's rounds or a change whose rounds sit under another slug, each with its output on stderr; 2,
 # a refusal before or while writing, with its reason on stderr: no workspace found, a scratch under /tmp, an unknown argument or preset,
 # a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor,
+# --loop with no --round-dir, a loop round past its cap, or behind its base or lacking its tip on the loop's first round,
+# a change to the review scripts run from another copy of them,
 # no DISK_MB in the runner, an own commit that resolves to nothing, a <scratch>/trees holding what setup did not put
 # there, or a prebuilt gno whose GNOROOT is gone or outside the head.
 set -euo pipefail
@@ -64,11 +73,12 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # Never a directory merely holding skills/scripts/: a nested worktree or a tree under review can hold one.
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-setup: no workspace: set WORKSPACE_ROOT, call this through the workspace's scripts/ link, or run inside the workspace mounting this skills checkout" >&2; exit 2; }
 cd "$ROOT"
+ALL_ARGS=("$@")
 HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]; --help for them}; BASE_WT=${2:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; SCRATCH=${3:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; shift 3
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; COVERAGE=""
+PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; COVERAGE=""; PAST_CAP=""; LOOP=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -93,6 +103,8 @@ while [ $# -gt 0 ]; do
     --notes) NOTES=$2; shift 2;;
     --blind) BLIND=1; shift;;
     --coverage) COVERAGE=1; shift;;
+    --past-cap) PAST_CAP=1; shift;;
+    --loop) LOOP=1; shift;;
     --critical-path) CRITICAL_PATH=1; PLAN_X+=(--critical-path); shift;;
     --analyzers) ANALYZERS=$(realpath "$2"); shift 2;;
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
@@ -105,11 +117,15 @@ case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET';
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
-# it, so the evidence gate would fail open: such a binary stops the launch.
+# it, so the evidence gate would fail open: such a binary stops the launch. A skills head reviewed by its own copy builds
+# its round binary first, which cargo leaves as it is where nothing the binary needs moved.
+if [ "$(cd "$HEAD_WT/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && [ -f "$HEAD_WT/tools/Cargo.toml" ]; then
+  cargo build --release -q --manifest-path "$HEAD_WT/tools/Cargo.toml" >&2 || { echo "review-setup: cargo build of $HEAD_WT/tools failed" >&2; exit 1; }
+fi
 usage=$("$HERE/round" assemble 2>&1 || true)
-grep -q -- '--evidence yes' <<<"$usage" || { echo "review-setup: round assemble has no --evidence: the round binary is stale; rebuild the tools, cargo build --release --manifest-path skills/tools/Cargo.toml, then re-run" >&2; exit 2; }
+grep -q -- '--evidence yes' <<<"$usage" || { echo "review-setup: round assemble has no --evidence: the round binary is stale; rebuild the tools, cargo build --release --manifest-path $(dirname "$HERE")/tools/Cargo.toml, then re-run" >&2; exit 2; }
 # A binary built before --disclosure-in-review ignores it and exits 3 on a disclosure the consumer posts in review.
-grep -q -- '--disclosure-in-review yes' <<<"$usage" || { echo "review-setup: round assemble has no --disclosure-in-review: the round binary is stale; rebuild the tools, cargo build --release --manifest-path skills/tools/Cargo.toml, then re-run" >&2; exit 2; }
+grep -q -- '--disclosure-in-review yes' <<<"$usage" || { echo "review-setup: round assemble has no --disclosure-in-review: the round binary is stale; rebuild the tools, cargo build --release --manifest-path $(dirname "$HERE")/tools/Cargo.toml, then re-run" >&2; exit 2; }
 # Each judge returns at once under the runner's DISK_MB floor. Setup checks the scratch filesystem against it before its
 # first write and again after its last, the blanked head copy included, so a disk under it stops the launch rather than
 # the judge; the finders' worktrees, about 150 MB each, still come after both checks. The floor is read from the
@@ -133,9 +149,11 @@ case "$TARGET" in \#[0-9]*|[0-9]*) [ -n "$REPO" ] && [ -z "${TARGET//[#0-9]/}" ]
 # args.pr_head, what a later read of the forge is compared with to see whether another push moved it mid-round.
 # The number is the target's first #<n>, so a target carrying its title after the number still resolves.
 n=$(printf '%s' "$TARGET" | grep -oE '#[0-9]+' | head -1 | tr -d '#' || true)
-[ -n "$n" ] || n=$(printf '%s' "$TARGET" | grep -oE '[0-9]+$' || true); author=""; BRANCH=""; PR_HEAD=""; title=""
+[ -n "$n" ] || n=$(printf '%s' "$TARGET" | grep -oE '[0-9]+$' || true); author=""; BRANCH=""; PR_HEAD=""; title=""; BASE_TIP=""
 if [ -n "$REPO" ] && [ -n "$n" ]; then
-  read -r author BRANCH PR_HEAD title < <(gh pr view "$n" -R "$REPO" --json author,headRefName,headRefOid,title --jq '.author.login + " " + .headRefName + " " + .headRefOid + " " + .title' 2>/dev/null || true) || true
+  read -r author BRANCH PR_HEAD BASE_TIP title < <(gh pr view "$n" -R "$REPO" --json author,headRefName,headRefOid,baseRefOid,title --jq '.author.login + " " + .headRefName + " " + .headRefOid + " " + .baseRefOid + " " + .title' 2>/dev/null || true) || true
+  # A forge answering no base tip leaves the title's first word there.
+  [[ $BASE_TIP =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { title="$BASE_TIP${title:+ $title}"; BASE_TIP=""; }
 fi
 [ -n "$BRANCH" ] || BRANCH=$(git -C "$HEAD_WT" symbolic-ref --short -q HEAD || true)
 # The forge's other answers are read in the background while the local steps run, each drained where it is used.
@@ -154,14 +172,18 @@ exec {threads_fd}< <(
   fi)
 threads_pid=$!
 # Own PR: the round stops at findings.md where the reviewer wrote the target.
-if [ "$OWN_PR" = auto ]; then
-  OWN_PR=no
-  if [ -n "$REPO" ] && [ -n "$n" ]; then
-    me=$(gh api user --jq .login 2>/dev/null || true)
-    [ -n "$author" ] && [ "$author" = "$me" ] && OWN_PR=yes
-    echo ":: author ${author:-unknown}, signed in as ${me:-unknown}: own pull request $OWN_PR"
-  fi
+# AUTHORED is the forge's answer alone, since --own-pr yes can be forced on someone else's pull request.
+AUTHORED=no
+if [ -n "$REPO" ] && [ -n "$n" ]; then
+  me=$(gh api user --jq .login 2>/dev/null || true)
+  [ -n "$author" ] && [ "$author" = "$me" ] && AUTHORED=yes
 fi
+if [ "$OWN_PR" = auto ]; then
+  OWN_PR=$AUTHORED
+  [ -z "$REPO" ] || [ -z "$n" ] || echo ":: author ${author:-unknown}, signed in as ${me:-unknown}: own pull request $OWN_PR"
+fi
+# The own-PR loop's round count and cap need the round's directory, and so does a refusal on its first round.
+[ -z "$LOOP" ] || [ -n "$ROUND_DIR" ] || { echo "review-setup: a --loop round is counted against the loop's cap in review/own-pr.md, so pass --round-dir" >&2; exit 2; }
 # A prebuilt gno finds its standard library through GNOROOT, else through the source path compiled into it, so a binary
 # whose build worktree was removed fails every gno test on the stdlib. The root is resolved here and pinned in toolchain_env.
 GNOROOT_PIN=""
@@ -215,6 +237,28 @@ fi
 # args.pr names the pull request at the head the round reads; a snapshot round carries none.
 PR_REF=""; [ -n "$PR_HEAD" ] && [ "$PR_HEAD" = "$HEAD_SHA" ] && PR_REF="$REPO#$n"
 BASE_SHA=$(git -C "$BASE_WT" rev-parse HEAD)
+# A change to the review machinery reviewed by the workspace's older copy of it never runs the code under review. Only
+# on a pull request the signed-in login wrote: anyone else's scripts are code setup must not run. Three dots, since a base
+# worktree on a newer base would list that base's own script changes.
+# The master's own steps, round stop among them, still run the workspace's copies.
+# A skills checkout holds its tools/ and its own setup; a consumer's scripts/ links its setup into skills/.
+if [ "$AUTHORED" = yes ] && [ -f "$HEAD_WT/tools/Cargo.toml" ] && [ -f "$HEAD_WT/scripts/review-setup.sh" ] && [ ! -L "$HEAD_WT/scripts/review-setup.sh" ]; then
+  # The pull request's whole diff, from the base's tip where the clone holds it: a later loop round's base worktree is
+  # the last round's head, and a fix's own round's a snapshot, either of which hides the branch's earlier script edits.
+  from=$BASE_SHA
+  if [ -n "$BASE_TIP" ] && git -C "$HEAD_WT" cat-file -e "$BASE_TIP^{commit}" 2>/dev/null; then from=$BASE_TIP; fi
+  machinery=$(git -C "$HEAD_WT" diff --name-only "$from...$HEAD_SHA" -- scripts tools)
+  if [ -n "$machinery" ] && [ "$(cd "$HEAD_WT/scripts" && pwd -P)" != "$HERE" ]; then
+    echo "review-setup: this change edits the review machinery, $(head -3 <<<"$machinery" | paste -sd, -), and setup runs the copy in $HERE; run the head's own: WORKSPACE_ROOT=$ROOT $(cd "$HEAD_WT" && pwd -P)/scripts/review-setup.sh $(printf '%q ' "${ALL_ARGS[@]}")" >&2; exit 2
+  fi
+fi
+# How far the head is behind its base's tip, for the own-PR loop, which merges the base before its first round. Only
+# on a --loop round: the head against the tip, whatever the base worktree, which a later round sets to the last head.
+BEHIND=""
+if [ -n "$LOOP" ] && [ -n "$BASE_TIP" ]; then
+  if git -C "$HEAD_WT" cat-file -e "$BASE_TIP^{commit}" 2>/dev/null; then BEHIND=$(git -C "$HEAD_WT" rev-list --count "$HEAD_SHA..$BASE_TIP")
+  else BEHIND=unfetched; fi
+fi
 mkdir -p "$SCRATCH"
 echo ":: head $HEAD_SHA base $BASE_SHA"
 [ -n "$PR_HEAD" ] && [ "$PR_HEAD" != "$HEAD_SHA" ] && echo ":: pull request head $PR_HEAD differs from the head worktree's $HEAD_SHA"
@@ -293,7 +337,8 @@ fi
 # pull request; a slug made before the pull request had a number carries no link, so a round whose claims heading opens
 # on the head branch's name, or whose sha is an ancestor of the head that the base does not hold, is the same change;
 # under --own-commits the parent their run sits on is a base too, so a stacked parent's rounds are not this change's.
-BLIND="$BLIND" python3 - "$REPO" "$TARGET" "$ROUND_DIR" "$HEAD_WT" "$HEAD_SHA" "$BASE_SHA" "$BRANCH" "$DIFF_BASE" <<'PY' || exit 1
+BLIND="$BLIND" LOOP="$LOOP" PRESET="$PRESET" PAST_CAP="$PAST_CAP" BEHIND="$BEHIND" BASE_TIP="$BASE_TIP" OWN_COMMITS="${OWN[*]-}" \
+  python3 - "$REPO" "$TARGET" "$ROUND_DIR" "$HEAD_WT" "$HEAD_SHA" "$BASE_SHA" "$BRANCH" "$DIFF_BASE" <<'PY' || exit $?
 import glob, os, re, subprocess, sys
 repo, target, round_dir, head_wt, head, base, branch, own_base = sys.argv[1:]
 own = os.path.realpath(os.path.dirname(round_dir.rstrip('/'))) if round_dir else None
@@ -360,6 +405,27 @@ if own:
         print(f'review-setup: {os.path.relpath(own)} holds rounds up to {top}, so this round is {top + 1}-<head sha>, not {name}', file=sys.stderr)
         sys.exit(1)
     print(f':: slug {os.path.relpath(own)}, ' + (f'earlier rounds {", ".join(sorted(slugs[own], key=num))}' if own in slugs else 'no earlier round of this change') + f'; this is round {top + 1}')
+    if os.environ['LOOP']:
+        # The own-PR loop's count, per review/own-pr.md: every round and critical pass of the change, in every slug,
+        # that a --loop setup marked, and this one. A fix's own round, step 10 of Fix in change.md, carries no mark.
+        loop = lambda d: os.path.isfile(os.path.join(d, 'loop'))
+        marked = lambda d: loop(d) + sum(loop(p) for p in glob.glob(os.path.join(d, 'critical-[0-9]*')))
+        dirs = [os.path.join(s, r) for s, rs in slugs.items() for r in rs]
+        # A critical pass closing round_dir counts round_dir too, which the slug check left out as this round's own.
+        passing = os.environ['PRESET'] == 'critical' and os.path.isfile(os.path.join(round_dir, 'claims.md'))
+        count = sum(map(marked, dirs + ([round_dir] if passing else []))) + 1
+        print(f':: own-PR loop: round {count} of at most 5, 3 where round stop names a mechanism an earlier round named')
+        if count > 5 and not os.environ['PAST_CAP']:
+            print(f'review-setup: this is round {count} of the own-PR loop, past its cap of five in review/own-pr.md; a further round runs only on the user\'s word, passed as --past-cap', file=sys.stderr)
+            sys.exit(2)
+        behind, tip = os.environ['BEHIND'], os.environ['BASE_TIP'][:9]
+        late = f'the head is {behind} commit{"" if behind == "1" else "s"} behind its base\'s tip {tip}' if behind not in ('', '0', 'unfetched') else \
+            f'the base\'s tip {tip} is not in this clone: fetch it' if behind == 'unfetched' else ''
+        # A stack named by its own commits sits on a parent that moved, which no merge of the base settles.
+        if late and count == 1 and not os.environ['OWN_COMMITS']:
+            print(f'review-setup: {late}; merge the base first, per Merging in skills/git.md, then re-run', file=sys.stderr)
+            sys.exit(2)
+        if late: print(f':: {late}')
 PY
 # Each step's own status, never the pipe's: `cmd | tail -1` exits with tail's 0, so a `round`
 # built before a subcommand existed printed the usage text and this script ran on past it.
@@ -434,7 +500,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -590,7 +656,10 @@ if preset == 'critical':
         args['critical_pass'] = max(done, default=0) + 1
     print(f":: critical: {'a pass closing ' + round_dir + ', recorded under critical-' + str(args['critical_pass']) + '/ inside it' if closed else 'no claims.md under the round directory, so a first round written there itself'}")
 # The round's directory exists before any agent runs: review-sandbox mounts it, and a finder writes its candidates there.
-os.makedirs(os.path.join(args['parent_round'], f"critical-{args['critical_pass']}") if args.get('parent_round') else args['round_dir'], exist_ok=True)
+rd = os.path.join(args['parent_round'], f"critical-{args['critical_pass']}") if args.get('parent_round') else args['round_dir']
+os.makedirs(rd, exist_ok=True)
+# The mark the next --loop setup counts this round by.
+if os.environ['LOOP']: open(os.path.join(rd, 'loop'), 'w').write('a round of the own-PR loop in review/own-pr.md\n')
 if os.environ.get('PR_HEAD'): args['pr_head'] = os.environ['PR_HEAD']
 if os.environ.get('PR_REF'): args['pr'] = os.environ['PR_REF']
 for k in ('notes', 'threads'):
@@ -658,7 +727,7 @@ if [ -z "$BLIND" ] && ls "$slug"/*/claims.md >/dev/null 2>&1; then
   fi
 fi
 "$HERE/workflows/args-script.py" "$SCRATCH/args.js" "$SCRATCH/args.json" "${PRIOR[@]}" >/dev/null
-echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug: pass ${PRIOR[*]} to run-local.mjs}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch per Launch in skills/review.md"
+echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug: pass ${PRIOR[*]} to run-local.mjs}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch per Launch in skills/review.md with this copy's runner: WORKSPACE_ROOT=$ROOT node $HERE/workflows/run-local.mjs"
 # A Gradle project's first unit test run downloads its dependencies and builds every module: on one Android project the first
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the

@@ -842,7 +842,7 @@ const found = f => () => runFinder(f).then(r => {
 })
 // The cross-family finders start outside parallel(): under run-local.mjs its slots are one FIFO, and a cross-family
 // finder holding one would queue the session's finders behind it. They hold slots of their own instead, as many as
-// run-local's --slots and never more than four, its default, so a change of many bundles never starts one CLI a bundle
+// run-local's --slots and never more than four, so a change of many bundles never starts one CLI a bundle
 // at once and a --slots 1 run never starts four. The reflector waits for both.
 const XF_SLOTS = Math.max(1, Math.min(4, Number(A.slots) || 4))
 let xfActive = 0

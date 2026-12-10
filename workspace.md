@@ -181,7 +181,9 @@ is disclosed.
 Where the consumer's `AGENTS.md` asks for hotfixes, a bug in the workflow's
 own rules or tooling, a rule, a script or a hook doing other than it says,
 gets a hotfix once `todo` has filed its issue or found an open one naming it.
-The hotfix is a session the user can open, which this session starts and
+Every such bug gets one, and nothing but a bug does: a feature, an
+improvement or a suggestion never takes a hotfix and waits for the user's
+word. The hotfix is a session the user can open, which this session starts and
 names in its reply, one a bug, and never this session's own work nor a
 subagent's: it cuts a branch from the default branch of the repository the
 fix lands in and ends in a pull request, whatever a consumer rule says of

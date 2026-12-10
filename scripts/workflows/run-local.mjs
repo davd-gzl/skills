@@ -5,14 +5,17 @@
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
 //   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe]
-//        [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js] [--keep-transcripts]
+//        [--sandbox | --keep-transcripts] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache]
+//
+// --keep-transcripts applies only without --sandbox: a sandboxed claude stage's session dies with the sandbox's home.
 //
 // A call's own opts.harness and opts.variants override --harness and --variants, so one run mixes CLIs;
 // sh(cmd) runs a shell step in args.head_worktree.
 //
 // Each CLI's environment, sandbox mounts, checks and launch live in cli/<harness>.mjs beside this file, loaded for
-// each CLI the round uses: cli/claude.mjs, cli/opencode.mjs and cli/vibe.mjs.
+// each CLI the round uses: cli/claude.mjs, cli/opencode.mjs and cli/vibe.mjs; cli/view.mjs is the view the last two
+// show a sandboxed stage on another provider's model.
 //
 // --sandbox runs each stage's CLI inside scripts/agent-sandbox.sh: the internet and nothing listening on this machine,
 // the CLI's own install and login and no GitHub or SSH credential, so git and gh have none to publish with, and the
@@ -56,7 +59,12 @@ const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', 'opencode')
 if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 'vibe'].includes(HARNESS)) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache] [--keep-transcripts]')
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache]')
+  process.exit(2)
+}
+// A sandboxed stage's home is the sandbox's own, gone when the stage ends with any session in it, whatever the CLI.
+if (argv.includes('--keep-transcripts') && argv.includes('--sandbox')) {
+  console.error('run-local: --keep-transcripts keeps no session under --sandbox: it sits in the sandbox\'s home, gone when the stage ends')
   process.exit(2)
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']

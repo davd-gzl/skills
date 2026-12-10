@@ -89,7 +89,8 @@ const DEFAULT_EFFORT = { planner: 'high', finder: 'xhigh', verifier: 'high' }
 const CORE = A.agent_type ? ['skills/core.md', 'skills/claims.md'] : []
 const stageOpts = stage => {
   const s = (A.stages && A.stages[stage]) || {}
-  return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage], ...(A.agent_type ? { agentType: A.agent_type } : {}) }
+  return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage], ...(s.harness ? { harness: s.harness } : {}),
+    ...(s.variants ? { variants: s.variants } : {}), ...(A.agent_type ? { agentType: A.agent_type } : {}) }
 }
 const RUNS_ON = stage => ((A.stages || {})[stage] || {}).model || A.model || 'the session model'
 // An agent's label ends on the model and effort it runs on, the options it launches with: find:pkg-conn:B-reach@opus-5-5/high.
@@ -120,10 +121,10 @@ const blind = BLIND
 const NO_WORDS = 'You get no pull request description, commit message, issue, thread or author claim, and you read none: no gh pr view, no gh api on the pull request or its issues, no git log, no git show of a commit, no git blame, and no round directory under any reviews/ tree. You judge what the code means, never what its author says it does.'
 // The project's own review notes, args.project_rules, a line of a finder's or a judge's handed list where setup wrote one.
 const NOTES = stage => (A.project_rules || {})[stage] ? `- The project's review notes: ${A.project_rules[stage]}. Where they and your skill differ on how to run the project's tests, the notes win.` : ''
-const PR_N = (String(A.target).match(/#(\d+)/) || [])[1]
+// The session reads the description before the launch, per Invariant 14 of skills/core.md: gh has no login in the sandbox.
 const DESCRIPTION = A.description_file
   ? `The pull request's description and its linked issue are at ${A.description_file}.`
-  : PR_N ? `Read the pull request's description and the issue it links: gh pr view ${PR_N} -R ${A.repo} --json body,closingIssuesReferences, then gh issue view on each issue it names.` : 'The target has no pull request description: the problem is what the diff fixes.'
+  : 'No pull request description was handed to this run: read what the change does from the diff.'
 const priv = A.private ? 'The repository is private: no blob links anywhere, paths are worktree-relative.' : ''
 
 // review-sandbox, per Steps in skills/review-judge/SKILL.md: where setup named a sandbox, a Go head's today, each finder and
@@ -249,7 +250,8 @@ const XF = ((A.stages || {}).cross_family || {}).model
 const XF_HARNESS = ((A.stages || {}).cross_family || {}).harness
 const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
 // What an agent on the second family launches with: its model, and its harness and variants where models.json names them.
-const XF_OPTS = { model: XF, ...(XF_HARNESS ? { harness: XF_HARNESS } : {}), ...(XF_VARIANTS ? { variants: XF_VARIANTS } : {}) }
+// Each key is set even when empty, so the base stage's harness and variants, spread before it, never reach that model.
+const XF_OPTS = { model: XF, harness: XF_HARNESS || undefined, variants: XF_VARIANTS || undefined }
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
 const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
@@ -455,7 +457,7 @@ function finderPrompt(f) {
   ].filter(Boolean).join('\n')
   // The claims finder reads the head and the description; every other finder reads none of the author's words.
   const words = f.kind === 'claims'
-    ? `${blind}\nYou are the claims finder: the claims are your subject, so read them first. ${DESCRIPTION} Then the comments and the review threads, unless the line above rules them out${AUTHOR_POINTS.length ? `, then the points the author weighed, each a cell of yours with the author's answer:\n${AUTHOR_POINTS.map(p => `- ${p}`).join('\n')}` : ''}.`
+    ? `${blind}\nYou are the claims finder: the claims are your subject, so read them first. ${DESCRIPTION}${AUTHOR_POINTS.length ? ` Then the points the author weighed, each a cell of yours with the author's answer:\n${AUTHOR_POINTS.map(p => `- ${p}`).join('\n')}.` : ''}`
     : NO_WORDS
   const body = f.kind === 'bound'
     ? `You are the bound finder of group ${f.k + 1}, ${f.group}: you carry ${f.topics.length > 1 ? `these ${f.topics.length} bounds` : 'this bound'} alone. A bound you carry is always run, whatever band you give it, and one that held goes under dropped with its run.\n\n${f.topics.map(t => TOPIC(t.topic, t.key)).join('\n\n')}`

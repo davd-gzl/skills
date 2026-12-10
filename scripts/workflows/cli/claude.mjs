@@ -1,5 +1,5 @@
-// run-local.mjs's claude stages: each runs as `claude -p` on the Claude account claude is signed in to, at the stage's
-// own effort, with settings, hooks, MCP and slash commands off, Bash and the file tools its only tools, all allowed,
+// run-local.mjs's claude stages: each runs as `claude -p` on the Claude account claude is signed in to, or on
+// ANTHROPIC_API_KEY where it is set, which then bills that key instead, at the stage's own effort, with settings, hooks, MCP and slash commands off, Bash and the file tools its only tools, all allowed,
 // and every rule the generated opencode config denies passed as --disallowedTools; --variants does not apply there.
 // Every `claude -p` stage runs with no GitHub token, gh config, SSH agent or git credential.
 import fs from 'node:fs'
@@ -7,8 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 export default function claude({ argv, permission, DIRS, home, login, say, bin }) {
-  // --keep-transcripts, for a measurement run: each stage keeps its session, so what a finder opened can be read back
-  // from the session the round's models.json names; a review run keeps none.
+  // --keep-transcripts, for a measurement run without --sandbox: each stage keeps its session, so what a finder opened
+  // can be read back from the session the round's models.json names; a review run keeps none. run-local.mjs refuses
+  // it beside --sandbox.
   const KEEP = argv.includes('--keep-transcripts')
   // The generated config's denials, one Bash rule each.
   const DENIED = Object.entries(permission.bash).filter(([, r]) => r === 'deny').map(([p]) => `Bash(${p})`)
@@ -34,7 +35,7 @@ export default function claude({ argv, permission, DIRS, home, login, say, bin }
     takesEffort: true,
     env: () => ENV,
     // claude's config holds the MCP servers and tool grants every later session obeys, so a stage gets a copy of it.
-    shown: () => ['--ro', bin, ...login('.claude/.credentials.json'), ...configCopy('.claude.json')],
+    shown: () => ['--ro', bin, '--env', 'ANTHROPIC_API_KEY', ...login('.claude/.credentials.json'), ...configCopy('.claude.json')],
     async call({ model, label, body, opts, run }) {
       const errors = []
       say(`start ${label} on ${model}${opts.effort ? ' at ' + opts.effort : ''}`)

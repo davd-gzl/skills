@@ -8,7 +8,14 @@ import { run, baseArgs } from './harness.mjs'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const SRC = fs.readFileSync(path.resolve(HERE, '..', 'review-pipeline.js'), 'utf8')
-const CFG = () => JSON.parse(fs.readFileSync(path.resolve(HERE, '..', 'review-pipeline.json'), 'utf8'))
+// The config as it ships with the normal scope's angles, as setup writes them, one finder a bundle; CFG sets
+// finder.second, the pair shape and its cross-family finder the mechanics below exercise.
+const SHIPPED = (scope = 'normal') => { const c = JSON.parse(fs.readFileSync(path.resolve(HERE, '..', 'review-pipeline.json'), 'utf8')); c.finder.angles = [...c.finder.scopes[scope]]; return c }
+// Every preset at scale 1 too, so those mechanics read the same bundles whatever the importance word.
+const CFG = () => { const c = SHIPPED(); c.finder.second = true; for (const p of Object.values(c.presets)) if (p.finder && p.finder.bundle_scale) p.finder.bundle_scale = 1; return c }
+// The critical preset's stages as setup writes them: no scope's angles, which the runner would join to its empty list.
+const NO_SCOPE = () => { const c = CFG(); delete c.finder.angles; return c }
+const HOT_A = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }
 // r.by(label) matches a label without the @<model>/<effort> it ends on.
 const go = (args, answer) => run(args, answer, SRC).then(r => ({ ...r, by: label => r.calls.filter(c => nameOf(c.opts) === label) }))
 
@@ -36,16 +43,60 @@ const judges = r => r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => na
 const echo = st => p => ({ verdicts: [...p.matchAll(/Candidate #(\d+): ([^:]+):(\d+)/g)].map(m => [m, typeof st === 'function' ? st(m[2]) : st]).map(([m, state]) => ({ index: +m[1], state, band: 'Warning', file: m[2], line: +m[3], tldr: 't', details: 'd', how: 'unit test', where: 'head and merge base', head: 'FAIL', refuted_by: state === 'REFUTED' ? 'a.go:3 `if i < len(y)`' : '', repro_path: '', base_behaves_the_same: false })) })
 const sizes = o => ({ file_lines: o })
 
-test('a change under the bundle cap is one bundle read by two finders, framings A and B; light keeps one carrying both; no planner runs', async () => {
+test('a change under the bundle cap is one bundle read by one finder carrying framings A then B at every split; finder.second gives two; no planner runs', async () => {
   const r = await go(nargs(), ans())
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach'])
   assert.equal(r.calls.filter(c => c.opts.label === 'planner').length, 0)
   assert.match(finds(r)[0].prompt, /Your framing: What the change does wrong/)
   assert.match(finds(r)[1].prompt, /Your framing: Who the change reaches/)
   assert.match(finds(r)[0].prompt, /Another finder reads these files with another framing/)
-  const light = await go(nargs({ preset: 'light' }), ans())
-  assert.deepEqual(finds(light).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach'])
-  assert.match(finds(light)[0].prompt, /What the change does wrong[\s\S]*Then: Who the change reaches/)
+  for (const preset of ['light', 'standard', 'heavy']) {
+    const one = await go(nargs({ stages: SHIPPED(), preset }), ans())
+    assert.deepEqual(finds(one).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach'], preset)
+    assert.match(finds(one)[0].prompt, /What the change does wrong[\s\S]*Then: Who the change reaches/)
+  }
+})
+
+test('the importance word scales the bundles, light all of finder.bundle_lines, standard half and heavy a quarter', async () => {
+  const three = sizes({ 'a/x.go': 80, 'b/y.go': 80, 'c/z.go': 80 })
+  const count = async preset => finds(await go(nargs({ stages: SHIPPED(), preset, ...three }), ans())).length
+  assert.deepEqual([await count('light'), await count('standard'), await count('heavy')], [1, 2, 3], '240 lines at 400, 200 and 100')
+})
+
+test('zones come first: a catalog section gathers its files across directories, small zones merge, a file no section holds takes its directory', async () => {
+  const s = (name, files) => ({ name, files, lines: [`${name} breaks`] })
+  const sections = { sections: [s('VM', ['vm/a.go', 'store/b.go']), s('P2P', ['p2p/c.go'])], unmapped: [] }
+  const r = await go(nargs({ stages: SHIPPED(), preset: 'standard', sections, catalog: '/s/catalog.md', ...sizes({ 'p2p/c.go': 150, 'store/b.go': 90, 'vm/a.go': 90, 'zz/d.go': 30 }) }), ans())
+  const files = finds(r).map(c => c.prompt.match(/Your files, in risk order, hot first: ([^\n]*)\./)[1].split(', ').sort())
+  assert.deepEqual(files, [['store/b.go', 'vm/a.go'], ['p2p/c.go', 'zz/d.go']], 'VM first, in the catalog\'s order; P2P and the loose directory merge under 200')
+  assert.match(finds(r)[1].prompt, /P2P:\n    - P2P breaks/, 'the second finder carries its zone\'s catalog lines')
+  const big = { sections: [s('KEEP', ['k/a.go']), s('VM', ['vm/x/a.go', 'vm/x/b.go'])], unmapped: [] }
+  const m = await go(nargs({ stages: SHIPPED(), preset: 'standard', sections: big, catalog: '/s/catalog.md', ...sizes({ 'k/a.go': 10, 'vm/x/a.go': 150, 'vm/x/b.go': 150 }) }), ans())
+  assert.equal(finds(m).length, 2, 'a small zone merges into the first piece of a zone over the size')
+})
+
+test('a config-only or docs-only change gets one finder at most at high, and on full the claims finder alone', async () => {
+  const xhigh = scope => { const c = SHIPPED(scope); c.finder.effort = 'xhigh'; return c }
+  const conf = await go(nargs({ stages: xhigh(), file_lines: { 'deploy/app.toml': 30 }, file_kinds: { 'deploy/app.toml': 'config' } }), ans())
+  assert.deepEqual(finds(conf).map(c => [c.opts.label, c.opts.effort]), [['find:all:AB-lines+removed+reach', 'high']])
+  const adr = await go(nargs({ stages: xhigh('full'), material: { ...MATERIAL, doc_files: 1, page_files: 1 }, file_lines: { 'docs/adr/x.md': 60 } }), ans())
+  assert.deepEqual(finds(adr).map(c => [c.opts.label, c.opts.effort]), [['find:all:claims', 'high']], 'one agent on a decision record')
+  const mixed = await go(nargs({ stages: xhigh(), file_lines: { 'pkg/a.go': 20, 'pkg/app.toml': 10 }, file_kinds: { 'pkg/app.toml': 'config' } }), ans())
+  assert.deepEqual(finds(mixed).map(c => c.opts.effort), ['xhigh'], 'config rides with code, the code keeps the word')
+  assert.match(finds(mixed)[0].prompt, /Your files, in risk order, hot first: [^\n]*pkg\/app\.toml/, 'and its finder reads it')
+  const hotConf = await go(nargs({ stages: SHIPPED(), file_lines: { 'pkg/a.go': 20, 'pkg/app.toml': 10 }, file_kinds: { 'pkg/app.toml': 'config' }, risk: { hot: ['pkg/app.toml'], warm: [], cold: [] } }), ans())
+  assert.match(finds(hotConf)[0].opts.label, /\+bounds/, 'config the risk table ranks hot makes its bundle hot')
+  const wf = await go(nargs({ stages: xhigh('full'), material: { ...MATERIAL, doc_files: 1, claim_files: ['.github/workflows/release.yml'] }, file_lines: { '.github/workflows/release.yml': 30 }, file_kinds: { '.github/workflows/release.yml': 'config' } }), ans())
+  assert.ok(finds(wf).some(c => /^find:all:AB/.test(c.opts.label)), 'on full a config change keeps its finder beside the claims one')
+})
+
+test('the scope picks the angles: full adds craft to each code finder and a claims and a page finder; normal none of them', async () => {
+  const normal = await go(nargs({ stages: SHIPPED() }), ans())
+  assert.deepEqual(finds(normal).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach'])
+  assert.doesNotMatch(finds(normal)[0].prompt, /craft/)
+  const full = await go(nargs({ stages: SHIPPED('full'), material: { ...MATERIAL, page_files: 1, doc_files: 1 }, file_lines: { 'pkg/a.go': 20, 'docs/x.md': 5 } }), ans())
+  assert.deepEqual(finds(full).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach+craft', 'find:all:claims', 'find:all:page'])
+  assert.match(full.by('find:pkg:AB-lines+removed+reach+craft')[0].prompt, /The craft angle too, per craft\.md[\s\S]*Criticals and Warnings, likeliest first, then each Nit/)
 })
 
 test('past the cap the code splits by directory, merged in path order up to 400 lines, tests riding with their code; one directory over the cap splits by file', async () => {
@@ -92,21 +143,22 @@ test('on a critical bundle B also checks the bounds against the catalog, and a c
   assert.deepEqual(order, ['xf', 'reflect'], 'the reflector waits for every finder, the cross-family one included')
   const offCritical = await go(nargs({ stages }), ans())
   assert.deepEqual(finds(offCritical).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:mistral-A-lines+removed'], 'every code bundle takes the cross-family finder')
-  const lightXf = await go(nargs({ stages, preset: 'light' }), ans())
-  assert.deepEqual(finds(lightXf).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined]], 'light takes no cross-family finder')
+  const oneXf = SHIPPED(); oneXf.cross_family = { model: 'mistral-large-4-0' }
+  const shipped = await go(nargs({ stages: oneXf }), ans())
+  assert.deepEqual(finds(shipped).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined]], 'one finder a bundle takes no cross-family finder')
   const hot = await go(nargs({ risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }), ans())
   assert.deepEqual(finds(hot).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'],'a hot file is critical; no cross-family model, no extra finder')
-  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['xhigh', 'xhigh'], 'critical code keeps finder.effort')
-  const cold = await go(nargs(), ans())
-  assert.deepEqual(finds(cold).map(c => c.opts.effort), ['high', 'high'], 'off the critical path, finder.effort_off_critical')
+  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['high', 'high'], 'critical code runs at finder.effort like the rest')
+  const word = SHIPPED(); word.finder.effort = 'xhigh'
+  assert.deepEqual(finds(await go(nargs({ stages: word, ...HOT_A }), ans())).map(c => c.opts.effort), ['xhigh'], 'the effort word reaches every finder')
   const plain = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans())
   assert.match(plain.by('find:pkg:A-lines+removed+catalog')[0].prompt, /- a cap one path skips/, 'a bundle off the critical path gets the catalog too')
-  const light = await go(nargs({ preset: 'light', sections, catalog: '/s/catalog.md' }), ans())
+  const light = await go(nargs({ stages: SHIPPED(), preset: 'light', sections, catalog: '/s/catalog.md' }), ans())
   assert.match(light.by('find:pkg:AB-lines+removed+reach+catalog')[0].prompt, /- a cap one path skips/)
 })
 
 test('light keeps one finder on a critical bundle; a bound listed twice is kept once; an unjudged round still stops on a disclosure', async () => {
-  const light = await go(nargs({ preset: 'light', critical_path: true }), ans())
+  const light = await go(nargs({ stages: SHIPPED(), preset: 'light', critical_path: true }), ans())
   assert.deepEqual(finds(light).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach+bounds'])
   const bound = { file: 'pkg/a.go', line: 3, guards: 'cap' }
   const r = await go(nargs({ critical_path: true, skip_judges: true }), ans({ 'find:pkg:B-reach+bounds': { candidates: [cand({ disclosure: true })], unfinished: [], bounds: [bound, bound] } }))
@@ -188,10 +240,10 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
   assert.deepEqual(r.result.catalog_hits.map(h => [h.catalog_line, h.file, h.state]), [['a cap one path skips', 'pkg/a.go', 'CONFIRMED'], ['a cap one path skips', 'pkg/b.go', 'REFUTED']])
 })
 
-test('a finder reports Criticals and Warnings alone, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
+test('a finder reports Criticals and Warnings and the Nits it met, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
   const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 }, skills_sha: '2c8b107' }), ans())
   const p = finds(r)[0].prompt
-  assert.match(p, /Return Criticals and Warnings alone, likeliest first: each with its line quoted/)
+  assert.match(p, /Return Criticals and Warnings, likeliest first, then each Nit your walk met without hunting for it: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
   assert.match(p, /A property of the change itself that only a run settles never goes under dropped/, 'a claimed property goes to a judge')
   assert.match(p, /A guard the change adds that your read finds holding stays under bounds/, 'a held guard is no Warning')
@@ -202,17 +254,20 @@ test('a finder reports Criticals and Warnings alone, each quoted, and runs nothi
   assert.match(p, /The slice pack, written once for the round: \/s\/slices\.md/)
   assert.match(p, /The whole change, for context: pkg\/a\.go \(25, code, yours\); pkg\/b\.go \(15, code, yours\)/)
   assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","effort":"[a-z]+","skills":"2c8b107","slot":"A","lines":40\}/, 'the share names the effort and the skills commit the finder ran on')
-  assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'])
+  assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning', 'Nit'])
+  const serious = CFG(); serious.finder.serious_only = true
+  const s = await go(nargs({ stages: serious }), ans())
+  assert.deepEqual(finds(s)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'], 'serious_only leaves no Nit unjudged in a finder\'s file')
 })
 
 test('the critical preset runs bound finders by group, each covered only by a quoted run, and a first critical round assembles in its own directory', async () => {
-  const first = await go(nargs({ preset: 'critical', topics: ['A holds', 'B holds'], topic_groups: [{ group: 'the guard', topics: ['A holds', 'B holds'] }] }),
+  const first = await go(nargs({ stages: NO_SCOPE(), preset: 'critical', topics: ['A holds', 'B holds'], topic_groups: [{ group: 'the guard', topics: ['A holds', 'B holds'] }] }),
     ans({ 'find#1': { candidates: [cand({ angle: 'topic1', run: true, evidence: '--- FAIL' })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
   assert.deepEqual(finds(first).map(c => c.opts.label), ['find:bound-1:topic1+topic2'])
   assert.match(finds(first)[0].prompt, /worktree add --detach/, 'a bound finder runs its bound')
   assert.deepEqual(first.result.thin.map(c => [c.unit, c.why]), [['bound topic2: B holds', 'no run covered it']])
   assert.match(first.result.assemble, /round assemble \/w\/reviews\/1-r\/1-abc1234 /)
-  const pass = await go(nargs({ preset: 'critical', topics: ['the guard holds'], critical_pass: 2, parent_round: '/w/reviews/1-r/1-abc1234' }), ans())
+  const pass = await go(nargs({ stages: NO_SCOPE(), preset: 'critical', topics: ['the guard holds'], critical_pass: 2, parent_round: '/w/reviews/1-r/1-abc1234' }), ans())
   assert.match(pass.result.assemble, /round assemble \/w\/reviews\/1-r\/1-abc1234\/critical-2 /)
 })
 
@@ -451,7 +506,7 @@ test('under disclosure_in_review a disclosure is listed and the round closes, it
   assert.match(r.result.assemble, / --disclosure-in-review yes$/)
 })
 
-test('analyzer and test-check candidates reach judges like a finder\'s; on light those below Warning are dropped', async () => {
+test('analyzer and test-check candidates reach judges like a finder\'s, below Warning too at every split', async () => {
   const tc = [cand({ line: 20, angle: 'tests', band: 'Missing test', index: 8001, summary: 'uncovered' }), cand({ file: 'pkg/b.go', line: 5, angle: 'tests', index: 8002, summary: 'pins nothing' })]
   const r = await go(nargs({ test_candidates: tc, analyzer_candidates: [cand({ file: 'pkg/z.go', line: 7, angle: '', index: 9001 })] }), ans())
   const j = r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt).join('\n')
@@ -459,7 +514,7 @@ test('analyzer and test-check candidates reach judges like a finder\'s; on light
   assert.doesNotMatch(j, /\[(analyzer|tests)\]/)
   const light = await go(nargs({ preset: 'light', test_candidates: tc }), ans())
   const jq = light.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt).join('\n')
-  assert.doesNotMatch(jq, /a\.go:20/); assert.match(jq, /b\.go:5\n/)
+  assert.match(jq, /a\.go:20\n/); assert.match(jq, /b\.go:5\n/)
 })
 
 test('only an exact duplicate merges before judging; two mechanisms on one line each get a verdict, counted per line, and each confirmed finding names its finder', async () => {
@@ -553,7 +608,7 @@ test('finder.bundle_lines as a map takes the finder model\'s count, else its def
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
-  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true }])
+  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false }])
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)
@@ -579,6 +634,7 @@ test('each finder, judge and the reflector launches with a label ending on the m
 })
 
 const HOT = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }
+// Setup keeps stages.cross_family on --second-judge alone, where the second judge runs.
 const XFS = () => { const s = CFG(); s.cross_family = { model: 'mistral-large-4-0' }; return s }
 const critical = (second, settle) => (p, o) => {
   if (jobOf(p, o) === 'find#1') return { candidates: [cand()], unfinished: [] }
@@ -589,14 +645,18 @@ const critical = (second, settle) => (p, o) => {
   return echo('CONFIRMED')(p)
 }
 
-test('a critical batch\'s judge runs at verifier.effort_critical beside a second judge on the cross-family model; elsewhere and on light one judge', async () => {
+test('where setup keeps the cross-family model each batch takes a second judge on it, a critical one\'s first judge at verifier.effort_critical; without it none', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))
   assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
     ['judge:a.go:A-lines+removed', undefined, 'high'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
   assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
-  assert.deepEqual(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'no critical bundle, no second judge')
-  assert.deepEqual(judges(await go(nargs({ stages: XFS(), preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 1, 'light runs no cross-family model')
+  assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 2, 'a bundle off the critical path takes one too')
+  assert.equal(judges(await go(nargs({ stages: CFG(), ...HOT }), critical('CONFIRMED'))).length, 1, 'no cross-family model, no second judge')
+  const one = SHIPPED(); one.cross_family = { model: 'mistral-large-4-0' }; one.finder.effort = 'xhigh'
+  assert.equal(judges(await go(nargs({ stages: one, preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 2, 'one finder a bundle takes it')
+  const docs = await go(nargs({ stages: one, file_lines: { 'docs/adr/x.md': 30 } }), critical('CONFIRMED'))
+  assert.deepEqual([finds(docs).map(c => c.opts.effort), judges(docs).length], [['high'], 1], 'a change with no code runs at high and takes none')
 })
 
 test('a stage\'s own harness and variants reach its agents and never the cross-family finder or the second judge', async () => {

@@ -144,19 +144,29 @@ per target: my session prepares and ships, an orchestrator it launches in a
 sandbox assembles and writes, and fresh agents in the same sandbox find and
 judge, each reading only its own folder skill.
 
-A rule cuts the change into bundles of up to 400 lines of code, and two finders
-read each bundle whole, one asking what the change does wrong and one asking
-who it reaches. What a finder returns is a candidate, banded Critical or
-Warning. A judge reruns the candidate's check at the head and the merge base,
+A rule groups the changed code into zones, a catalog section or else a
+directory, and packs the zones into bundles. One finder reads each bundle
+whole, asking what the change does wrong and who it reaches. What a finder
+returns is a candidate, banded Critical, Warning or Nit. A judge reruns the candidate's check at the head and the merge base,
 and keeps it as a finding or refutes it.
+
+Before the cut, `round risk` scores each changed file from what git and the
+diff carry: a removed guard, a risky keyword, a critical path such as
+`consensus` or `fee`, no test touched, its fix history, its size and an
+earlier confirmed finding. A file with a removed guard, on a critical path or
+over the score is hot: its finder reads it first and attacks every bound it
+relies on, and its judges take smaller batches.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review light <target>` | code I know | one finder per bundle, asking both questions |
-| `/ws:review <target>` | any change | the standard round |
-| `/ws:review heavy <target>` | code that is complex or unknown | the standard round, run by an orchestrator agent |
+| `/ws:review light <target>` | code I know | the largest bundles, so the fewest finders |
+| `/ws:review <target>` | any change | bundles half that size |
+| `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
+| `/ws:review full <target>` | a change worth every angle | adds the craft, claims and page finders |
+| `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
+| `/ws:review mistral <target>` | a second opinion | a second judge on another model family, on every batch |
 
-[`commands/ws/`](commands/ws/) defines each command, and `/ws:review cost`
+[`commands/ws/`](commands/ws/) defines each command, and `/ws:review plan`
 prints a round's stages and projected cost for a given diff before
 anything runs.
 
@@ -187,8 +197,8 @@ A round, in the order [`review.md`](review.md) runs it:
 
 ```mermaid
 flowchart TD
-  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
-  S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
+  P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: zones packed into bundles,<br/>hot where a hot file or a sensitive path]
+  S --> F[finders: one per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
   F --> J[judges once the reflector returns, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
@@ -235,13 +245,13 @@ on the corpus's own argument until the outcome table measures it.
 | The finder runs its own Warning checks, and a judge reruns them | Reading is not verifying: a tool-running agent caught 95 % of the false positives in static-analysis warnings, against 36 % for a prompt alone. Over six rounds here, fresh verifiers rebuilding the finder's work refuted none of 52 Warnings | [Sifting the Noise 2026](https://arxiv.org/abs/2601.22952); *measured* |
 | One judge for every candidate of a round, in a fresh context, never their finder | Refuters holding the claim and none of the finder's reasoning killed 79 % of candidates; nine same-family judges carried 2.2 independent votes, and the best single judge beat the panel | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049), [Nine Judges, Two Effective Votes 2026](https://arxiv.org/html/2605.29800) |
 | A Missing test or a Nit gets a read, never a rerun | A Missing test is an absence a grep settles; every Nit the verifiers refuted in two rounds was refuted by reading | *measured* |
-| Finders at `xhigh`, every other stage at `high` | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
+| Finders at `high` unless the effort word names another, every other stage at `high` | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
 | Code before the description, and five angles read the code with its comments blanked | "Bug-free" framing on vulnerable code cut detection by 16.2 to 93.5 points across six models, and a doc comment calling something safe is the same framing inside the code | [Mitropoulos et al. 2026](https://arxiv.org/abs/2603.18740); *reason* for the comments |
 | An angle runs only where the diff has material for it | An angle with nothing to walk costs a full read and returns nothing | *reason* |
 | A short catalog, a few lines of what breaks per area, scoped by path | Short review rules scoped to the changed files raised the required findings a reviewer surfaced from 58.3% to 98% on the vendor's own test set | [OpenAI, Custom Code Review rules for Codex](https://developers.openai.com/blog/custom-code-review-rules-for-codex); *vendor measurement* |
 | The re-review gate, by patch-id | Nobody re-reviews code that did not change | *reason* |
 | An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next round's shape and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
-| Not yet: a refuter from another model family | A cross-family refuter caught 16 % of the misses a same-family one let through, and judges here run one family | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
+| A second judge from another model family, on the `mistral` word alone | A cross-family refuter caught 16 % of the misses a same-family one let through | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
 
 ## What enforces it
 

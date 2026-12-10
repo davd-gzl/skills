@@ -4,7 +4,12 @@ import copy, importlib.util, json, os, pathlib, re, subprocess, tempfile, unitte
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 _s = importlib.util.spec_from_file_location('review_plan', ROOT / 'scripts' / 'review-plan.py')
 rp = importlib.util.module_from_spec(_s); _s.loader.exec_module(rp)
-CFG = json.load(open(ROOT / 'scripts' / 'workflows' / 'review-pipeline.json'))
+SHIPPED = json.load(open(ROOT / 'scripts' / 'workflows' / 'review-pipeline.json'))
+# The pair shape, finder.second true, which the packing tests below exercise; SHIPPED is one finder a bundle.
+CFG = copy.deepcopy(SHIPPED); CFG['finder']['second'] = True
+# Every preset at scale 1 too, so those tests read the same bundles whatever the importance word.
+for _p in CFG['presets'].values():
+    if isinstance(_p, dict) and (_p.get('finder') or {}).get('bundle_scale'): _p['finder']['bundle_scale'] = 1
 MAT = {'files': 24, 'added_lines': 400, 'deleted_lines': 20, 'test_files': 0, 'prose_lines': 0, 'rollout_files': 0,
        'doc_files': 0, 'page_files': 0}
 
@@ -34,11 +39,25 @@ class Packing(unittest.TestCase):
         c = rp.apply(copy.deepcopy(CFG), preset); c['finder'].update(finder)
         return c
 
-    def test_a_change_under_the_cap_is_one_bundle_read_on_two_framings_and_light_keeps_one(self):
+    def shipped(self, preset, scope='normal'):
+        return rp.apply(copy.deepcopy(SHIPPED), preset, scope)
+
+    def test_a_change_under_the_cap_is_one_bundle_read_by_one_finder_at_every_split_and_finder_second_gives_two(self):
         # 24 code files of 13 lines: 312 lines over eight directories, under the cap, one bundle.
         packing = rp.finders(self.cfg('standard'), MAT, risk=self.risk)
         self.assertEqual([(p['label'], len(p['files']), p['cells']) for p in packing], [('find:root:A-lines+removed', 24, ['A']), ('find:root:B-reach', 24, ['B'])])
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), MAT, risk=self.risk)], ['find:root:AB-lines+removed+reach'])
+        for preset in ('light', 'standard', 'heavy'):
+            packing = rp.finders(self.shipped(preset), MAT, risk=self.risk)
+            self.assertEqual({p['slot'] for p in packing}, {'AB'}, preset)
+            self.assertEqual(len(packing), len({p['bundle'] for p in packing}), f'{preset}: one finder a bundle')
+
+    def test_the_split_scales_the_bundles_and_the_scope_picks_the_angles(self):
+        self.assertEqual([len(rp.finders(self.shipped(p), MAT, risk=self.risk)) for p in ('light', 'standard', 'heavy')], [1, 2, 4], '312 lines at 400, 200 and 100')
+        self.assertEqual(self.shipped('standard')['finder']['angles'], SHIPPED['finder']['scopes']['normal'])
+        self.assertIn('craft', self.shipped('heavy', 'full')['finder']['angles'])
+        self.assertEqual(self.shipped('critical', 'full')['finder']['angles'], [], 'the critical preset keeps its own empty list')
+        r = plan('--preset', 'standard', '--scope', 'wide')
+        self.assertNotEqual(r.returncode, 0); self.assertIn("no scope 'wide'", r.stderr + r.stdout)
 
     def test_a_critical_bundle_adds_the_cross_family_finder(self):
         m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
@@ -55,19 +74,24 @@ class Packing(unittest.TestCase):
         hot = rp.finders(xf, m, risk=risk, critical_path=True)
         self.assertEqual([(p['label'], p['critical'], p['framing']) for p in hot],
                          [('find:pkg-conn:A-lines+removed', True, 'A'), ('find:pkg-conn:B-reach+bounds', True, 'B, bound angle'), ('find:pkg-conn:other-A-lines+removed', True, 'A, on other-large')])
-        light = rp.finders(self.cfg('light'), m, risk=risk, critical_path=True)
+        light = rp.finders(self.shipped('light'), m, risk=risk, critical_path=True)
         self.assertEqual([p['framing'] for p in light], ['A then B, bound angle'])
 
-    def test_a_finder_off_the_critical_path_is_priced_at_the_effort_the_runner_runs_it(self):
+    def test_every_finder_is_priced_at_finder_effort_critical_or_not_and_the_effort_word_moves_them_all(self):
         m, risk = self.shape_conn()
         cfg = self.cfg('standard')
         outs = []
-        for critical, effort in ((False, 'high'), (True, 'xhigh')):
+        for critical in (False, True):
             packing = rp.finders(cfg, m, risk=risk, critical_path=critical)
-            rows, _, out = rp.project(copy.deepcopy(cfg), None, None, m, 0, len(packing), off=rp.off_critical(cfg, packing))[:3]
-            self.assertEqual(rows[0][2], effort); outs.append(out)
+            rows, _, out = rp.project(copy.deepcopy(cfg), None, None, m, 0, len(packing))[:3]
+            self.assertEqual(rows[0][2], 'high'); outs.append(out)
+        self.assertEqual(outs[0], outs[1], 'critical code takes no other effort')
+        word = self.cfg('standard', effort='xhigh')
+        packing = rp.finders(word, m, risk=risk)
+        rows, _, out = rp.project(copy.deepcopy(word), None, None, m, 0, len(packing))[:3]
+        self.assertEqual(rows[0][2], 'xhigh')
         b = CFG['_baseline']
-        self.assertEqual(outs[1] - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'the judges cost the same either way')
+        self.assertEqual(out - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'both finders at the word\'s output, the judges the same')
 
     def shape_conn(self, tiers=None):
         """A connection package's shape: two code files and their two tests, nothing hot unless tiers say."""
@@ -83,7 +107,7 @@ class Packing(unittest.TestCase):
         for p in deep:
             self.assertEqual(sorted(p['files']), ['pkg/conn/a.go', 'pkg/conn/a_test.go', 'pkg/conn/b.go', 'pkg/conn/b_test.go'])
             self.assertEqual(p['lines'], 200, 'the tests\' 840 lines count toward no finder')
-        self.assertEqual([p['label'] for p in rp.finders(self.cfg('light'), m, risk=risk)], ['find:pkg-conn:AB-lines+removed+reach'])
+        self.assertEqual([p['label'] for p in rp.finders(self.shipped('light'), m, risk=risk)], ['find:pkg-conn:AB-lines+removed+reach'])
 
     def test_an_excluded_file_and_a_claims_only_list_project_no_code_finder_as_in_the_runner(self):
         m, risk = self.shape_conn()
@@ -114,7 +138,7 @@ class Packing(unittest.TestCase):
     def test_one_small_file_a_bundle_takes_one_finder_and_no_design_which_only_the_planner_knows(self):
         risk = {'files': [{'path': p, 'kind': 'code', 'added': 40, 'deleted': 0} for p in ('pkg/a/a.go', 'lib/z/z.go')]}
         self.assertEqual([x['label'] for x in rp.finders(self.cfg('standard'), MAT, risk=risk)], ['find:root:A-lines+removed', 'find:root:B-reach'], '80 lines in two directories: one bundle')
-        self.assertEqual([x['label'] for x in rp.finders(self.cfg('light'), MAT, risk=risk)], ['find:root:AB-lines+removed+reach'])
+        self.assertEqual([x['label'] for x in rp.finders(self.shipped('light'), MAT, risk=risk)], ['find:root:AB-lines+removed+reach'])
         self.assertNotIn('tests', rp.ANGLES)
 
     def test_claims_runs_on_no_preset_and_on_plus_claims_one_finder_over_the_claim_files(self):
@@ -134,44 +158,45 @@ class Packing(unittest.TestCase):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
         risk = pathlib.Path(self.tmp.name) / 'risk.json'
         risk.write_text(json.dumps({'files': [{'path': f'p{i}/{n}.go', 'kind': 'code', 'added': 13, 'deleted': 0} for i in range(8) for n in 'abc']}))
-        out = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk))
+        out = plan('--preset', 'light', '--material', str(m), '--risk', str(risk))
         self.assertEqual(out.returncode, 0, out.stderr)
         launch = out.stdout[out.stdout.index('| Stage | Model'):out.stdout.index('| Stage | Rules')]
-        self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 2, launch)
-        self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
-        self.assertIn('| 2 | find:root:B-reach | code | 1 | 24 | 312 | B |', launch)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 critical, 0 cross-family finders.', launch)
+        self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 1, launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |', launch)
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | code | 24 | 312 | high | no | A then B |', launch)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 hot, 0 cross-family finders.', launch)
         for old in ('planner', 'lines, reach', 'Angles'):
             self.assertNotIn(old, launch)
         self.assertNotIn('Angles', out.stdout)
         self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
         self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
-        crit = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--critical-path')
-        self.assertIn('| 2 | find:root:B-reach+bounds | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
+        crit = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path')
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | high | no | A then B, bound angle |', crit.stdout)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 hot, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
         cfg['finder']['bundle_lines'] = {'default': 400, 'small-model': 100}
         per_model = pathlib.Path(self.tmp.name) / 'per-model.json'; per_model.write_text(json.dumps(cfg))
         for model, line in (('small-model', 'Bundles: 4 of at most 100 lines'), ('other-model', 'Bundles: 1 of at most 400 lines')):
-            r = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--config', str(per_model), '--model', model)
+            r = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--config', str(per_model), '--model', model)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(line, r.stdout, model)
         own = pathlib.Path(self.tmp.name) / 'own'; own.mkdir()
         (own / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'small-model': 100}}))
-        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--model', 'small-model'],
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--model', 'small-model'],
                            cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(own)})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Bundles: 4 of at most 100 lines', r.stdout, 'workspace.json review_bundle_lines replaces the config')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
-        for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):
-            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', preset, '--material', str(m), '--risk', str(risk), '--critical-path'],
-                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
+        for word, second in (([], False), (['--second-judge'], True)):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path',
+                                '--set', 'finder.effort=xhigh', *word], cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn(line, r.stdout, preset)
-            self.assertEqual('runs on other-large over each code bundle, so the round launches under run-local.mjs' in r.stdout, preset == 'standard', preset)
+            self.assertIn('1 hot, 0 cross-family finders. ', r.stdout, word)
+            self.assertEqual('other-large judges each batch a second time' in r.stdout, second, word)
+            self.assertIn(f'| xhigh | {"yes" if second else "no"} |', r.stdout, word)
 
     def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_the_cross_family_candidates_included(self):
         # 24 code files of 13 lines, one bundle: the runner's batches() packs files whole up to verifier.budget_lines.
@@ -180,7 +205,7 @@ class Packing(unittest.TestCase):
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         def judges(*a, env=None, cap='0'):
-            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30',
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--candidates', '30',
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -190,9 +215,9 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
-        self.assertEqual(judges(env={'WORKSPACE_ROOT': str(ws)}), 1, 'the cross-family finder\'s candidates join the same judges')
-        self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'a critical batch takes a second judge on the cross-family model')
-        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'twelve critical batches, each judged twice')
+        self.assertEqual(judges('--set', 'finder.effort=xhigh', env={'WORKSPACE_ROOT': str(ws)}), 1, 'without --second-judge, no second judge at any effort')
+        self.assertEqual(judges('--second-judge', env={'WORKSPACE_ROOT': str(ws)}), 2, 'on --second-judge a batch takes a second judge on the cross-family model')
+        self.assertEqual(judges('--second-judge', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'twelve batches, each judged twice')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
@@ -202,8 +227,8 @@ class Packing(unittest.TestCase):
         plan = lambda *a: subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), *a],
                                          cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)}).stdout
         one = plan('--preset', 'standard')
-        agents = re.search(r'Projected round, 1 cross-family finder aside: (\d+) agents', one).group(1)
-        self.assertIn(f'| standard | {agents} |', plan('--compare'), 'the cross-family finder set aside in both')
+        agents = re.search(r'Projected round: (\d+) agents', one).group(1)
+        self.assertIn(f'| standard | {agents} |', plan('--compare'), 'the same count in both')
         self.assertIn('The floor, one candidate per finder, is', one, 'one bundle, the floor shows by its output')
 
 
@@ -218,18 +243,18 @@ class Stages(unittest.TestCase):
             self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
             self.assertEqual(agents, sum(r[5] for r in rows), preset)
 
-    def test_a_reflector_and_a_judge_per_bundle_and_light_keeps_criticals_and_warnings_alone(self):
+    def test_a_reflector_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'seven candidates in one bundle, three judges at three a judge, one reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'one judge a bundle')
-        self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')
+        self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
-    def test_a_critical_batch_s_second_judge_reruns_its_checks_and_reads_its_candidates_again(self):
+    def test_a_second_judge_at_xhigh_reruns_every_batch_s_checks_and_reads_its_candidates_again(self):
         # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two
-        # batches critical, half the candidates sit on critical batches, cut into two, each judged at
-        # verifier.effort_critical and again by a second judge on the cross-family model, who reruns its checks after
+        # batches critical, half the candidates sit on critical batches, judged at verifier.effort_critical; at xhigh
+        # every batch is judged again by a second judge on the cross-family model, who reruns its checks after
         # the first, so the suite half of the clock doubles.
         cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
         cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort_critical='xhigh')  # pinned, so the defaults can move
@@ -237,14 +262,14 @@ class Stages(unittest.TestCase):
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
         crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
-        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 2 + 1), 'a second judge a critical batch, beside the reflector')
-        self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 4 + 1), 'a second judge every batch, beside the reflector')
+        self.assertTrue(crit[0][1][1].endswith(', other-large x4'), crit[0][1][1])
         (lo, hi), (clo, chi) = plain[4], crit[4]
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
         jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']
         fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
         first = jo / 2 + jo / 2 * fo(v.get('effort_critical') or v['effort']) / fo(v['effort'])
-        self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half at effort_critical, then read again')
+        self.assertEqual(crit[2] - plain[2], round(first + jo) - jo, 'the critical half at effort_critical, then every batch read again')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

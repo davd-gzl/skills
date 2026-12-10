@@ -30,6 +30,18 @@ simple and fast to follow.
 - Each agent gets the tools its step needs and nothing more. A tool it never
   uses fills its context and widens what it can reach.
 
+## My decisions are written down once
+
+- Every decision I make goes into one record, in my own words, with its date
+  and the scope it covers: one project, or all of them.
+- Before asking me anything, an agent reads that record. Where an entry covers
+  the question, it answers from it, cites the entry and carries on. It asks
+  only where nothing covers it, and my answer becomes a new entry.
+- An entry I contradict later is replaced, never kept beside the new one, so
+  the record holds one answer per question.
+- A run left alone goes to its end this way: it stops only for a word I keep
+  for myself, never for a choice the record already makes.
+
 ## Spend by risk, not by size
 
 - A small change to critical code can need more care than a large change to
@@ -42,6 +54,31 @@ simple and fast to follow.
 - The budget is real. A run prints what it will cost before it starts. The
   system learns first from the work I run anyway; a run made only to measure
   is the exception, for what that work cannot show.
+
+## A planner orients the finders
+
+- The round never depends on it. Without it, the zones a rule cuts, with
+  every angle read on every zone, already cover the whole change; a finder
+  that reads its zone as more critical than it looked raises it for the
+  judges.
+- Before the finders, one agent reads the whole change with the project's
+  context and the tools' output, like a triager telling how complicated it
+  is, so the finders' attention lands where it has the most impact. It
+  runs only on a change large or tangled enough to need it, past a line the
+  rounds train; a small change takes the floor alone.
+- It can only add to that floor. It draws the zones by what the code does,
+  so a line count never cuts one. It rates how complex each zone's logic is,
+  and a table the rounds train turns that rating into how many finders the
+  zone gets; a zone needing several is split along its own parts, each
+  finder owning one whole. It raises a zone's attention where the change
+  alters what the project's catalog names critical, consensus and gas on one
+  project, money or access on another. It never drops a file, an angle or a
+  zone's attention, and never rates by a file's name or a keyword.
+- It gives directions, never closed questions: what a zone does and where it
+  reaches, so each finder covers the whole zone. It never says where a bug
+  is; a planner handing out assumptions makes restrained finders.
+- A design it doubts goes to me at the launch, as a question, and the round
+  still runs.
 
 ## Another model checks the code
 

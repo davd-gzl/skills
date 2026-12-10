@@ -5,7 +5,7 @@
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
 //   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe]
-//        [--sandbox | --keep-transcripts] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
+//        [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache]
 //
 // --keep-transcripts applies only without --sandbox: a sandboxed claude stage's session dies with the sandbox's home.
@@ -59,7 +59,7 @@ const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', 'opencode')
 if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 'vibe'].includes(HARNESS)) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 4] [--timeout-min 60] [--runner <file>] [--cache]')
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache]')
   process.exit(2)
 }
 // A sandboxed stage's home is the sandbox's own, gone when the stage ends with any session in it, whatever the CLI.
@@ -69,7 +69,6 @@ if (argv.includes('--keep-transcripts') && argv.includes('--sandbox')) {
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const VARIANTS = (flag('variants', '') || '').split(',').filter(Boolean)
-const SLOTS = Math.max(1, Number(flag('slots', 4)))
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
@@ -81,7 +80,9 @@ for (const pair of argv.slice(1).filter(a => /^\w+=/.test(a))) {
 }
 // Every stage with no model of its own runs on --model, so the runner labels and records it under that one.
 A.model = MODEL
-// The pipeline sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+// --slots, else the workspace.json review_slots that review-setup.sh writes as args.stages.slots, else 8. The pipeline
+// sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+const SLOTS = Math.max(1, Number(flag('slots', (A.stages || {}).slots || 8)))
 A.slots = SLOTS
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
@@ -109,16 +110,10 @@ permission.external_directory = { ...asMap(permission.external_directory),
 const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
-// The cross-family finder runs only beside a second finder on a code bundle, as the pipeline's slotsOf packs it: light,
-// second false, packs none, and a preset whose angles name no code angle, critical's, runs no code finder; its harness
-// then starts nothing, so its preflight is never run.
-// The angles the master added to the finder stage at launch join the preset's, as the pipeline merges them.
-const FINDER = { ...(A.stages || {}).finder, ...PRESET_STAGES.finder }
-const ADDED = (((A.stages || {}).finder || {}).angles) || []
-if (ADDED.length && Array.isArray(FINDER.angles)) FINDER.angles = [...new Set([...FINDER.angles, ...ADDED])]
-const XF_PACKED = FINDER.second !== false && (!Array.isArray(FINDER.angles) || FINDER.angles.some(a => !['claims', 'page'].includes(a)))
+// stages.cross_family is there only on setup's --second-judge, whose judge reads every batch, so its harness starts
+// whenever the stage names a model.
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
-const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets' && (k !== 'cross_family' || XF_PACKED))
+const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
   .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
 const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])

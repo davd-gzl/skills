@@ -7,7 +7,7 @@
   "finder.effort": "the effort of a critical bundle's finders: confirmed findings against turns and output tokens",
   "finder.effort_off_critical": "the effort of the other code finders, read the same way",
   "verifier.budget_lines": "the changed lines of code one judge reads, finder.bundle_lines while null: a judge whose candidates went to a continuation, as the runner logs it, says lower, a round whose every judge settled its batch in one call says it can go higher; a batch holding one file, or files counting no lines, tests and files outside the diff, stays one batch at any value, so its continuation says nothing of this key",
-  "verifier.budget_candidates": "the candidates one judge takes, three: the largest batch the rounds measured, 135 judges of one to three candidates over 20 rounds with none needing a continuation; a round whose judges of more settle each batch in one call says it can go higher. A number, or a map from model id to one read at the verifier's model, else its default key; the consumer's workspace.json review_budget_candidates replaces it",
+  "verifier.budget_candidates": "the candidates one judge takes, three: the largest batch the rounds measured, where no judge of one to three candidates needed a continuation; a round whose judges of more settle each batch in one call says it can go higher. A number, or a map from model id to one read at the verifier's model, else its default key; the consumer's workspace.json review_budget_candidates replaces it",
   "finder.tools": "the cap on a finder's tool calls: a finder stopped at the cap says higher"
  },
  "planner": {

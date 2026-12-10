@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -14,7 +14,9 @@
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
 # unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
-# and prices the plan the same way.
+# and prices the plan the same way. The three launch words: --preset, the importance, light, standard or heavy, scales the
+# bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own;
+# --effort sets finder.effort for every finder, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
 # workspace.json review_bundle_lines as finder.bundle_lines and review_slots as slots where the consumer sets them, and
@@ -78,12 +80,14 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; COVERAGE=""; PAST_CAP=""; LOOP=""
+PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
   case "$1" in
     --preset) PRESET=$2; shift 2;;
+    --scope) SCOPE=$2; shift 2;;
+    --effort) EFFORT=$2; shift 2;;
     --repo) REPO=$2; shift 2;;
     --target) TARGET=$2; shift 2;;
     --round-dir) ROUND_DIR=$2; shift 2;;
@@ -106,6 +110,7 @@ while [ $# -gt 0 ]; do
     --past-cap) PAST_CAP=1; shift;;
     --loop) LOOP=1; shift;;
     --critical-path) CRITICAL_PATH=1; PLAN_X+=(--critical-path); shift;;
+    --second-judge) SECOND_JUDGE=1; PLAN_X+=(--second-judge); shift;;
     --analyzers) ANALYZERS=$(realpath "$2"); shift 2;;
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
   esac
@@ -114,6 +119,9 @@ done
 case "$PRESET" in review) PRESET=standard;; *" review") PRESET=${PRESET% review};; esac
 known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(sys.argv[1]))["presets"] if not k.startswith("_")))' "$CONFIG")
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
+scopes=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["finder"].get("scopes", {})))' "$CONFIG")
+case " $scopes " in *" $SCOPE "*) ;; *) echo "review-setup: no scope '$SCOPE'; the config holds $scopes" >&2; exit 2;; esac
+case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes medium, high or xhigh" >&2; exit 2;; esac
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
@@ -474,10 +482,10 @@ else
   echo ":: sections: round sections failed, $(tail -1 "$SCRATCH/sections.err"); args.sections is empty and no catalog angle runs"
 fi
 # The project delta's sections reach the finders, the judges and the master through args.project_rules, written below.
-plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
+plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+--set "finder.effort=$EFFORT"} --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
   --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
-# The cross-family finders the plan packed: one a code bundle, light aside, where the config names that model.
+# The cross-family finders the plan packed: one a code bundle where finder.second is true, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* critical, \([0-9]*\) cross-family finders*\..*/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
 printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
@@ -500,7 +508,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -516,6 +524,13 @@ try:
     models.review_workspace(cfg, os.environ['ROOT'])
 except ValueError as e:
     sys.exit(f'review-setup: {e}')
+# The review_cross_family model runs only on the user's word, --second-judge: without it the stage goes.
+if not os.environ.get('SECOND_JUDGE'): cfg.pop('cross_family', None)
+# The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
+# whose empty list the runner would otherwise join them to, and every finder's effort.
+if preset != 'critical':
+    cfg.setdefault('finder', {})['angles'] = list(cfg['finder'].get('scopes', {}).get(os.environ['SCOPE']) or [])
+if os.environ.get('EFFORT'): cfg['finder']['effort'] = os.environ['EFFORT']
 risk = json.load(open(f'{S}/risk.json'))
 free = shutil.disk_usage(S).free // (1024 * 1024)
 # Every stage's shell opens with toolchain_env, so the memory cap there bounds each process it starts: a finder
@@ -573,13 +588,12 @@ if xf and not xf.startswith('claude-'):
         git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
         args[f'{name}_worktree'] = os.path.join(out, name)
     nxf = int(os.environ.get('NXF') or 0)
-    # The reason no cross-family finder runs, from the preset's finder knobs the plan cut the slots by: light's one
-    # finder a bundle, finder.second false, or finder.max_per_bundle cutting the third slot, before no code bundle.
+    # The reason no cross-family finder runs, from the preset's finder knobs the plan cut the slots by: finder.second
+    # false, one finder a bundle, or finder.max_per_bundle cutting the third slot, before no code bundle.
     fk = {**(cfg.get('finder') or {}), **((cfg.get('presets', {}).get(preset) or {}).get('finder') or {})}
     most = int(fk.get('max_per_bundle') or 5)
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, one over each code bundle, so launch under run-local.mjs' if nxf
-            else f'no finder runs on {xf}: light takes none' if preset == 'light'
-            else f'no finder runs on {xf}: finder.second is false, so each code bundle takes one finder of the session\'s model' if fk.get('second') is False
+            else f'no finder runs on {xf}: finder.second is false, so each code bundle takes one finder of the session\'s model, and {xf} judges each batch a second time, on --second-judge, so launch under run-local.mjs' if fk.get('second') is False
             else f'no finder runs on {xf}: finder.max_per_bundle {most} cuts the cross-family finder, the third of a code bundle' if most < 3
             else f'no finder runs on {xf}: each code bundle takes one, and this round packs no code bundle')
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')

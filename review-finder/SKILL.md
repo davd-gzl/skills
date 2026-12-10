@@ -57,6 +57,7 @@ markdown heading.
 | B | who the change reaches: callers outside the diff, the invariants the changed code must keep, persisted state, concurrency, mechanisms that cross files; start from the callers in the slice pack. On a critical bundle, also the bound angle: list under `bounds` every bound the change adds, changes or relies on, read from the diff, the slice pack and the code they reach, each with its file, line and what it guards; inspect each with the catalog lines, as questions, never as verdicts; attack each, naming who controls the input it guards and the input that gets past it; a bound that fails either is a candidate whose `verify_by` is that input |
 | claims | every claim the diff writes about itself, a comment, a test header, the description, a decision record, each with the check that settles it |
 | page | every page the diff changes, rendered at base and head, read as a visitor |
+| craft | where the prompt hands it, beside A and B: what fails the next maintainer, per `craft.md` in this folder |
 
 ## Steps
 

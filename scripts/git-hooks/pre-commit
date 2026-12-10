@@ -5,7 +5,7 @@
 # does not parse, and one in this repository that changes README.md or a post
 # under knowledge/blog/ while docs/, the site built from them, lags, or one staging
 # the user's decision record, the file workspace.json's user_decisions names, while
-# `decision-lookup.py --check` refuses it. Installed once per clone, in the
+# `decision-check.py` refuses it. Installed once per clone, in the
 # workspace and in skills/:
 #
 #   git config core.hooksPath scripts/git-hooks
@@ -20,7 +20,7 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$here/../.." && pwd
 fi
 record=$(python3 -c 'import json; print(json.load(open("workspace.json")).get("user_decisions", ""))' 2>/dev/null)
 if [ -n "$record" ] && git diff --cached --name-only -- "$record" | grep -q .; then
-  WORKSPACE_ROOT=$(git rev-parse --show-toplevel) "$here/../decision-lookup.py" --check --staged >&2 || {
+  WORKSPACE_ROOT=$(git rev-parse --show-toplevel) "$here/../decision-check.py" --staged >&2 || {
     echo "refused: $record breaks its format; fix each line above" >&2
     exit 1
   }

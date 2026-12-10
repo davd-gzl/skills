@@ -181,7 +181,7 @@ class Packing(unittest.TestCase):
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         def judges(*a, env=None, cap='0'):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30',
-                                '--set', f'verifier.budget_candidates={cap}', *a],
+                                '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
@@ -232,6 +232,7 @@ class Stages(unittest.TestCase):
         # verifier.effort_critical and again by a second judge on the cross-family model, who reruns its checks after
         # the first, so the suite half of the clock doubles.
         cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
+        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort_critical='xhigh')  # pinned, so the defaults can move
         b, v = CFG['_baseline'], cfg['verifier']
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')

@@ -167,6 +167,39 @@ GNO_STDLIB = {
 }
 
 
+# A and C each call the helper h and a callee of their own, so neither joins the other's zone, yet the
+# two look alike; B, between them in path order, shares nothing with either.
+ALIKE_BASE = {
+    'go.mod': 'module ex\n\ngo 1.22\n',
+    'p/h.go': 'package p\n\nfunc h() int { return 1 }\n\nfunc ownA() int { return 2 }\n\nfunc ownC() int { return 3 }\n',
+    'p/a.go': 'package p\n\nfunc A() int {\n\treturn h() + ownA()\n}\n',
+    'p/b.go': 'package p\n\nfunc B() int {\n\treturn 4\n}\n',
+    'p/c.go': 'package p\n\nfunc C() int {\n\treturn h() + ownC()\n}\n',
+}
+
+ALIKE_HEAD = {
+    'p/a.go': ALIKE_BASE['p/a.go'].replace('ownA()', 'ownA() + 1'),
+    'p/b.go': ALIKE_BASE['p/b.go'].replace('4', '5'),
+    'p/c.go': ALIKE_BASE['p/c.go'].replace('ownC()', 'ownC() + 1'),
+}
+
+
+# Three unlinked functions of 2, 3 and 2 changed lines in path order: at a budget of 4, packing each
+# into the first group with room holds them in two groups, where packing only neighbours takes three.
+PACK_BASE = {
+    'go.mod': 'module ex\n\ngo 1.22\n',
+    'p/a.go': 'package p\n\nfunc F1() int {\n\treturn 1\n}\n',
+    'p/b.go': 'package p\n\nfunc F2() int {\n\treturn 2\n}\n',
+    'p/c.go': 'package p\n\nvar seed = 0\n\nfunc F3() int {\n\treturn 3\n}\n',
+}
+
+PACK_HEAD = {
+    'p/a.go': PACK_BASE['p/a.go'].replace('return 1', 'return 10'),
+    'p/b.go': PACK_BASE['p/b.go'].replace('\treturn 2\n', '\tx := 2\n\treturn x\n'),
+    'p/c.go': PACK_BASE['p/c.go'].replace('return 3', 'return 30'),
+}
+
+
 def uses_stdlib(files):
     """files with counter.gno importing chain/runtime and calling it."""
     return {**files, 'gno/counter/counter.gno': files['gno/counter/counter.gno']
@@ -189,10 +222,11 @@ def repo(base, head):
 class Graph(unittest.TestCase):
     maxDiff = None
 
-    def run_tool(self, base, head, env=None):
+    def run_tool(self, base, head, env=None, budget=None):
         d, sha = repo(base, head)
         self.addCleanup(shutil.rmtree, d)
-        r = subprocess.run(['go', 'run', '.', str(d), sha], cwd=TOOL, capture_output=True, text=True,
+        flags = ['-budget', str(budget)] if budget else []
+        r = subprocess.run(['go', 'run', '.', *flags, str(d), sha], cwd=TOOL, capture_output=True, text=True,
                            env={**os.environ, **(env or {})})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
@@ -265,6 +299,42 @@ class Graph(unittest.TestCase):
         out = self.run_tool({**GNO_BASE, **GNO_CALLER, **GNO_STDLIB}, uses_stdlib({**GNO_BASE, **GNO_HEAD}))
         self.assertEqual(out['skipped'], [], 'cross(cur) and chain/runtime type-check as gno has them')
         self.assertEqual(self.zone_of(out, 'counter.Incr')['callers_in'], 1, 'Bump calls Incr(cross(cur))')
+
+    def short(self, group):
+        return sorted(f.rsplit('/', 1)[-1] for f in group['functions'])
+
+    def test_groups_hold_every_changed_line_within_the_budget(self):
+        out = self.run_tool(EDGE_BASE, EDGE_HEAD)
+        total = sum(z['counts']['changed_lines'] for z in out['zones']) + sum(out['unplaced'].values())
+        self.assertEqual(len(out['groups']), 1, 'the whole change fits the default 400 lines')
+        self.assertEqual(out['groups'][0]['lines'], total)
+        self.assertEqual(sorted(out['groups'][0]['unplaced']), sorted(out['unplaced']))
+        out = self.run_tool(EDGE_BASE, EDGE_HEAD, budget=3)
+        self.assertEqual(sum(g['lines'] for g in out['groups']), total)
+        self.assertLessEqual(max(g['lines'] for g in out['groups']), 4, "only x.go's 4 deleted lines, one file, pass 3")
+
+    def test_alike_zones_share_a_group(self):
+        out = self.run_tool(ALIKE_BASE, ALIKE_HEAD, budget=4)
+        self.assertEqual(sorted(n for names in self.zones(out) for n in names), ['p.A', 'p.B', 'p.C'])
+        self.assertEqual(len(self.zones(out)), 3, 'each its own zone')
+        self.assertIn(['p.A', 'p.C'], [self.short(g) for g in out['groups']], 'A and C call h alike; B sits between them')
+
+    def test_unlinked_groups_pack_into_the_first_with_room(self):
+        out = self.run_tool(PACK_BASE, PACK_HEAD, budget=4)
+        self.assertEqual(sorted(g['lines'] for g in out['groups']), [3, 4], 'F1 with F3, F2 alone')
+
+    def test_a_files_unplaced_lines_join_its_functions(self):
+        head = {**PACK_HEAD, 'p/c.go': PACK_HEAD['p/c.go'].replace('var seed = 0', 'var seed = 1')}
+        out = self.run_tool(PACK_BASE, head, budget=4)
+        holding = [g for g in out['groups'] if 'p/c.go' in g['unplaced']]
+        self.assertEqual([self.short(g) for g in holding], [['p.F3']], "c.go's var line goes with F3, not into F2's room")
+
+    def test_a_zone_over_the_budget_splits_into_parts(self):
+        out = self.run_tool(GO_BASE, GO_HEAD, budget=3)
+        holding = [g for g in out['groups'] if 'p.Parse' in self.short(g) or 'p.trim' in self.short(g)]
+        self.assertEqual(len(holding), 2, 'Parse and trim, 2 changed lines each, are one zone of 4')
+        for g in out['groups']:
+            self.assertEqual(g['zones'], sorted(set(g['zones'])), 'a zone is named once in a group')
 
 
 if __name__ == '__main__':

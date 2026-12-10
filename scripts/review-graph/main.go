@@ -1,6 +1,6 @@
 // The dependency graph around a change's Go and Gno functions, grouped into review zones.
 //
-//	go run . <head worktree> <base sha>
+//	go run . [-budget <lines>] <head worktree> <base sha>
 //
 // Reads `git diff -U0 <base>` in the head worktree, its working tree against the merge base, and
 // prints one JSON object: per zone, its changed functions, their files, and the counts a round
@@ -32,6 +32,9 @@
 // copies, the functions holding a clone of one in it.
 // A changed line no loaded function holds goes under "unplaced", for the directory rule to cover.
 //
+// Groups, per groups.go, are what one finder reads: zones and files of unplaced lines, at most
+// -budget changed lines each, 400 by default, the most linked or most alike sharing one.
+//
 // jscpd runs as REVIEW_GRAPH_JSCPD where set, else `npx --yes --prefer-offline jscpd@5.4.3`;
 // where it fails or passes five minutes, copies count nothing and "skipped" says so.
 //
@@ -41,6 +44,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -99,6 +103,7 @@ type zone struct {
 	Files     []string   `json:"files"`
 	Functions []function `json:"functions"`
 	Counts    counts     `json:"counts"`
+	ids       []int
 }
 
 type function struct {
@@ -122,22 +127,25 @@ type output struct {
 	Base     string         `json:"base"`
 	Head     string         `json:"head"`
 	Zones    []zone         `json:"zones"`
+	Groups   []group        `json:"groups"`
 	Unplaced map[string]int `json:"unplaced"`
 	Skipped  []string       `json:"skipped"`
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		fail("usage: go run . <head worktree> <base sha>")
+	budget := flag.Int("budget", 400, "the changed lines one finder reads, finder.bundle_lines of scripts/workflows/review-pipeline.json")
+	flag.Parse()
+	if flag.NArg() != 2 || *budget <= 0 {
+		fail("usage: go run . [-budget <lines>] <head worktree> <base sha>")
 	}
-	root, err := filepath.Abs(os.Args[1])
+	root, err := filepath.Abs(flag.Arg(0))
 	if err == nil {
 		root, err = filepath.EvalSymlinks(root)
 	}
 	if err != nil {
 		fail(err.Error())
 	}
-	base := os.Args[2]
+	base := flag.Arg(1)
 	head, err := git(root, "rev-parse", "HEAD")
 	if err != nil {
 		fail(err.Error())
@@ -165,6 +173,7 @@ func main() {
 	}
 	g.addSameFile()
 	out.Zones = g.zones()
+	out.Groups = g.groups(out.Zones, out.Unplaced, *budget)
 	for i, s := range out.Skipped {
 		out.Skipped[i] = strings.ReplaceAll(s, root+string(filepath.Separator), "")
 	}
@@ -799,7 +808,7 @@ func (g *graph) zones() []zone {
 }
 
 func (g *graph) zone(changed []int) zone {
-	z := zone{Files: []string{}}
+	z := zone{Files: []string{}, ids: changed}
 	inZone := map[int]bool{}
 	for _, id := range changed {
 		inZone[id] = true

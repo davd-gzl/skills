@@ -20,6 +20,7 @@ the callback sees the same room either way."
 - The first line is the answer, after the `Done:` or `Not done:` line `skills/reply.md` opens a finished request on.
 - One idea, in the fewest lines that settle it. No recap of what was already said. Stop when it lands.
 - Never announce the reply.
+- A reply longer than one block closes with a `TL;DR:` line, one sentence carrying the finding and the word it waits on, with the status `skills/reply.md` asks for alone under it.
 - A sha, a test name or a figure stays only where the reader uses it.
 - One part per thing asked, each under a bold lead-in in the order asked; one thing asked stays one block with no label. Work nobody asked about goes in one closing line offering it.
 - No filler, no pleasantries, no hedging. Technical terms, code and quoted errors stay exact.

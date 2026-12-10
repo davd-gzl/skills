@@ -19,6 +19,10 @@ Done: the review draft, seven findings, one Warning.
 `post`: send the draft to acme/app#42 as REQUEST_CHANGES
 
 [#42](https://github.com/acme/app/pull/42) `fix-cache`, [comment](https://github.com/acme/workspace/blob/main/projects/app/reviews/42-cache/comment.md)
+
+TL;DR: seven findings, one Warning; waits on `post`.
+
+All good
 ```
 
 ## What it opens with
@@ -48,10 +52,11 @@ Done: the review draft, seven findings, one Warning.
 - Handing over a reviewer's comments gives each `problem n/10, fix n/10`: that the problem is real, and that the fix applied for it is right.
 - A table the user asks for gives each row what it takes to understand it without opening anything else. A table of their pull requests lists every draft, one row each, with every link needed to open it, ordered by severity, then by the shorter review.
 - When the user ends the session, with `pause`, a goodbye or `retro`, a `Retro:` block names what slowed the session, what worked, and the one change for next time.
+- The last line is `All good`, or `Not all good` and what failed, went unchecked or was left undone; a choice waiting on the user alone, asked above, still ends `All good`.
 
 ## Links
 
-- A turn that wrote something, an edit, a commit, a push or a post, links what it wrote on the reply's last line, each a `[label](<url>)`, never a bare path. A pull request is always a link, with its head branch in backticks beside it.
+- A turn that wrote something, an edit, a commit, a push or a post, links what it wrote above `TL;DR:`, each a `[label](<url>)`, never a bare path. A pull request is always a link, with its head branch in backticks beside it.
 
 ## Agents
 

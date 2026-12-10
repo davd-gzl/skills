@@ -96,7 +96,7 @@ class Setup(unittest.TestCase):
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
         launch = r.stdout[r.stdout.index('| Stage | Model'):]
-        self.assertIn('| Finder | Label | Kind | Bundle | Files | Code lines | Framing |', launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |', launch)
         self.assertNotIn('| planner |', launch)
         self.assertNotIn('Angles the word runs', r.stdout)
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
@@ -112,32 +112,45 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['agent_type'], 'review-reader')
 
-    def test_the_critical_path_and_the_round_tool_reach_the_args_and_the_trees_line_counts_the_cross_family_finders(self):
+    def test_the_critical_path_and_the_round_tool_reach_the_args_and_the_trees_line_names_the_second_judge(self):
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
                                                             'tasks': {'review_cross_family': {'try': ['x']}}}))
         r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('cross_family', json.load(open(self.scratch / 'args.json'))['stages'], 'no other family without --second-judge')
+        self.assertNotIn(':: trees:', r.stdout)
+        r = self.setup('--second-judge')
         self.assertEqual(r.returncode, 0, r.stderr)
         args = json.load(open(self.scratch / 'args.json'))
         self.assertEqual(args['round_bin'], os.path.realpath(self.root / 'skills' / 'scripts' / 'round'), 'the round setup checked')
         self.assertNotIn('critical_path', args)
-        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
-        self.assertIn('| A, on other-large |', r.stdout, 'a bundle off the critical path takes one too')
-        r = self.setup('--critical-path')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIs(json.load(open(self.scratch / 'args.json'))['critical_path'], True)
-        self.assertIn(':: trees: 1 more finder runs on other-large, one over each code bundle, so launch under run-local.mjs', r.stdout)
-        self.assertIn('| B, bound angle |', r.stdout)
-        self.assertIn('| A, on other-large |', r.stdout)
-        # light packs one finder of the session's model a bundle, and no cross-family one.
+        self.assertIn(':: trees: no finder runs on other-large: finder.second is false', r.stdout)
+        self.assertIn('other-large judges each batch a second time, on --second-judge', r.stdout)
+        self.assertNotIn('A, on other-large', r.stdout, 'one finder a bundle, none on the other family')
         r = self.setup('--critical-path', '--preset', 'light')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(':: trees: no finder runs on other-large: light takes none', r.stdout)
-        self.assertNotIn('| A, on other-large |', r.stdout)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['critical_path'], True)
+        self.assertIn('A then B, bound angle', r.stdout)
+
+    def test_the_scope_and_the_effort_reach_the_finder_and_a_wrong_word_refuses(self):
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        f = json.load(open(self.scratch / 'args.json'))['stages']['finder']
+        self.assertEqual((f['angles'], f['effort']), (f['scopes']['normal'], 'high'), 'normal and high unless named')
+        r = self.setup('--scope', 'full', '--effort', 'xhigh')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        f = json.load(open(self.scratch / 'args.json'))['stages']['finder']
+        self.assertEqual((f['angles'], f['effort']), (f['scopes']['full'], 'xhigh'))
+        for bad in (('--scope', 'deep'), ('--effort', 'max')):
+            shutil.rmtree(self.scratch, ignore_errors=True)
+            r = self.setup(*bad)
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertFalse(self.scratch.exists(), bad)
 
     def test_a_worktree_setup_did_not_make_in_the_trees_dir_is_refused_and_kept(self):
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
                                                             'tasks': {'review_cross_family': {'try': ['x']}}}))
-        r = self.setup()
+        r = self.setup('--second-judge')
         self.assertEqual(r.returncode, 0, r.stderr)
         # Another repository's worktree, under a name of its own, under the name of setup's own head, and inside setup's
         # own base and bare repository.
@@ -146,7 +159,7 @@ class Setup(unittest.TestCase):
             with self.subTest(worktree=name):
                 shutil.rmtree(trees / name, ignore_errors=True)
                 git(self.head, 'worktree', 'add', '-q', '--detach', str(trees / name), 'HEAD')
-                r = self.setup()
+                r = self.setup('--second-judge')
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertIn(f'review-setup: {trees} holds what setup did not make, so it is not removed: {trees / name};', r.stderr)
                 self.assertTrue((trees / name / 'a.go').exists())
@@ -249,7 +262,7 @@ class Setup(unittest.TestCase):
     @staticmethod
     def finder_rows(out):
         # The finder table runs from its header to the first blank line; a table below it may have numbered rows too.
-        table = out[out.index('| Finder | Label | Kind'):].split('\n\n', 1)[0]
+        table = out[out.index('| Finder | Name | Kind'):].split('\n\n', 1)[0]
         return [l for l in table.splitlines() if re.match(r'\| \d+ \| ', l)]
 
     @unittest.skipUnless(shutil.which('node'), 'no node')
@@ -751,7 +764,7 @@ esac
     def test_a_second_finder_on_another_provider_reads_trees_from_a_bare_repository_of_the_two_commits(self):
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'other-large', 'harness': 'vibe'}},
                                                             'tasks': {'review_cross_family': {'try': ['second']}}}))
-        r = self.setup()
+        r = self.setup('--second-judge')
         self.assertEqual(r.returncode, 0, r.stderr)
         a = json.load(open(self.scratch / 'args.json'))
         self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe'})
@@ -759,7 +772,7 @@ esac
         self.assertEqual(git(a['head_worktree'], 'rev-list', '--all', '--count'), '2')
         self.assertEqual(git(a['base_worktree'], 'rev-parse', 'HEAD'), git(self.head, 'rev-parse', 'HEAD~1'))
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'claude-x'}}, 'tasks': {'review_cross_family': {'try': ['second']}}}))
-        self.setup()
+        self.setup('--second-judge')
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['head_worktree'], str(self.head), 'a Claude second finder reads the trees as they are')
 
     def own_forge(self, tip, author='me'):

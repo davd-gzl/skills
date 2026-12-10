@@ -21,7 +21,7 @@ One word per thing, everywhere in a round:
 - the *master* is the agent running this file: the user's session, or the orchestrator that session launched;
 - the *session* is the user's own session, the one that takes every word;
 - a *bundle* is the changed code one set of finders reads together, per *Sizing*, tests and docs riding with it;
-- a *framing* is what one finder of a bundle walks, A or B, per `review-finder/SKILL.md`;
+- a *framing* is one question a bundle's finder walks, A or B, per `review-finder/SKILL.md`;
 - a *lead* is a `{file, line, question}` a finder returns, carried to the next round in `thin.json`;
 - a *finder* is a fresh agent running `review-finder/SKILL.md` over the bundle packed for it;
 - a *cell* is one part of a finder's work, its framing over its files or one bound or topic it carries, which goes to `thin.json` when left unfinished;
@@ -83,31 +83,40 @@ a read changes, then steps 15 to 17, the head check of *Handover* first.
 
 ## Presets
 
-A preset sets the finders and which `scripts/test-check` bands are kept. Of its
-angle list the runner reads only `catalog`, `claims` and `page`, and a list
-holding no angle but `claims` or `page` runs no code finder. The word picks it: `review light` takes `light`, `review`
-takes `standard`, `review heavy` takes `heavy`, and a security concern takes
-`critical`, per *The critical pass*.
+A round takes three words from the user, each with a default: the scope says
+what is attacked, the effort how hard the code is, and the importance how much
+a miss would cost. `review full xhigh heavy <target>` names all three, and the
+master passes them to setup as `--scope`, `--effort` and `--preset`. The word
+`mistral` adds a second judge, setup's `--second-judge`, per *Judging*; no
+round runs on the consumer's `review_cross_family` task without it.
 
-| Preset | Finders |
-| --- | --- |
-| `light` | one a bundle, on both framings, `second: false`, and no cross-family one; test-check's candidates below Warning dropped |
-| `standard` | framings A and B a bundle, the cross-family one, and a critical bundle's bound angle, per *Sizing* |
-| `heavy` | `standard`'s, the same in the runner; the round runs under *The orchestrator agent* |
-| `critical` | the bound finders alone, the bounds written from the advisory |
+| Word | Choices | Default | Sets |
+| --- | --- | --- | --- |
+| Scope | `normal`, `full` | `normal` | `finder.angles`, from `finder.scopes`: `normal` is framings A and B, the bound angle on a hot bundle and the catalog lines; `full` adds the craft angle to each code finder, a claims finder and a page finder |
+| Effort | `medium`, `high`, `xhigh` | `high` | `finder.effort`, every finder's |
+| Importance | `light`, `heavy` | neither, the `standard` preset | `finder.bundle_scale`, the share of `finder.bundle_lines` one finder reads: all of it on `light`, half on `standard`, a quarter on `heavy` |
 
-Every finder returns Criticals and Warnings alone. Every changed line is read
+Of the scope's angle list the runner reads only `catalog`, `craft`, `claims`
+and `page`; the other names price the projection. A security concern takes the
+`critical` preset in place of an importance word, per *The critical pass*: the bound
+finders alone, the bounds written from the advisory, whatever the scope. A
+`heavy` round runs under *The orchestrator agent*.
+
+Every finder hunts Criticals and Warnings, and returns a Nit its walk meets
+without hunting for one, and every Nit returned is judged; on `full` the craft
+angle bands a finding that costs little as a Nit, and a round posts at most three
+craft Nits.
+Every changed line is read
 but a generated or lock file's, by the risk table's kind, and a file the
-catalog lists under `## Excluded`: the bundles cover the rest of the diff. One framing a bundle asks the catalog lines of its
-sections as questions, B on a critical bundle, every run of it, and A
-elsewhere, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
+catalog lists under `## Excluded`: the bundles cover the rest of the diff. Each bundle's finder asks the catalog lines of
+every section its files sit in as questions, and the reflector asks each line no candidate covers. No second wave of finders runs: what a finder leaves unfinished, its leads, a dead or
 shallow finder's cells, a code file no run of a framing read and a bound no run covered go to `thin.json` for the
 handover. A test file rides with the code it tests: no stage runs the tests
 but on `+coverage`, where on a Go change `scripts/test-check` measures which
 changed lines the change's own tests reach, and its candidates go to the judge.
 Run by hand with `--pin`, for an outside contributor's change, it also checks
 that each new test fails at the base. A judge runs a test only where a
-candidate names it. Claims runs on no preset.
+candidate names it. Claims runs on `full`.
 
 - **An angle the user names in the launch turn runs, whatever the word**: `review <target> +claims`, `+claim` or `+comment` all name the claims angle, and the master adds it to `args.stages.finder.angles`; `+coverage` passes `--coverage` to `./scripts/review-setup.sh`.
 
@@ -115,22 +124,24 @@ candidate names it. Claims runs on no preset.
 
 A rule cuts the round, never an agent and never the word:
 
-- The changed code files, tests and docs aside, grouped by directory, a Go package or a `.gno` one, and merged in path order up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, make the *bundles*. The consumer's `workspace.json` key `review_bundle_lines` replaces it where set. Where either maps model ids to line counts, the finder stage's model picks its count, else the `default` key; every finder of a bundle, the cross-family one included, reads the bundle that count cut. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a directory over it splits by file. Tests and docs ride with the bundle whose code shares the longest directory with them.
-- A bundle is *critical* where it holds a file the risk table ranks hot, `round risk`'s critical paths among them, or where `args.critical_path` is set: the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts.
-- Each bundle is read whole by two finders, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, and framing B, who it reaches, per `review-finder/SKILL.md`. On every code bundle, one more finder runs on framing A on the model the consumer's `review_cross_family` task names, at every preset but `light`. On a critical bundle B also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result. Never more than `finder.max_per_bundle`, five. `light` keeps one finder of the session's model a bundle, on both framings, and no cross-family one. A critical bundle's finders run at `finder.effort`, the others at `finder.effort_off_critical`.
-- A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
+- **Zones first.** A changed code file's *zone* is the first catalog section, in the catalog's order, whose files hold it, per `round sections`, else its directory, a Go package or a `.gno` one, as every file's is in a project with no catalog.
+- **Then the bundles.** The zones merge, in the catalog's order and then directories in path order, up to `finder.bundle_lines` in `scripts/workflows/review-pipeline.json`, 400 lines, times the importance word's `finder.bundle_scale`, and make the *bundles*, so one finder may cover several small zones. The consumer's `workspace.json` key `review_bundle_lines` replaces the 400 where set. Where either maps model ids to line counts, the finder stage's model picks its count, else the `default` key. The changed files and their lines are the risk table's. A change under it is one bundle, never split; a zone over it splits by directory, and a directory over it by file.
+- **Labels.** A changed file is `hot`, code or config the risk table ranks hot, or any code on `args.critical_path`, which the master sets where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts; `code`, any other code; or `other`, config, docs, tests and generated files. A bundle takes the highest label its files hold. `other` files ride with the bundle whose code shares the longest directory with them and count toward none, a generated file reaching no finder. A change with no code gets one finder over its files, at most at `high` and with no second judge; on `full` a change of docs alone gets the claims finder alone, with no page finder beside it.
+- Each bundle is read whole by one finder, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, then framing B, who it reaches, per `review-finder/SKILL.md`. On a `hot` bundle it also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result. Every finder runs at `finder.effort`, the effort word.
+- The launch table setup prints names each bundle's zones, its label, its effort and whether a second judge follows, before anything runs.
+- A finder returns Criticals, Warnings and the Nits it met, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
 ### Judging
 
-- **Every candidate gets a check, a run and a verdict of its own; no run settles two.** Candidates the reflector groups as one defect are one candidate, judged once. The judges start once the reflector has returned, one judge on `review-judge/SKILL.md` a bundle, holding every candidate on that bundle's files in file order, so each builds its picture of one part of the change once; a candidate on a file no bundle holds joins the bundle nearest by directory, and a bundle splits only where its candidates' files pass `verifier.budget_lines` in `scripts/workflows/review-pipeline.json`, the changed lines one judge reads, `finder.bundle_lines` while it is unset, never inside a file, or its candidates pass `verifier.budget_candidates`, three, which the consumer's `workspace.json` key `review_budget_candidates` replaces, a file holding more split in line order. A judge asks whether each candidate is real: a run that shows it promotes it, a check it could not build never demotes it, and a REFUTED verdict quoting neither a run's output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical bundle stays on the result under `refuted_critical`.
-- **A critical bundle's judges read less, and twice.** Its batches close at `verifier.budget_lines_critical` and `budget_candidates_critical`, two, each the general key while unset and the second replaced by `review_budget_candidates_critical` in the consumer's `workspace.json`, and its judge runs at `verifier.effort_critical`, `high`. Wherever a cross-family finder runs, so never on `light`, a second judge on the `review_cross_family` model judges the same batch, blind to the first. Where the two disagree, a third judge on the first one's model, handed both verdicts with their reasons, settles the row with a run of its own, and a row no run settles ships PLAUSIBLE naming both. The result's `second_judges` counts the agreements and how each disagreement settled.
+- **Every candidate gets a check, a run and a verdict of its own; no run settles two.** Candidates the reflector groups as one defect are one candidate, judged once. The judges start once the reflector has returned, one judge on `review-judge/SKILL.md` a bundle, holding every candidate on that bundle's files in file order, so each builds its picture of one part of the change once; a candidate on a file no bundle holds joins the bundle nearest by directory, and a bundle splits only where its candidates' files pass `verifier.budget_lines` in `scripts/workflows/review-pipeline.json`, the changed lines one judge reads, `finder.bundle_lines` unscaled while it is unset, never inside a file, or its candidates pass `verifier.budget_candidates`, three, which the consumer's `workspace.json` key `review_budget_candidates` replaces, a file holding more split in line order. A judge asks whether each candidate is real: a run that shows it promotes it, a check it could not build never demotes it, and a REFUTED verdict quoting neither a run's output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical bundle stays on the result under `refuted_critical`.
+- **A hot bundle's judges read less, and on `mistral` every batch is judged twice.** A `hot` bundle's batches close at `verifier.budget_lines_critical` and `budget_candidates_critical`, two, each the general key while unset and the second replaced by `review_budget_candidates_critical` in the consumer's `workspace.json`, and its judge runs at `verifier.effort_critical`, `high`. On the `mistral` word, setup's `--second-judge`, each batch of a change with code is judged again by a second judge on the model the consumer's `review_cross_family` task names, blind to the first; without the word, or with no such task, none runs. Where the two disagree, a third judge on the first one's model, handed both verdicts with their reasons, settles the row with a run of its own, and a row no run settles ships PLAUSIBLE naming both. The result's `second_judges` counts the agreements and how each disagreement settled.
 - The reflector, a fresh agent on the same skill, reads the union once every finder has returned: the leads first, then the completeness question, each catalog line of the touched sections that no candidate covers included, each answer a candidate with its check. Each candidate it adds goes to the judges like the rest. Each other real bug a judge reports on a line no candidate holds goes to one more wave of judges; what that wave reports stays on the result's `other_bugs`, judged by nobody.
 
 ### Cost
 
 - **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `light` unless the user names another word.
-- `./scripts/review-plan.py --preset <word> --diff <repo> <base> <head>` prints the projection in dollars that the launch reply carries.
+- `./scripts/review-plan.py --preset <word> --scope <word> --set finder.effort=<word> --diff <repo> <base> <head>`, plus `--second-judge` on `mistral`, prints the projection in dollars that the launch reply carries.
 - **A projection past the ceiling in `skills/reply.md` goes to the user before the launch.** Below it, the round launches on the review word in the same turn: no question about cost, shape or preset goes to the user. A doubtful design talks first, per *Design first*.
 - Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `heavy` word.
 
@@ -201,12 +212,12 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 | Command | Exit | Action |
 | --- | --- | --- |
-| `./scripts/review-setup.sh <head worktree> <base worktree> <scratch> --preset <word> --repo <owner/name> --target <text> --round-dir <dir> --suite-min <minutes> --prebuilt <tool> --model <session model>`, plus `--catalog <file>`, `--delta <project review.md>`, `--critical-path`, `--analyzers <file>`, `--own-commits <sha> ...`, `--group <text> --topic <text> ...` and `--notes <text>` where they apply | 0 | paste the table it prints, whole, in the launch reply and every reply before the launch |
+| `./scripts/review-setup.sh <head worktree> <base worktree> <scratch> --preset <word> --scope <word> --effort <word> --repo <owner/name> --target <text> --round-dir <dir> --suite-min <minutes> --prebuilt <tool> --model <session model>`, plus `--catalog <file>`, `--delta <project review.md>`, `--critical-path`, `--second-judge`, `--analyzers <file>`, `--own-commits <sha> ...`, `--group <text> --topic <text> ...` and `--notes <text>` where they apply | 0 | paste the table it prints, whole, in the launch reply and every reply before the launch |
 | | 2 | fix what its message names, an argument, a stale `round` binary to rebuild, a disk under its floor to free, and run it again; past the own-PR loop's cap, ask the user, and pass `--past-cap` only on their word |
 | | 1 | a step failed: read the output above the message, fix the cause, run it again |
 | `node scripts/workflows/run-local.mjs <scratch>/args.json [<key>=<file.json> ...] --sandbox --model <session model> > <round dir>/result.json`, through the `run-local.mjs` setup's `:: args at` line names, in the background, waited on until it exits | | step 9 reads `result.json` |
 
-- `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
+- `--scope` takes `normal` or `full`, `--effort` `medium`, `high` or `xhigh`, and `--second-judge` comes with the `mistral` word, per *Presets*. `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
 - Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.

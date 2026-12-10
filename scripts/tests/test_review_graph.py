@@ -115,6 +115,65 @@ GNO_HEAD = {
 }
 
 
+# One Go module, each file a case the diff reader or the graph once got wrong.
+EDGE_BASE = {
+    'go.mod': 'module ex\n\ngo 1.22\n',
+    # Head deletes g, the file's last function: f, above it, stays untouched.
+    'p/x.go': 'package p\n\nfunc f() int {\n\treturn 1\n}\n\nfunc g() int {\n\treturn 2\n}\n',
+    # git C-quotes a non-ASCII path in the diff header.
+    'p/café.go': 'package p\n\nfunc Cafe() int { return 1 }\n',
+    # Head adds the content line '++ x', which the diff prints as '+++ x'.
+    'p/raw.go': 'package p\n\nvar banner = `\nx\n`\n\nfunc Second() int { return 1 }\n',
+    'p/seen.go': 'package p\n\nvar seen = map[string]int{}\n\nfunc Mark(k string) { seen[k] = 1 }\n\nfunc Bump(k string) { seen[k]++ }\n',
+    'p/handle.go': 'package p\n\ntype S struct{}\n\nfunc (s *S) handle() int { return 1 }\n\n'
+                   'func run(f func() int) int { return f() }\n\nfunc Use(s *S) int { return run(s.handle) }\n',
+    # r is ill-typed only through its import.
+    'broken/b.go': 'package broken\n\nfunc P() int { return "x" }\n',
+    'r/r.go': 'package r\n\nimport "ex/broken"\n\nfunc R() int {\n\treturn broken.P()\n}\n',
+}
+
+EDGE_HEAD = {
+    'p/x.go': 'package p\n\nfunc f() int {\n\treturn 1\n}\n',
+    'p/café.go': 'package p\n\nfunc Cafe() int { return 2 }\n',
+    'p/raw.go': 'package p\n\nvar banner = `\nx\n++ x\n`\n\nfunc Second() int { return 2 }\n',
+    'p/seen.go': EDGE_BASE['p/seen.go'].replace('seen[k] = 1', 'seen[k] = 2'),
+    'p/handle.go': EDGE_BASE['p/handle.go'].replace('{ return 1 }', '{ return 2 }'),
+    'r/r.go': EDGE_BASE['r/r.go'].replace('return broken.P()', 'return broken.P() + 1'),
+}
+
+# Module b requires module a through a replace, so loading b type-checks a a second time.
+TWO_MODULES_BASE = {
+    'a/go.mod': 'module ex/a\n\ngo 1.22\n',
+    'a/a.go': 'package a\n\nfunc F() int { return 1 }\n',
+    'b/go.mod': 'module ex/b\n\ngo 1.22\n\nrequire ex/a v0.0.0\n\nreplace ex/a => ../a\n',
+    'b/b.go': 'package b\n\nimport "ex/a"\n\nfunc G() int { return a.F() }\n',
+}
+
+TWO_MODULES_HEAD = {
+    'a/a.go': 'package a\n\nfunc F() int { return 2 }\n',
+    'b/b.go': 'package b\n\nimport "ex/a"\n\nfunc G() int { return a.F() + 1 }\n',
+}
+
+# A realm calling counter.Incr the way Gno spells a cross-realm call, and a stdlib as gnovm/stdlibs holds
+# one: no gnomod.toml, a native declaration without a body.
+GNO_CALLER = {
+    'gno/caller/gnomod.toml': 'module = "gno.land/r/fx/caller"\ngno = "0.9"\n',
+    'gno/caller/caller.gno': 'package caller\n\nimport "gno.land/r/fx/counter"\n\nfunc Bump(cur realm) { counter.Incr(cross(cur)) }\n',
+}
+
+GNO_STDLIB = {
+    'gnovm/stdlibs/chain/runtime/runtime.gno':
+        'package runtime\n\nfunc ChainHeight() int64\n\nfunc Height() int { return int(ChainHeight()) }\n',
+}
+
+
+def uses_stdlib(files):
+    """files with counter.gno importing chain/runtime and calling it."""
+    return {**files, 'gno/counter/counter.gno': files['gno/counter/counter.gno']
+            .replace('import "gno.land/p/fx/util"\n', 'import (\n\t"chain/runtime"\n\n\t"gno.land/p/fx/util"\n)\n')
+            .replace('{ return "" }', '{ _ = runtime.Height(); return "" }')}
+
+
 def repo(base, head):
     d = pathlib.Path(tempfile.mkdtemp())
     git = lambda *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout.strip()
@@ -130,10 +189,11 @@ def repo(base, head):
 class Graph(unittest.TestCase):
     maxDiff = None
 
-    def run_tool(self, base, head):
+    def run_tool(self, base, head, env=None):
         d, sha = repo(base, head)
         self.addCleanup(shutil.rmtree, d)
-        r = subprocess.run(['go', 'run', '.', str(d), sha], cwd=TOOL, capture_output=True, text=True)
+        r = subprocess.run(['go', 'run', '.', str(d), sha], cwd=TOOL, capture_output=True, text=True,
+                           env={**os.environ, **(env or {})})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
         self.assertEqual(out['base'], sha)
@@ -174,6 +234,46 @@ class Graph(unittest.TestCase):
                                            'copies': 0},
         })
         self.assertEqual(out['unplaced'], {'gno/counter/counter.gno': 2}, 'the new package-level var and its blank line')
+
+    def zone_of(self, out, name):
+        """The counts of the zone holding the function whose short name is name."""
+        return next(c for names, c in self.zones(out).items() if name in names)
+
+    def test_go_edge_cases_land_in_their_zones(self):
+        out = self.run_tool(EDGE_BASE, EDGE_HEAD)
+        names = {n for names in self.zones(out) for n in names}
+        self.assertEqual(names, {'p.Cafe', 'p.Second', 'p.Mark', 'p.*S.handle'}, 'each changed function once, f untouched')
+        self.assertEqual(out['unplaced'], {'p/x.go': 4, 'p/raw.go': 1, 'r/r.go': 2},
+                         "g's deletion is no change to f; '++ x' is a content line, not a header")
+        self.assertIn('ex/r: imports a package that fails to type-check', out['skipped'])
+        self.assertEqual(self.zone_of(out, 'p.Mark')['shared_state'], 1, 'Bump writes the same map by key')
+        self.assertEqual(self.zone_of(out, 'p.*S.handle')['callers_in'], 1, 'run calls handle through a method value')
+
+    def test_the_users_git_config_changes_nothing(self):
+        config = pathlib.Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, config)
+        (config / 'gitconfig').write_text('[diff]\n\tmnemonicPrefix = true\n\texternal = false\n[color]\n\tui = always\n')
+        plain = self.run_tool(GO_BASE, GO_HEAD)
+        configured = self.run_tool(GO_BASE, GO_HEAD, {'GIT_CONFIG_GLOBAL': str(config / 'gitconfig')})
+        self.assertEqual(self.zones(configured), self.zones(plain))
+        self.assertEqual(configured['unplaced'], plain['unplaced'])
+
+    def test_a_module_two_loads_reach_counts_once(self):
+        out = self.run_tool(TWO_MODULES_BASE, TWO_MODULES_HEAD)
+        self.assertEqual(sorted(n for names in self.zones(out) for n in names), ['a.F', 'b.G'])
+
+    def test_gno_cross_call_and_stdlib_import_type_check(self):
+        out = self.run_tool({**GNO_BASE, **GNO_CALLER, **GNO_STDLIB}, uses_stdlib({**GNO_BASE, **GNO_HEAD}))
+        self.assertEqual(out['skipped'], [], 'cross(cur) and chain/runtime type-check as gno has them')
+        self.assertEqual(self.zone_of(out, 'counter.Incr')['callers_in'], 1, 'Bump calls Incr(cross(cur))')
+
+    def test_gno_mod_is_read_and_a_version_other_than_0_9_is_named(self):
+        legacy = {k: v for k, v in GNO_BASE.items() if k != 'gno/util/gnomod.toml'}
+        legacy['gno/util/gno.mod'] = 'module gno.land/p/fx/util\n\ngno 0.9\n'
+        out = self.run_tool(legacy, GNO_HEAD)
+        self.assertIn(('util.Double', 'util.Half'), self.zones(out))
+        old = {**GNO_BASE, 'gno/util/gnomod.toml': 'module = "gno.land/p/fx/util"\ngno = "0.0"\n'}
+        out = self.run_tool(old, GNO_HEAD)
+        self.assertIn('gno.land/p/fx/util: gno version 0.0, not 0.9: gno lint transpiles it first', out['skipped'])
 
 
 if __name__ == '__main__':

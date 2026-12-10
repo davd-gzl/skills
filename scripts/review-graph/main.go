@@ -12,7 +12,8 @@
 //     plus each cha edge from an interface call site into a changed method, an implementer vta
 //     drops where no value of its type reaches that site in the loaded code;
 //   - state: two functions storing to the same package-level variable or the same struct field,
-//     one of them changed, a store into a value the function allocated itself left out;
+//     or to an element of a map, slice or array one holds, one of them changed, a store into a
+//     value the function allocated itself left out;
 //   - copy: a jscpd clone between a changed function and any other, Go and Gno read as one format;
 //   - file: two changed functions of one file, the weakest, for what the three others leave apart.
 //
@@ -32,12 +33,13 @@
 // A changed line no loaded function holds goes under "unplaced", for the directory rule to cover.
 //
 // jscpd runs as REVIEW_GRAPH_JSCPD where set, else `npx --yes --prefer-offline jscpd@5.4.3`;
-// where it fails, copies count nothing and "skipped" says so.
+// where it fails or passes five minutes, copies count nothing and "skipped" says so.
 //
 // Exit codes: 0, written; 2, nothing written: a usage error, or git or go/packages failing.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -51,6 +53,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/callgraph/cha"
 	"golang.org/x/tools/go/callgraph/vta"
@@ -71,6 +74,9 @@ const (
 )
 
 const jscpdDefault = "npx --yes --prefer-offline jscpd@5.4.3"
+
+// jscpdDeadline bounds the copy pass, which scans the whole worktree.
+var jscpdDeadline = 5 * time.Minute
 
 var (
 	testFile   = regexp.MustCompile(`(_test\.(go|gno)$|_filetest\.gno$|(^|/)tests?/|(^|/)testdata/)`)
@@ -188,18 +194,24 @@ func git(dir string, args ...string) (string, error) {
 // line counting the lines added there plus the lines removed just after it, and each file the diff
 // deletes to its removed line count.
 func changedLines(root, base string) (map[string]map[int]int, map[string]int, error) {
-	diff, err := git(root, "diff", "-U0", base, "--", "*.go", "*.gno")
+	diff, err := git(root, "diff", "--no-ext-diff", "--no-color", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/",
+		"-U0", base, "--", "*.go", "*.gno")
 	if err != nil {
 		return nil, nil, err
 	}
 	changed, deleted := map[string]map[int]int{}, map[string]int{}
 	var oldFile, file string
+	body := 0 // the current hunk's content lines still to come, a '+++ x' among them no header
 	for _, line := range strings.Split(diff, "\n") {
+		if body > 0 && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) {
+			body--
+			continue
+		}
 		switch {
 		case strings.HasPrefix(line, "--- "):
-			oldFile = strings.TrimPrefix(line[4:], "a/")
+			oldFile = strings.TrimPrefix(diffPath(line[4:]), "a/")
 		case strings.HasPrefix(line, "+++ "):
-			file = strings.TrimPrefix(line[4:], "b/")
+			file = strings.TrimPrefix(diffPath(line[4:]), "b/")
 			if file == "/dev/null" {
 				file = ""
 			}
@@ -209,6 +221,7 @@ func changedLines(root, base string) (map[string]map[int]int, map[string]int, er
 				continue
 			}
 			removed, start, added := count(m[1]), atoi(m[2]), count(m[3])
+			body = removed + added
 			if file == "" {
 				if !isTest(oldFile) {
 					deleted[oldFile] += removed
@@ -224,12 +237,27 @@ func changedLines(root, base string) (map[string]map[int]int, map[string]int, er
 			for i := 0; i < added; i++ {
 				changed[file][start+i]++
 			}
-			if removed > 0 {
+			if removed > 0 && added > 0 {
 				changed[file][start] += removed
+			} else if removed > 0 {
+				// A pure deletion sits between head lines start and start+1, keyed by minus start.
+				changed[file][-start] += removed
 			}
 		}
 	}
 	return changed, deleted, nil
+}
+
+// diffPath is the path a ---/+++ header names: git appends a tab to a path holding a space, and
+// C-quotes one holding a quote, a backslash, a control or, under core.quotePath, a non-ASCII byte.
+func diffPath(s string) string {
+	s = strings.TrimSuffix(s, "\t")
+	if strings.HasPrefix(s, `"`) {
+		if u, err := strconv.Unquote(s); err == nil {
+			return u
+		}
+	}
+	return s
 }
 
 func count(s string) int {
@@ -276,8 +304,11 @@ func loadProgram(root string, fset *token.FileSet, changed map[string]map[int]in
 			return nil, nil, fmt.Errorf("go/packages in %s: %v", dir, err)
 		}
 		for _, p := range pkgs {
+			// ssautil builds no ill-typed package, one failing only through an import included.
 			if len(p.Errors) > 0 {
 				skipped = append(skipped, p.PkgPath+": "+p.Errors[0].Msg)
+			} else if p.IllTyped {
+				skipped = append(skipped, p.PkgPath+": imports a package that fails to type-check")
 			}
 		}
 		goPkgs = append(goPkgs, pkgs...)
@@ -402,21 +433,29 @@ func newGraph(root string, prog *ssa.Program) *graph {
 		calls: map[pair]bool{}, callers: map[int][]int{}, weight: map[pair]float64{}, kinds: map[pair]int{},
 		writes: map[string]map[int]bool{}, writtenBy: map[int][]string{}, copies: map[int]map[int]bool{}}
 	declared := map[*ssa.Function]*node{}
+	// One node per declaration: a module two loads reach is type-checked once per load.
+	atPos := map[string]*node{}
 	for fn := range ssautil.AllFunctions(prog) {
 		top := outermost(fn)
 		n, seen := declared[top]
 		if !seen {
 			n = g.declaredNode(top)
+			if n != nil {
+				pos := n.file + ":" + strconv.Itoa(n.line)
+				if prev := atPos[pos]; prev != nil {
+					n = prev
+				} else {
+					atPos[pos] = n
+				}
+			}
 			declared[top] = n
 		}
 		if n != nil {
 			g.byFunc[fn] = n
 		}
 	}
-	for _, n := range declared {
-		if n != nil {
-			g.nodes = append(g.nodes, n)
-		}
+	for _, n := range atPos {
+		g.nodes = append(g.nodes, n)
 	}
 	sort.Slice(g.nodes, func(i, j int) bool {
 		a, b := g.nodes[i], g.nodes[j]
@@ -457,9 +496,15 @@ func (g *graph) declaredNode(fn *ssa.Function) *node {
 func (g *graph) markChanged(changed map[string]map[int]int, unplaced map[string]int) {
 	for file, lines := range changed {
 		for line, n := range lines {
+			// A pure deletion, keyed by minus the head line before it, belongs to a function only where
+			// that line and the next both sit inside it.
+			first, last := line, line
+			if line <= 0 {
+				first, last = -line, -line+1
+			}
 			held := false
 			for _, fn := range g.byFile[file] {
-				if line >= fn.line && line <= fn.end {
+				if first >= fn.line && last <= fn.end {
 					fn.changedLines += n
 					held = true
 				}
@@ -503,7 +548,7 @@ func (g *graph) addCalls(prog *ssa.Program) {
 			continue
 		}
 		for _, e := range cn.Out {
-			if b := g.byFunc[e.Callee.Func]; b != nil {
+			if b := g.target(e.Callee.Func); b != nil {
 				g.addCall(a, b)
 			}
 		}
@@ -521,16 +566,37 @@ func (g *graph) addCalls(prog *ssa.Program) {
 	}
 }
 
+// target is the node a callee stands for: its own, or, for a method value's bound wrapper or a
+// method expression's thunk, the node of the method it calls.
+func (g *graph) target(fn *ssa.Function) *node {
+	if n := g.byFunc[fn]; n != nil || fn == nil || fn.Synthetic == "" {
+		return n
+	}
+	for _, b := range fn.Blocks {
+		for _, ins := range b.Instrs {
+			if c, ok := ins.(ssa.CallInstruction); ok {
+				if callee := c.Common().StaticCallee(); callee != nil {
+					return g.byFunc[callee]
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // addState links each changed function to every other function storing to a variable or field it stores to.
 func (g *graph) addState() {
 	for fn, n := range g.byFunc {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
-				st, ok := ins.(*ssa.Store)
-				if !ok {
-					continue
+				var k string
+				switch st := ins.(type) {
+				case *ssa.Store:
+					k = stateKey(st.Addr)
+				case *ssa.MapUpdate:
+					k = stateKey(st.Map)
 				}
-				if k := stateKey(st.Addr); k != "" {
+				if k != "" {
 					if g.writes[k] == nil {
 						g.writes[k] = map[int]bool{}
 					}
@@ -554,12 +620,22 @@ func (g *graph) addState() {
 	}
 }
 
-// stateKey names what a store writes, a package-level variable or a struct field, or "" for memory
-// the function allocated itself.
+// stateKey names what a store or a map update writes, a package-level variable or a struct field,
+// an element of an array, slice or map one of them holds counting as it, or "" for memory the
+// function allocated itself.
 func stateKey(addr ssa.Value) string {
 	switch a := addr.(type) {
 	case *ssa.Global:
 		return a.String()
+	case *ssa.IndexAddr:
+		return stateKey(a.X)
+	case *ssa.UnOp:
+		if a.Op == token.MUL {
+			switch a.X.(type) {
+			case *ssa.Global, *ssa.FieldAddr:
+				return stateKey(a.X)
+			}
+		}
 	case *ssa.FieldAddr:
 		if locallyAllocated(a.X) {
 			return ""
@@ -618,9 +694,14 @@ func (g *graph) addCopies(root string) error {
 	}
 	args := append(strings.Fields(command), "--formats-exts", "go:go,gno", "--reporters", "json", "--output", tmp, "--silent",
 		"--ignore", "**/*_test.go,**/*_test.gno,**/*_filetest.gno,**/testdata/**,**/tests/**,**/test/**", ".")
-	cmd := exec.Command(args[0], args[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), jscpdDeadline)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = root
-	if msg, err := cmd.CombinedOutput(); err != nil {
+	cmd.WaitDelay = 10 * time.Second // npx's node child can outlive npx and hold the output pipe
+	if msg, err := cmd.CombinedOutput(); ctx.Err() != nil {
+		return fmt.Errorf("%s: timed out after %s", command, jscpdDeadline)
+	} else if err != nil {
 		return fmt.Errorf("%s: %v: %s", command, err, strings.TrimSpace(string(msg)))
 	}
 	b, err := os.ReadFile(filepath.Join(tmp, "jscpd-report.json"))

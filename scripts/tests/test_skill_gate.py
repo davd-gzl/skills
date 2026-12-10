@@ -1028,35 +1028,6 @@ class DraftPullRequestPush(GateCase):
         with mock.patch.object(gate, '_gh_api', lambda path, jq: None):
             self.assertEqual(self.push('https://github.com/me/private.git', refspec='HEAD:main')[0], 2, 'no answer: main')
 
-    def test_the_workspace_push_scripts_wait_for_push_where_its_default_branch_takes_it(self):
-        conf = json.loads((self.root / 'workspace.json').read_text())
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
-        subprocess.run(['git', '-C', str(self.root), 'remote', 'add', 'origin', 'https://github.com/me/private.git'])
-        conf['push'] = [{'name': 'other', 'path': 'projects/other', 'branch': 'main'},
-                        {'name': 'workspace', 'path': '.', 'branch': 'main'}]
-        (self.root / 'workspace.json').write_text(json.dumps(conf))
-        lines = ("./scripts/sync-push.sh 'notes' notes.md", "bash scripts/sync-push.sh 'notes' notes.md",
-                 "source scripts/sync-push.sh 'notes' notes.md", ". scripts/sync-push.sh 'notes' notes.md",
-                 './scripts/push', './scripts/push workspace', './scripts/push other', './scripts/push --dry-run',
-                 'python3.12 scripts/push', 'python3 -I scripts/push', './scripts/push "$(echo workspace)"',
-                 'bash -c "./scripts/push"', 'cat $(./scripts/push)', 'cat `./scripts/push`')
-        readers = ('grep -n sync-push.sh AGENTS.md', 'git commit -qm "scripts/push: x"', 'cat scripts/push',
-                   'ls scripts/pushed', 'projects/other/push')
-        for line in lines + readers:
-            self.assertEqual(self.hook(line)[0], 0, f'no branch-only word, the standing push covers it: {line}')
-        for extra in ({'standing_push_branches': ['me/private']}, {'standing_push': []}):
-            (self.root / 'workspace.json').write_text(json.dumps({**conf, **extra}))
-            for line in lines:
-                self.assertEqual(self.hook(line)[0], 2, f'{extra}: {line}')
-                self.assertEqual(self.hook(line, prompt='/ws:push')[0], 0, line)
-            for line in readers:
-                self.assertEqual(self.hook(line)[0], 0, f'{extra}: {line}')
-        other = self.root / 'projects/other'
-        subprocess.run(['git', 'init', '-q', str(other)], check=True)
-        subprocess.run(['git', '-C', str(other), 'remote', 'add', 'origin', 'https://github.com/me/fixes.git'])
-        (self.root / 'workspace.json').write_text(json.dumps({**conf, 'standing_push_branches': ['me/fixes']}))
-        self.assertEqual(self.hook('./scripts/push other')[0], 2, "another tree's default branch takes push")
-
     def test_a_bare_push_asks_for_the_checked_out_branch(self):
         repo = self.repo('https://github.com/me/gno.git')
         subprocess.run(['git', '-C', repo, 'symbolic-ref', 'HEAD', 'refs/heads/docs/x'], check=True)

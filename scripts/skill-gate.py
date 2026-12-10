@@ -340,22 +340,6 @@ WRAPPERS = {'timeout': ({'-s', '--signal', '-k', '--kill-after'}, 1), 'nice': ({
 
 SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash'}
 POST_SCRIPTS = {'post', 'post-review.sh', 'post-replies', 'post-fix.sh', 'post-pr-review.py', 'pr-body-apply', 'renote'}
-# The workspace's own scripts that push its trees' default branches from inside their own process.
-PUSH_SCRIPT = re.compile(r'(?:^|[^\w.-])(?:scripts/push|sync-push\.sh)(?![\w.-])')
-# Commands that read a file they name and run nothing from it.
-READERS = {'cat', 'grep', 'rg', 'sed', 'head', 'tail', 'less', 'wc', 'ls', 'diff', 'stat', 'file', 'git', 'gh'}
-
-
-def _script_push_waits():
-    """True unless every tree of workspace.json's push list, the workspace's own included, may push its default branch
-    unasked: on standing_push and off standing_push_branches."""
-    try:
-        trees = json.loads((root() / 'workspace.json').read_text()).get('push', [])
-    except (OSError, ValueError):
-        trees = []
-    paths = {root()} | {root() / t['path'] for t in trees if isinstance(t, dict) and isinstance(t.get('path'), str)}
-    repos = set().union(*(_remote_repos(str(p)) for p in paths))
-    return not repos or not repos <= {norm_repo(r) for r in standing_push()} or bool(repos & standing_push_branches())
 
 
 def _names(cmd):
@@ -820,14 +804,6 @@ def publish_words(cmd, cwd=None):
     read = []
     list(_segments(cmd, cwd=cwd, collect=read))
     names = _names('\n'.join([cmd] + read))
-    # A line naming the workspace's push scripts, whatever runs them, a dry run included, waits for push wherever a
-    # tree they push takes it for its default branch; a reader naming one as a file runs nothing. The line's own
-    # words are read, never a shell's unwrapping of them, so no interpreter, flag or substitution hides the name.
-    for t in _split(_strip_heredocs(cmd)):
-        if any(PUSH_SCRIPT.search(x) for x in t) and (
-                os.path.basename(t[0]) not in READERS or any('`' in x for x in t)) and _script_push_waits():
-            needs.append({'push'})
-            break
     for t in _segments(cmd, cwd=cwd):
         raw = t
         t = [_fill(x, names) if '$' in x and not x.startswith('$(') else x for x in t]

@@ -189,7 +189,7 @@ A round, in the order [`review.md`](review.md) runs it:
 flowchart TD
   P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: bundles of up to 400 lines of code,<br/>critical where a hot file or a sensitive path]
   S --> F[finders: two per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
-  F --> J[judges once the reflector groups duplicates, up to three candidates of one file each:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
+  F --> J[judges once the reflector returns, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]
@@ -293,7 +293,7 @@ Every chat reply takes [`short-form.md`](short-form.md). Its wording won a
 blind comparison, kept in [`archive/chat-register/`](archive/chat-register/):
 several candidate wordings, no rule at all and the caveman plugin each answered
 that plugin's own prompts, and a judge who could not see which was which
-ranked the answers. Its bullets were cut to the core rules since, unmeasured.
+ranked the answers.
 
 [`scripts/reply-check.py`](scripts/reply-check.py) measures a reply or a
 transcript after the fact. It prints the words, the articles per hundred and

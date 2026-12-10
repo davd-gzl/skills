@@ -70,6 +70,9 @@ test('zones come first: a catalog section gathers its files across directories, 
   const files = finds(r).map(c => c.prompt.match(/Your files, in risk order, hot first: ([^\n]*)\./)[1].split(', ').sort())
   assert.deepEqual(files, [['store/b.go', 'vm/a.go'], ['p2p/c.go', 'zz/d.go']], 'VM first, in the catalog\'s order; P2P and the loose directory merge under 200')
   assert.match(finds(r)[1].prompt, /P2P:\n    - P2P breaks/, 'the second finder carries its zone\'s catalog lines')
+  const big = { sections: [s('KEEP', ['k/a.go']), s('VM', ['vm/x/a.go', 'vm/x/b.go'])], unmapped: [] }
+  const m = await go(nargs({ stages: SHIPPED(), preset: 'standard', sections: big, catalog: '/s/catalog.md', ...sizes({ 'k/a.go': 10, 'vm/x/a.go': 150, 'vm/x/b.go': 150 }) }), ans())
+  assert.equal(finds(m).length, 2, 'a small zone merges into the first piece of a zone over the size')
 })
 
 test('a config-only or docs-only change gets one finder at most at high, and on full the claims finder alone', async () => {
@@ -93,7 +96,7 @@ test('the scope picks the angles: full adds craft to each code finder and a clai
   assert.doesNotMatch(finds(normal)[0].prompt, /craft/)
   const full = await go(nargs({ stages: SHIPPED('full'), material: { ...MATERIAL, page_files: 1, doc_files: 1 }, file_lines: { 'pkg/a.go': 20, 'docs/x.md': 5 } }), ans())
   assert.deepEqual(finds(full).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach+craft', 'find:all:claims', 'find:all:page'])
-  assert.match(full.by('find:pkg:AB-lines+removed+reach+craft')[0].prompt, /The craft angle too, per craft\.md[\s\S]*Criticals and Warnings alone, likeliest first/)
+  assert.match(full.by('find:pkg:AB-lines+removed+reach+craft')[0].prompt, /The craft angle too, per craft\.md[\s\S]*Criticals and Warnings, likeliest first, then each Nit/)
 })
 
 test('past the cap the code splits by directory, merged in path order up to 400 lines, tests riding with their code; one directory over the cap splits by file', async () => {
@@ -237,10 +240,10 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
   assert.deepEqual(r.result.catalog_hits.map(h => [h.catalog_line, h.file, h.state]), [['a cap one path skips', 'pkg/a.go', 'CONFIRMED'], ['a cap one path skips', 'pkg/b.go', 'REFUTED']])
 })
 
-test('a finder reports Criticals and Warnings alone, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
+test('a finder reports Criticals and Warnings and the Nits it met, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
   const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 }, skills_sha: '2c8b107' }), ans())
   const p = finds(r)[0].prompt
-  assert.match(p, /Return Criticals and Warnings alone, likeliest first: each with its line quoted/)
+  assert.match(p, /Return Criticals and Warnings, likeliest first, then each Nit your walk met without hunting for it: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
   assert.match(p, /A property of the change itself that only a run settles never goes under dropped/, 'a claimed property goes to a judge')
   assert.match(p, /A guard the change adds that your read finds holding stays under bounds/, 'a held guard is no Warning')
@@ -251,7 +254,10 @@ test('a finder reports Criticals and Warnings alone, each quoted, and runs nothi
   assert.match(p, /The slice pack, written once for the round: \/s\/slices\.md/)
   assert.match(p, /The whole change, for context: pkg\/a\.go \(25, code, yours\); pkg\/b\.go \(15, code, yours\)/)
   assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","effort":"[a-z]+","skills":"2c8b107","slot":"A","lines":40\}/, 'the share names the effort and the skills commit the finder ran on')
-  assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'])
+  assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning', 'Nit'])
+  const serious = CFG(); serious.finder.serious_only = true
+  const s = await go(nargs({ stages: serious }), ans())
+  assert.deepEqual(finds(s)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'], 'serious_only leaves no Nit unjudged in a finder\'s file')
 })
 
 test('the critical preset runs bound finders by group, each covered only by a quoted run, and a first critical round assembles in its own directory', async () => {

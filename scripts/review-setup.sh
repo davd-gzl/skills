@@ -486,7 +486,7 @@ plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+
   --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
 # The cross-family finders the plan packed: one a code bundle where finder.second is true, where the config names that model.
-NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* critical, \([0-9]*\) cross-family finders*\..*/\1/p')
+NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
 printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
 # The risk table: the finder table above is the runner's packing.

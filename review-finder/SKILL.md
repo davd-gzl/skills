@@ -1,6 +1,6 @@
 ---
 name: review-finder
-description: One finder of a code review round. Reads the bundle of a pull request's diff the review master hands it, on the framing it names, and returns each Critical or Warning it suspects as data, quoted and with the check that would falsify it. Launched by the review master, never by the user.
+description: One finder of a code review round. Reads the bundle of a pull request's diff the review master hands it, on the framing it names, and returns each Critical or Warning it suspects, and each Nit it meets on the way, as data, quoted and with the check that would falsify it. Launched by the review master, never by the user.
 ---
 
 # Review finder
@@ -70,8 +70,9 @@ markdown heading.
 3. Band each one on what a user loses when the line runs, never on the size of
    the fix: a read that aborts on ordinary input, a write that cannot be
    undone, a value another party can move, and a reading that answers wrong
-   and reports success are Warnings. A defect a CI job catches is dropped, and
-   so is anything below a Warning. In doubt over how far it reaches: Warning,
+   and reports success are Warnings. A defect a CI job catches is dropped. A
+   real defect no user loses by is a Nit: return one your walk meets, and
+   spend no turn hunting for one. In doubt over how far it reaches: Warning,
    so a judge runs it.
 4. Print each candidate's line and re-anchor or drop what does not show the
    code, per *Running a check* in `verify.md`. Build no repro and run no test:

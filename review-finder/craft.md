@@ -27,4 +27,4 @@ Do not flag:
 
 Band: a Warning only where it costs a future change real work, the duplicate a
 fix must remember to change twice, the dead branch a reader must reason about;
-otherwise leave it out.
+otherwise a Nit.

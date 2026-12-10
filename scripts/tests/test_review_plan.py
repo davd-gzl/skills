@@ -164,7 +164,7 @@ class Packing(unittest.TestCase):
         self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 1, launch)
         self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |', launch)
         self.assertIn('| 1 | find:root:AB-lines+removed+reach | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | code | 24 | 312 | high | no | A then B |', launch)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 critical, 0 cross-family finders.', launch)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 0 hot, 0 cross-family finders.', launch)
         for old in ('planner', 'lines, reach', 'Angles'):
             self.assertNotIn(old, launch)
         self.assertNotIn('Angles', out.stdout)
@@ -173,7 +173,7 @@ class Packing(unittest.TestCase):
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path')
         self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | high | no | A then B, bound angle |', crit.stdout)
-        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
+        self.assertIn('Bundles: 1 of at most 400 lines of code, 1 hot, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
         cfg['finder']['bundle_lines'] = {'default': 400, 'small-model': 100}
@@ -194,7 +194,7 @@ class Packing(unittest.TestCase):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path',
                                 '--set', 'finder.effort=xhigh', *word], cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn('1 critical, 0 cross-family finders. ', r.stdout, word)
+            self.assertIn('1 hot, 0 cross-family finders. ', r.stdout, word)
             self.assertEqual('other-large judges each batch a second time' in r.stdout, second, word)
             self.assertIn(f'| xhigh | {"yes" if second else "no"} |', r.stdout, word)
 

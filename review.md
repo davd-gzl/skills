@@ -102,7 +102,10 @@ and `page`; the other names price the projection. A security concern takes the
 finders alone, the bounds written from the advisory, whatever the scope. A
 `heavy` round runs under *The orchestrator agent*.
 
-Every finder returns Criticals and Warnings alone, the craft angle's included.
+Every finder hunts Criticals and Warnings, and returns a Nit its walk meets
+without hunting for one, and every Nit returned is judged; on `full` the craft
+angle bands a finding that costs little as a Nit, and a round posts at most three
+craft Nits.
 Every changed line is read
 but a generated or lock file's, by the risk table's kind, and a file the
 catalog lists under `## Excluded`: the bundles cover the rest of the diff. Each bundle's finder asks the catalog lines of
@@ -126,7 +129,7 @@ A rule cuts the round, never an agent and never the word:
 - **Labels.** A changed file is `hot`, code or config the risk table ranks hot, or any code on `args.critical_path`, which the master sets where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts; `code`, any other code; or `other`, config, docs, tests and generated files. A bundle takes the highest label its files hold. `other` files ride with the bundle whose code shares the longest directory with them and count toward none, a generated file reaching no finder. A change with no code gets one finder over its files, at most at `high` and with no second judge; on `full` a change of docs alone gets the claims finder alone, with no page finder beside it.
 - Each bundle is read whole by one finder, on the model the consumer's `review_finder` task names, else the session's: framing A, what the change does wrong, then framing B, who it reaches, per `review-finder/SKILL.md`. On a `hot` bundle it also takes the bound angle: it lists every bound the change adds, changes or relies on, inspects each with the catalog lines of its sections and attacks it, the list going to the reflector and the result. Every finder runs at `finder.effort`, the effort word.
 - The launch table setup prints names each bundle's zones, its label, its effort and whether a second judge follows, before anything runs.
-- A finder returns Criticals and Warnings alone, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
+- A finder returns Criticals, Warnings and the Nits it met, each quoted, and runs nothing. A finder that dies runs once more; what one leaves unfinished goes to the reflector. Each finder over code saves its `share`, the lines it was handed, so a later change can measure the cap.
 - On `critical`, the bounds the master writes from the advisory go to bound finders by group, and a bound counts as covered only by a run with its output quoted.
 
 ### Judging

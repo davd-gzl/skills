@@ -5,7 +5,7 @@
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
-naming its bundle and its framing, a line counting the bundles and the critical ones, then the
+naming its bundle and its framing, a line counting the bundles and the hot ones, then the
 projected round: agents, output tokens, cache read, cache write and minutes, from the _baseline the file carries. Every
 finder runs at finder.effort, which setup's --effort reaches as --set finder.effort=<word>. --scope picks the finder's
 angles from finder.scopes, normal unless named; the critical preset keeps its own empty list.
@@ -384,8 +384,8 @@ def main():
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
-        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} critical, '
-              f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder, also takes the bound angle'
+        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} hot, '
+              f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A hot bundle\'s finder also takes the bound angle'
               + (f', and one more finder on framing A runs on {xf} over each code bundle, so the round launches under run-local.mjs' if nxf
                  else f', and {xf} judges each batch a second time, so the round launches under run-local.mjs' if xf and any(p.get('second_judge') for p in packing) else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))

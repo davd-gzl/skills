@@ -99,15 +99,14 @@ const SKIP = s => !!(((A.stages || {})[s] || {}).skip)
 const FCFG = (A.stages && A.stages.finder) || {}
 
 const SERIOUS = new Set(['Critical', 'Warning'])
-// finder.serious_only, light's: the finders return Criticals and Warnings alone. finder.missing_test keeps Missing tests.
+// finder.serious_only, which no preset sets: every candidate below Warning is dropped, a finder's Nits included.
+// finder.missing_test keeps Missing tests.
 const CRIT_ONLY = () => FCFG.serious_only === true
 const isDoc = f => /\.(md|mdx|rst|adoc|txt)$/i.test(f) || /(^|\/)(docs|adr|documentation)\//i.test(f)
-// finder.skip_classes off: a Nit or Suggestion whose fix_kind is comment or none on code would ship SKIP and is dropped
-// here before the judge reads it; on a doc the text is what ships, so it is judged.
-const skipClass = c => !FCFG.skip_classes && !isDoc(c.file || '') && (c.band === 'Nit' || c.band === 'Suggestion') && (c.fix_kind === 'comment' || c.fix_kind === 'none')
 // What reaches the judge: a disclosure and every Critical and Warning; below Warning, nothing on a round keeping those
-// alone, a Missing test only where finder.missing_test keeps them, and no SKIP-class Nit or Suggestion. No count caps any.
-const keeps = c => c.disclosure === true || SERIOUS.has(c.band) || (!CRIT_ONLY() && (c.band !== 'Missing test' || FCFG.missing_test) && !skipClass(c))
+// alone, a Missing test only where finder.missing_test keeps them, and every Nit a finder returns: one left unjudged in
+// its finder's file could take a judged neighbour's verdict when round assemble joins them by line. No count caps any.
+const keeps = c => c.disclosure === true || SERIOUS.has(c.band) || (!CRIT_ONLY() && (c.band !== 'Missing test' || FCFG.missing_test))
 const unrun = (c, why) => ({ state: 'PLAUSIBLE', band: c.band, file: c.file, line: c.line, tldr: c.summary, details: c.failure_scenario || '', repro_path: '', base_behaves_the_same: false,
   evidence: `not run: ${why}; the check still to run: ${c.verify_by || 'the cited lines'}`, angle: c.angle, index: c.index, finder_summary: c.summary, unrun: true })
 
@@ -229,12 +228,11 @@ function cutBundles() {
     const add = fs => { if (n + sizeOf(fs) > BUNDLE_LINES) close(); cur.push(...fs); n += sizeOf(fs) }
     for (const z of zones) {
       if (sizeOf(z) <= BUNDLE_LINES) { add(z); continue }
-      close()
+      // A zone over the size splits by directory, each piece merging with its neighbours as a small zone does.
       for (const d of groupBy(z, dirOf)) {
         if (sizeOf(d) <= BUNDLE_LINES) { add(d); continue }
-        close(); for (const f of d) add([f]); close()
+        for (const f of d) add([f])
       }
-      close()
     }
     close()
   }
@@ -367,7 +365,7 @@ const CANDIDATE = {
     failure_scenario: { type: 'string', description: 'concrete inputs or state, then the wrong output, crash or cost' },
     verify_by: { type: 'string', description: 'the exact check that proves it false: the command, the mutation, the input, the grep' },
     fix_kind: { type: 'string', enum: ['code', 'test', 'comment', 'none'] },
-    band: { type: 'string', enum: ['Critical', 'Warning'] },
+    band: { type: 'string', enum: CRIT_ONLY() ? ['Critical', 'Warning'] : ['Critical', 'Warning', 'Nit'] },
     quote: { type: 'string', description: 'the line as the copy you read shows it, verbatim' },
     mechanism: { type: 'string', description: 'how the defect works, in one sentence' },
     trigger: { type: 'string', description: 'the input or state that sets it off' },
@@ -493,7 +491,7 @@ function finderPrompt(f) {
   return `${common('finder', { who: `find-${f.job}`, words })}
 You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another finder reads' : `${others} other finders read`} these files with another framing: walk them whole for your own.` : ''} What you are handed:
 ${handed}
-Return Criticals and Warnings alone, likeliest first: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
+Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
 A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as framing B lists it on a critical bundle.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
@@ -586,10 +584,8 @@ function collect(finders, results) {
       if (!BOUNDS.some(x => x.file === b.file && x.line === b.line)) BOUNDS.push({ file: b.file, line: b.line, guards: b.guards || '' })
     if (r.dropped && r.dropped.length) dropped.push(...r.dropped.map(d => ({ ...d, angle: d.angle || f.kind })))
     for (const c of r.candidates.filter(c => c.disclosure === true)) DISCLOSED.push({ file: c.file, line: c.line, by: `${f.label}` })
-    const skippedClass = r.candidates.filter(skipClass)
-    if (skippedClass.length) log(`${f.label} dropped ${skippedClass.length} SKIP-class candidate${skippedClass.length === 1 ? '' : 's'}, a wording or nothing to do: ${skippedClass.map(keyOf).join(', ')}`)
     const kept = r.candidates.filter(keeps)
-    if (kept.length < r.candidates.length - skippedClass.length) log(`${f.label} returned ${r.candidates.length - skippedClass.length - kept.length} below the bands this round keeps`)
+    if (kept.length < r.candidates.length) log(`${f.label} returned ${r.candidates.length - kept.length} below the bands this round keeps`)
     fresh.push(...kept.map(c => ({ ...c, finder: f.job })).map(merge).filter(Boolean))
     if (f.kind === 'bound') {
       const still = uncovered(f.topics, r.candidates, r.dropped || [])

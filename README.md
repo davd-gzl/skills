@@ -147,7 +147,7 @@ judge, each reading only its own folder skill.
 A rule groups the changed code into zones, a catalog section or else a
 directory, and packs the zones into bundles. One finder reads each bundle
 whole, asking what the change does wrong and who it reaches. What a finder
-returns is a candidate, banded Critical or Warning. A judge reruns the candidate's check at the head and the merge base,
+returns is a candidate, banded Critical, Warning or Nit. A judge reruns the candidate's check at the head and the merge base,
 and keeps it as a finding or refutes it.
 
 | Word | For | What changes |

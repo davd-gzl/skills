@@ -102,6 +102,10 @@ class Check(unittest.TestCase):
         for shape, record in broken.items():
             self.assertTrue(self.problems(record), shape)
 
+    def test_a_missing_source_is_named_as_missing(self):
+        found = self.problems(RECORD.replace('[the spec](spec.md)\n\n## U2', '[gone](gone.md)\n\n## U2'))
+        self.assertIn('U1: the source gone.md is no file', found)
+
 
 class Cli(unittest.TestCase):
     def run_in(self, record, *args, stdin=None, staged=None):

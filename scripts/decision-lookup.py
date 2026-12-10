@@ -30,12 +30,14 @@ each fence or other heading after the first entry, which the lookup would
 misread; --staged reads the record from git's index, as the pre-commit hook
 does on a commit staging it.
 
---hook reads the harness's Stop JSON. Where the assistant's text since the
-user's last message ends on a question and an entry shares two words with it,
-it prints the entries' headings and exits 2, once: the agent answers from the
-one that covers it and carries on, or says why none does.
+--hook reads the harness's Stop JSON. Where the turn's reply, as
+reply-check.py's final_reply reads it from the transcript's tail, ends on a
+question and an entry shares two words with it, it prints the entries'
+headings and exits 2, once: the agent answers from the one that covers it and
+carries on, or says why none does.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -43,6 +45,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location('reply_check', os.path.join(HERE, 'reply-check.py'))
+reply_check = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(reply_check)
 STOP = set('''the and for are but not you all any can had has her was one our out his how its may who did
 yes get use why this that with from have will what when where which should would could does into than then them they
 there their about after also each more most much must only other some such were your without before just need make
@@ -56,6 +60,11 @@ FENCE = re.compile(r'^\s*(```|~~~)')
 
 def stems(text):
     return {w[:5] for w in re.findall(r'[a-z0-9]+', text.lower()) if len(w) >= 3 and w not in STOP}
+
+
+def words(body):
+    """An entry's own text: its body without the `— ` source line."""
+    return ' '.join(l for l in body if not l.startswith('— '))
 
 
 def entries(text):
@@ -76,44 +85,40 @@ def entries(text):
 
 def problems(text, base, projects):
     """One line per way the record breaks the format, naming the entry."""
-    out, seen, started = [], set(), False
+    out, seen, started, read = [], set(), False, {}
     for n, line in enumerate(text.splitlines(), 1):
         started = started or line.startswith('## ')
         if FENCE.match(line):
             out.append(f'line {n}: a fence, which the record holds none of')
         elif started and line.startswith('#') and not HEAD.match(line):
             out.append(f'line {n}: a heading that is no `## U<n> <decision>` entry: {line[:60]}')
-    for eid, heading, date, scopes, body, _ in entries(text):
-        name = eid or heading[:40]
+    for eid, _, _, scopes, body, _ in entries(text):
         if not eid:
             continue
         if eid in seen:
-            out.append(f'{name}: a second entry with this id')
+            out.append(f'{eid}: a second entry with this id')
         seen.add(eid)
         if scopes is None:
-            out.append(f'{name}: the line under the heading is no `Date: <YYYY-MM-DD> · Scope: <scopes>` line')
+            out.append(f'{eid}: the line under the heading is no `Date: <YYYY-MM-DD> · Scope: <scopes>` line')
         for s in sorted((scopes or set()) - {'all'} - projects):
-            out.append(f'{name}: scope {s} is neither `all` nor a directory under projects/')
-        words = ' '.join(l for l in body if not l.startswith('— '))
-        quotes = QUOTE.findall(words)
+            out.append(f'{eid}: scope {s} is neither `all` nor a directory under projects/')
+        quotes = QUOTE.findall(words(body))
         if not quotes:
-            out.append(f'{name}: no quoted words of the user')
+            out.append(f'{eid}: no quoted words of the user')
         sources = [l for l in body if l.startswith('— ')]
         if not sources:
-            out.append(f'{name}: no `— ` line saying where the words came from')
-        files = [f for l in sources for f in LINK.findall(l) if '://' not in f]
-        held = ''
+            out.append(f'{eid}: no `— ` line saying where the words came from')
+        files = [f.split('#')[0] for l in sources for f in LINK.findall(l) if '://' not in f]
         for f in files:
-            path = os.path.join(base, f.split('#')[0])
-            if not os.path.isfile(path):
-                out.append(f'{name}: the source {f} is no file')
-            else:
-                with open(path, encoding='utf-8', errors='replace') as f:
-                    held += ' ' + f.read()
-        held = ' '.join(held.split())
+            if f not in read and os.path.isfile(os.path.join(base, f)):
+                with open(os.path.join(base, f), encoding='utf-8', errors='replace') as fh:
+                    read[f] = ' '.join(fh.read().split())
+            if f not in read:
+                out.append(f'{eid}: the source {f} is no file')
+        held = ' '.join(read.get(f, '') for f in files)
         for q in quotes if files else []:
             if ' '.join(q.split()) not in held:
-                out.append(f'{name}: "{q[:50]}" is in none of its linked sources')
+                out.append(f'{eid}: "{q[:50]}" is in none of its linked sources')
     return out
 
 
@@ -124,8 +129,7 @@ def lookup(text, question, project=None):
     for eid, heading, date, scopes, body, whole in entries(text):
         if project and scopes is not None and not scopes & {'all', project}:
             continue
-        found.append((len(want & stems(heading + ' ' + ' '.join(l for l in body if not l.startswith('— ')))),
-                      date, eid, heading, whole))
+        found.append((len(want & stems(heading + ' ' + words(body))), date, eid, heading, whole))
     return sorted(found, key=lambda h: (h[0], h[1]), reverse=True)
 
 
@@ -147,31 +151,8 @@ def record(staged=False):
         with open(path) as f:
             text = f.read()
     proj = os.path.join(base, 'projects')
-    return path, text, {d for d in os.listdir(proj) if os.path.isdir(os.path.join(proj, d))} if os.path.isdir(proj) else set()
-
-
-def last_reply(transcript):
-    """The text the assistant wrote since the user's last message, tool calls, their results and side chains
-    aside."""
-    reply = ''
-    with open(transcript, encoding='utf-8', errors='replace') as f:
-        rows = f.readlines()
-    for raw in rows:
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get('isSidechain') or row.get('type') not in ('user', 'assistant'):
-            continue
-        content = (row.get('message') or {}).get('content')
-        if isinstance(content, list):
-            if any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in content):
-                continue
-            content = '\n'.join(x.get('text', '') for x in content if isinstance(x, dict) and x.get('type') == 'text')
-        if not isinstance(content, str) or not content.strip():
-            continue
-        reply = content if row['type'] == 'assistant' else ''
-    return reply
+    dirs = {d for d in os.listdir(proj) if os.path.isdir(os.path.join(proj, d))} if os.path.isdir(proj) else set()
+    return path, text, dirs
 
 
 def question(reply):
@@ -185,7 +166,7 @@ def hook():
         event = json.load(sys.stdin)
         if event.get('stop_hook_active') or not event.get('transcript_path'):
             return 0
-        asked = question(last_reply(event['transcript_path']))
+        asked = question(reply_check.final_reply(event['transcript_path'])[0])
         if not asked:
             return 0
         _, text, _ = record()
@@ -202,14 +183,15 @@ def hook():
 
 
 def main():
-    if sys.argv[1:] == ['--hook']:
-        return hook()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--project')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--staged', action='store_true')
+    ap.add_argument('--hook', action='store_true')
     ap.add_argument('question', nargs='*')
     args = ap.parse_args()
+    if args.hook:
+        return hook()
     try:
         path, text, projects = record(args.staged)
     except (subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:

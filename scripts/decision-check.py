@@ -65,10 +65,12 @@ def in_index(root):
     """A source reader for --staged: a file of root's repository as git's index holds it, None where the index
     holds none and the file sits untracked in it; a file of another repository or none, from the disk."""
     def read(path):
+        if os.path.islink(path):
+            return on_disk(path)  # the index holds a link's target path, never the text it points at
         rel = os.path.relpath(path, root)
-        shown = subprocess.run(['git', '-C', root, 'show', f':{rel}'], capture_output=True, text=True)
+        shown = subprocess.run(['git', '-C', root, 'show', f':{rel}'], capture_output=True)
         if shown.returncode == 0:
-            return shown.stdout
+            return shown.stdout.decode('utf-8', errors='replace')
         untracked = subprocess.run(['git', '-C', root, 'ls-files', '--others', '--exclude-standard', '--', rel],
                                    capture_output=True, text=True).stdout.strip()
         return None if untracked else on_disk(path)

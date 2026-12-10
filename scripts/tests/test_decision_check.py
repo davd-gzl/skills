@@ -115,6 +115,17 @@ class Cli(unittest.TestCase):
         unstaged = self.run_in(RECORD, '--staged', staged=RECORD, spec_staged='Nothing said yet.\n')
         self.assertIn('"cheap means one model" is in none of its linked sources', unstaged.stdout)
 
+    def test_the_index_reader_takes_a_stray_byte_and_a_link(self):
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run(['git', 'init', '-q', root], check=True)
+            Path(root, 'a.md').write_bytes(b'"cheap means one model" \xff\n')
+            Path(root, 'b.md').write_text('"one bundle each"\n')
+            os.symlink('b.md', Path(root, 'link.md'))
+            subprocess.run(['git', '-C', root, 'add', '.'], check=True)
+            read = dc.in_index(root)
+            self.assertIn('cheap means one model', read(os.path.join(root, 'a.md')))
+            self.assertIn('one bundle each', read(os.path.join(root, 'link.md')))
+
 
 if __name__ == '__main__':
     unittest.main()

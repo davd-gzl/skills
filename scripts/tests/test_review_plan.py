@@ -181,7 +181,7 @@ class Packing(unittest.TestCase):
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         def judges(*a, env=None, cap='0'):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30',
-                                '--set', f'verifier.budget_candidates={cap}', *a],
+                                '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
@@ -190,9 +190,9 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
-        for crit in ((), ('--critical-path',)):
-            self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 1, f'the cross-family finder\'s candidates join the same judges {crit}')
-        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 12, 'and the same line budget')
+        self.assertEqual(judges(env={'WORKSPACE_ROOT': str(ws)}), 1, 'the cross-family finder\'s candidates join the same judges')
+        self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'a critical batch takes a second judge on the cross-family model')
+        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'twelve critical batches, each judged twice')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
@@ -225,6 +225,26 @@ class Stages(unittest.TestCase):
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
+
+    def test_a_critical_batch_s_second_judge_reruns_its_checks_and_reads_its_candidates_again(self):
+        # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two
+        # batches critical, half the candidates sit on critical batches, cut into two, each judged at
+        # verifier.effort_critical and again by a second judge on the cross-family model, who reruns its checks after
+        # the first, so the suite half of the clock doubles.
+        cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
+        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort_critical='xhigh')  # pinned, so the defaults can move
+        b, v = CFG['_baseline'], cfg['verifier']
+        plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
+        self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
+        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 2 + 1), 'a second judge a critical batch, beside the reflector')
+        self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
+        (lo, hi), (clo, chi) = plain[4], crit[4]
+        self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
+        jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']
+        fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
+        first = jo / 2 + jo / 2 * fo(v.get('effort_critical') or v['effort']) / fo(v['effort'])
+        self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half at effort_critical, then read again')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

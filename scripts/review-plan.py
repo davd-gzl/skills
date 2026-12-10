@@ -205,8 +205,11 @@ def parse(v):
     if ',' in v: return [parse(x) for x in v.split(',')]
     try: return int(v)
     except ValueError:
-        try: return float(v)
+        # A non-finite float, inf or nan, stays the string: json.dumps would write it as a bare Infinity or NaN, which
+        # the runner's JSON.parse refuses, while the string reads through Number() and capn as the cap's none.
+        try: f = float(v)
         except ValueError: return v
+        return f if math.isfinite(f) else v
 
 
 def main():
@@ -313,6 +316,8 @@ def main():
     # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
     # cross-family finders' tail.
     judged = lambda c: plan_of(c)[1]
+    # Of those batches, the critical ones, judged at verifier.effort_critical, and the second judges they take.
+    crit_of = lambda c: plan_of(c)[2]
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
@@ -320,7 +325,7 @@ def main():
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
             # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
             c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if x.get('slot') != 'A:xf']
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
+            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c), critical=crit_of(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
         return
@@ -345,8 +350,8 @@ def main():
     xfs = [p for p in packing if p.get('slot') == 'A:xf']
     own = [p for p in packing if p.get('slot') != 'A:xf']
     n1 = len(own); off = off_critical(cfg, own)
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg))
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg))
+    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg), critical=crit_of(cfg))
+    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg), critical=crit_of(cfg))
     if xfs:
         rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
                         'framing A, the reflector never waiting on it', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
@@ -456,7 +461,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
     packing = [{**f, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
                for f in got['finders']]
-    return packing, got['judges']
+    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0))
 
 
 def finders(*a, **k):
@@ -498,9 +503,10 @@ def off_critical(cfg, packing):
     return sum(1 for p in packing if p['kind'] == 'code' and not p['critical'])
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1):
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1, critical=(0, 0)):
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
-    off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort."""
+    off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort. bundles counts the
+    judges' batches, second judges included; critical is (the critical batches, the second judges among bundles)."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
@@ -521,26 +527,51 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
     # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
     # Read as the runner's JUDGE_CANDS reads it: any value Number() makes positive and finite, floored, never under one.
-    bc = v.get('budget_candidates')
-    if isinstance(bc, dict): bc = bc.get(run_on(v), bc.get('default'))  # a map read at the verifier's model, as the runner does
-    try: cap = float(bc or 0)
-    except (TypeError, ValueError): cap = 0
-    by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
-    judges = min(n, max(1, bundles, by_cap)) if n else 0
+    # A critical batch's second judge reads the same candidates again, so each cap stands apart: a judge per candidate
+    # at most, and a second judge per candidate at most.
+    # The candidates on critical batches, read as those batches' share of the plan's, close at
+    # verifier.budget_candidates_critical, which follows the general key while null, as the runner's budgetOf does;
+    # each critical batch so cut takes its second judge. Each cap is read as the runner's capOf reads it: any value
+    # Number() makes positive and finite, floored, never under one.
+    def capn(x):
+        if isinstance(x, dict): x = x.get(run_on(v), x.get('default'))  # a map read at the verifier's model, as the runner does
+        try: f = float(x or 0)
+        except (TypeError, ValueError): return None
+        return max(1, math.floor(f)) if f > 0 and math.isfinite(f) else None
+    gcap = capn(v.get('budget_candidates')); ccap = capn(v.get('budget_candidates_critical')) or gcap
+    crit, seconds = critical
+    planned = max(1, bundles - seconds)
+    nc = round(n * min(1.0, crit / planned)); ng = n - nc
+    cut = lambda k, c: -(-k // c) if c else (1 if k else 0)
+    by_cap = max(1, cut(ng, gcap) + cut(nc, ccap))
+    crit = max(crit, cut(nc, ccap) if ccap else 0)
+    seconds = crit if seconds else 0
+    firsts = max(planned, by_cap)
+    judges = min(n, firsts) + min(n, seconds) if n else 0
+    share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
+    ec = v.get('effort_critical') or v['effort']
+    j1, c1 = min(n, firsts), min(n, firsts, crit)
+    v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
+    xfm = (cfg.get('cross_family') or {}).get('model')
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
+        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
     # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
-    per = [round(on * fo(f['effort']) + off * fo(off_effort) + running * b.get('finder_run_out', 15000)),
-           runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)]
+    # A critical batch's judge runs at verifier.effort_critical, its output scaled as a finder's is between the same two
+    # efforts until a judge at that effort is measured; its second judge, at verifier.effort on the cross-family model,
+    # reads the same candidates once more.
+    jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
+    first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
+    second = jo * share if seconds else 0
+    per = [round(on * fo(f['effort']) + off * fo(off_effort) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)
-    eq = sum(int(t * price.get(r[1], 1.0)) for t, r in zip(per, rows))
+    eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))
     agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.
@@ -553,15 +584,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
                      + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
-    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
-    # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
-    # hold that many run-shaped ones.
-    most = max(1, math.floor(cap)) if cap > 0 and math.isfinite(cap) else runs  # the cap by_cap reads, as JUDGE_CANDS does
-    minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
-    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
+    # The clock's other half is the suite: the first judges run in parallel, each rerunning its batch's checks one after
+    # another, and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest
+    # judge can hold that many run-shaped ones; a critical batch's second judge reruns the same checks after its first,
+    # so it lengthens that chain rather than splitting the runs.
+    minutes_high = minutes + min(runs, gcap or runs) * (2 if seconds else 1) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs, and a
+    # second judge's with the runs of the critical batches it reads again.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)
-          + (max(1, runs) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
+          + (max(1, runs) * (1 + (share if seconds else 0)) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
           + running * b.get('finder_run_ctx', 1000000))
     cw = round(cr * b.get('cache_write_share', 0.035))
     return rows, agents, out, eq, (minutes, minutes_high), round(cr), cw

@@ -562,3 +562,44 @@ test('each finder, judge and the reflector launches with a label ending on the m
   assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/high'])
   for (const c of own.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
 })
+
+const HOT = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }
+const XFS = () => { const s = CFG(); s.cross_family = { model: 'mistral-large-4-0' }; return s }
+const critical = (second, settle) => (p, o) => {
+  if (jobOf(p, o) === 'find#1') return { candidates: [cand()], unfinished: [] }
+  if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
+  if (nameOf(o) === 'reflect') return { other_bugs: [] }
+  if (/:second$/.test(nameOf(o))) return echo(second)(p)
+  if (/:settle$/.test(nameOf(o))) return echo(settle)(p)
+  return echo('CONFIRMED')(p)
+}
+
+test('a critical batch\'s judge runs at verifier.effort_critical beside a second judge on the cross-family model; elsewhere and on light one judge', async () => {
+  const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
+  const js = r.calls.filter(c => /^judge/.test(c.opts.label))
+  assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
+    ['judge:a.go:A-lines+removed', undefined, 'high'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
+  assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
+  assert.deepEqual(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'no critical bundle, no second judge')
+  assert.deepEqual(judges(await go(nargs({ stages: XFS(), preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 1, 'light runs no cross-family model')
+})
+
+test('a disagreement goes to a third judge handed both verdicts and their evidence; round assemble, not the runner, reads the outcome', async () => {
+  const r = await go(nargs({ stages: XFS(), ...HOT }), critical('REFUTED', 'REFUTED'))
+  assert.match(r.by('judge:a.go:A-lines+removed:settle')[0].prompt, /Two judges disagree on this candidate[\s\S]*The first judge read CONFIRMED[\s\S]*The second judge, of another model family, read REFUTED[\s\S]*Disproving line: a\.go:3/)
+  assert.equal(r.result.refuted, 1, 'the runner\'s counts follow the settle judge, as round assemble does')
+  assert.match(r.result.shape, /; 1 refuted\./)
+  assert.deepEqual(r.result.second_judges.disagreed.map(d => [d.first, d.second, d.settled]), [['CONFIRMED', 'REFUTED', 'REFUTED']])
+  const open = await go(nargs({ stages: XFS(), ...HOT }), critical('REFUTED', 'PLAUSIBLE'))
+  assert.deepEqual(open.result.second_judges.disagreed.map(d => d.settled), [null])
+})
+
+test('verifier.budget_candidates splits one file\'s candidates in line order; a critical bundle takes the critical key', async () => {
+  const five = { candidates: [1, 2, 3, 4, 5].map(n => cand({ line: n * 10, summary: `s${n}` })), unfinished: [] }
+  const batchLines = r => r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => [...c.prompt.matchAll(/Candidate #\d+: pkg\/a\.go:(\d+)/g)].map(m => +m[1]))
+  const stages = CFG(); stages.verifier = { ...stages.verifier, budget_candidates: 2, budget_candidates_critical: 1 }
+  const plain = await go(nargs({ stages }), ans({ 'find#1': five, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(batchLines(plain), [[10, 20], [30, 40], [50]])
+  const hot = await go(nargs({ stages, ...HOT }), ans({ 'find#1': five, 'judge*': echo('CONFIRMED') }))
+  assert.equal(batchLines(hot).length, 5)
+})

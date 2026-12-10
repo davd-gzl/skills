@@ -99,7 +99,8 @@ def review_workspace(review, root):
     verifier.budget_candidates; unchanged where that file or key is missing."""
     path = pathlib.Path(root) / 'workspace.json'
     ws = json.loads(path.read_text()) if path.is_file() else {}
-    for key, stage, name in (('review_bundle_lines', 'finder', 'bundle_lines'), ('review_budget_candidates', 'verifier', 'budget_candidates')):
+    for key, stage, name in (('review_bundle_lines', 'finder', 'bundle_lines'), ('review_budget_candidates', 'verifier', 'budget_candidates'),
+                             ('review_budget_candidates_critical', 'verifier', 'budget_candidates_critical')):
         if ws.get(key) is not None:
             review.setdefault(stage, {})[name] = ws[key]
     return review

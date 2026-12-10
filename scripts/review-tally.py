@@ -89,14 +89,22 @@ def finders_of(rnd):
     return out
 
 
+def shipped(rnd):
+    """[row] as round assemble shipped them, read from its rows.json, so no second copy of its rule decides a state.
+    A round assembled before rows.json existed has no second-family or settling judge, so its raw verdicts stand."""
+    rows = load(os.path.join(rnd, 'rows.json'))
+    if isinstance(rows, list):
+        return [r for r in rows if isinstance(r, dict)]
+    return [v for p in glob.glob(os.path.join(rnd, 'verdicts', '*.json')) for v in rows_of(load(p), 'verdicts')]
+
+
 def states_of(rnd):
-    """{(file, line): (state, band)}, the strongest verdict on each line."""
+    """{(file, line): (state, band)}, the strongest state round assemble ships on each line."""
     best = {}
-    for path in glob.glob(os.path.join(rnd, 'verdicts', '*.json')):
-        for v in rows_of(load(path), 'verdicts'):
-            state, key = str(v.get('state') or ''), at(v)
-            if state in RANK and (key not in best or RANK[state] > RANK[best[key][0]]):
-                best[key] = (state, str(v.get('band') or ''))
+    for v in shipped(rnd):
+        state, key = str(v.get('state') or ''), at(v)
+        if state in RANK and (key not in best or RANK[state] > RANK[best[key][0]]):
+            best[key] = (state, str(v.get('band') or ''))
     return best
 
 

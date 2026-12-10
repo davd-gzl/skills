@@ -62,6 +62,9 @@ struct Verdict {
     evidence: String,
     repro_path: String,
     refuted_by: String,
+    /// The head run's key output, the judge's `head` field: the runner reads a bare REFUTED from
+    /// it, never from the `evidence` line, so `read_state` does too.
+    head: String,
     angle: String,
     verify_by: String,
     /// The defect class the judge named for a Critical or Warning, a short slug, so `round stop`
@@ -347,6 +350,7 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 evidence: evidence_of(v),
                 repro_path: text(v, "repro_path"),
                 refuted_by: text(v, "refuted_by"),
+                head: text(v, "head"),
                 angle: text(v, "angle"),
                 verify_by: text(v, "verify_by"),
                 mechanism: text(v, "mechanism"),
@@ -363,22 +367,126 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
     out
 }
 
+/// Whether a verdict came from a file whose name opens on `prefix`: `second-` for the
+/// second-family judge of a critical batch, `settle-` for the fresh judge the runner hands
+/// both verdicts where the two disagree, `zz-master-` for the master's own settlement.
+fn from_file(v: &Verdict, prefix: &str) -> bool {
+    Path::new(&v.source)
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
+}
+
+/// The batch a judge's verdict file belongs to, as the runner names its files: `g3` for
+/// `judge-g3`, its continuation `judge-g3-more2`, `second-judge-g3` and `settle-g3-7`.
+fn batch_of(v: &Verdict) -> Option<String> {
+    let stem = Path::new(&v.source).file_stem()?.to_string_lossy().into_owned();
+    if let Some(rest) = stem.strip_prefix("settle-") {
+        return rest.rsplit_once('-').map(|(tag, _)| tag.to_string());
+    }
+    let rest = stem.strip_prefix("second-judge-").or_else(|| stem.strip_prefix("judge-"))?;
+    let tag = match rest.rfind("-more") {
+        Some(i) if rest[i + 5..].chars().all(|c| c.is_ascii_digit()) => &rest[..i],
+        _ => rest,
+    };
+    Some(tag.to_string())
+}
+
 /// The verdicts with a later one on an index replacing the earlier, each carrying how many
-/// verdicts on its index share its state and how many there were.
+/// verdicts on its index share its state and how many there were. A second-family judge's
+/// verdict replaces none: it stands only on an index no other judge settled, and where it
+/// disagrees with the first judge's the row ships PLAUSIBLE naming both, unless a settlement
+/// came after: the runner's `settle-` judge's CONFIRMED or REFUTED, or the master's own
+/// `zz-master-` verdict.
 fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
     let mut out: Vec<Verdict> = Vec::new();
-    for verdict in &raw {
+    for verdict in raw.iter().filter(|v| !from_file(v, "second-")) {
         match out.iter().position(|o| o.index.is_some() && o.index == verdict.index) {
             Some(at) => out[at] = verdict.clone(),
             None => out.push(verdict.clone()),
         }
     }
+    // A second verdict naming no index has no row to stand beside, so it makes none.
+    for second in raw.iter().filter(|v| from_file(v, "second-") && v.index.is_some()) {
+        if !out.iter().any(|o| o.index == second.index) {
+            out.push(second.clone());
+        }
+    }
+    for v in out
+        .iter_mut()
+        .filter(|v| v.index.is_some() && !from_file(v, "second-") && !from_file(v, "zz-master-"))
+    {
+        let on_index = || raw.iter().filter(|r| r.index == v.index);
+        // Only a second verdict of the row's own batch counts, paired by index as the runner pairs it: one on an
+        // index outside its batch is no reading of this candidate, and the runner drops it too. The judges' own
+        // `file` strings never decide it, since two judges may spell one file two ways.
+        let Some(second) = on_index()
+            .filter(|r| from_file(r, "second-") && batch_of(r).is_some() && batch_of(r) == batch_of(v))
+            .last()
+        else {
+            continue;
+        };
+        let Some(first) = on_index()
+            .filter(|r| !["second-", "settle-", "zz-master-"].iter().any(|p| from_file(r, p)))
+            .last()
+            .cloned()
+        else {
+            continue;
+        };
+        // A second judge that could not build the check demotes nothing, as in the runner.
+        if read_state(second) == read_state(&first)
+            || !["CONFIRMED", "REFUTED"].contains(&read_state(second))
+        {
+            // A settle verdict settles a split: where the two judges agree there is none, and the first stands.
+            if from_file(v, "settle-") {
+                *v = first;
+            }
+            continue;
+        }
+        // The batch's settle verdict settles the split wherever its file sits in the read order: the runner
+        // writes it after both judges, and a first judge's file touched later reads no new split.
+        let settled = on_index()
+            .filter(|r| from_file(r, "settle-") && batch_of(r).is_some() && batch_of(r) == batch_of(v))
+            .last()
+            .filter(|s| ["CONFIRMED", "REFUTED"].contains(&read_state(s)))
+            .cloned();
+        if let Some(settle) = settled {
+            *v = settle;
+            continue;
+        }
+        *v = Verdict {
+            details: format!(
+                "{} The two judges disagree: the first reads {}, the second-family judge {}: {}",
+                first.details,
+                read_state(&first),
+                read_state(second),
+                second.tldr
+            )
+            .trim_start()
+            .to_string(),
+            state: "PLAUSIBLE".to_string(),
+            ..first
+        };
+    }
     for v in out.iter_mut().filter(|v| v.index.is_some()) {
         let on_index: Vec<&Verdict> = raw.iter().filter(|r| r.index == v.index).collect();
-        let agree = on_index.iter().filter(|r| r.state == v.state).count();
+        // A row the two judges split ships PLAUSIBLE with the first judge's evidence, a state no
+        // judge wrote: count the judges who share the state its evidence's own judge wrote.
+        let own = on_index.iter().rev().find(|r| r.source == v.source).map_or(v.state.as_str(), |r| r.state.as_str());
+        let agree = on_index.iter().filter(|r| r.state == own).count();
         v.judges = (agree, on_index.len());
     }
     out
+}
+
+/// A verdict's state as the runner reads it: a REFUTED quoting neither a disproving line nor a
+/// run's head output in its `head` field is UNVERIFIED, so the two judges' states compare as the
+/// runner's `judgeOnce` compared them, whatever its `evidence` line says.
+fn read_state(v: &Verdict) -> &str {
+    if v.state == "REFUTED" && v.refuted_by.is_empty() && v.head.is_empty() {
+        "UNVERIFIED"
+    } else {
+        &v.state
+    }
 }
 
 /// A part of a judge's `evidence` line: `how`, `where`, `who`, `tried`, `head`, `base` or `fix`,
@@ -1564,6 +1672,20 @@ fn run(args: &[String]) -> Result<Outcome, String> {
             unused.push(v.clone());
             false
         });
+        // A second-family verdict stands beside a first judge's, never in place of one this rule
+        // rejected: the row reads unjudged, as the rejection says, until the first judge runs again.
+        // Only a rejected first judge's verdict drops it: a rejected settle or master verdict leaves
+        // the two judges' disagreement standing. Paired by batch as `latest` pairs them, since the
+        // second judge may spell the file its own way.
+        raw.retain(|v| {
+            !(from_file(v, "second-")
+                && unused.iter().any(|u| {
+                    u.index.is_some()
+                        && u.index == v.index
+                        && (u.file == v.file || (batch_of(u).is_some() && batch_of(u) == batch_of(v)))
+                        && !["second-", "settle-", "zz-master-"].iter().any(|p| from_file(u, p))
+                }))
+        });
     }
     let mut verdicts = latest(raw);
     if evidence {
@@ -1609,6 +1731,13 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     let claims = keep_written_claims(&claims, &old_claims);
     let findings = keep_fix_lines(&findings, &old_findings);
     fs::write(round.join("claims.md"), claims).map_err(|e| format!("claims.md: {e}"))?;
+    // The state each row ships, for every later reader, the tally included, so none re-derives it from the verdicts.
+    let shipped: Vec<_> = rows
+        .iter()
+        .map(|r| serde_json::json!({"index": r.index, "state": r.state, "band": r.band, "file": r.file, "line": r.line, "angle": r.angle}))
+        .collect();
+    fs::write(round.join("rows.json"), serde_json::to_string_pretty(&shipped).unwrap_or_default())
+        .map_err(|e| format!("rows.json: {e}"))?;
     fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
     let own_pr = flag(&opts, "own-pr");
     Ok(Outcome {
@@ -1650,6 +1779,28 @@ fn summary(
 mod tests {
     use super::super::testutil::{git, tmp};
     use super::*;
+
+    #[test]
+    fn a_bare_refuted_reads_the_head_field_as_the_runner_does() {
+        let first = ("v/judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "CONFIRMED", "file": "pkg/a.go", "line": 10, "tldr": "first",
+             "how": "unit test", "where": "head and merge base", "head": "--- FAIL: TestX"}]}));
+        let second = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "second", "refuted_by": "",
+             "head": "ok  pkg/a 0.01s", "evidence": "how: unit test; where: head and merge base; tried: present a.go:10"}]}));
+        let settle = ("v/settle-g1-1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "settle", "refuted_by": "a.go:3 guards it",
+             "how": "unit test", "where": "head and merge base", "head": "ok"}]}));
+        // A head field with no head part in the line: the runner read REFUTED, a split, and the settle judge's verdict stands.
+        let got = verdicts(&[first.clone(), second, settle]);
+        assert_eq!(got[0].state, "REFUTED", "the settle judge's verdict, from {}", got[0].source);
+        let second = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "second", "refuted_by": "",
+             "evidence": "how: unit test; where: head only; head: ok  pkg/a 0.01s"}]}));
+        // A head part in the line with no head field: the runner read UNVERIFIED, no split, and the first judge stands.
+        let got = verdicts(&[first, second]);
+        assert_eq!(got[0].state, "CONFIRMED", "the first judge's verdict, from {}", got[0].source);
+    }
 
     #[test]
     fn a_later_verdict_replaces_the_earlier_one_on_its_index() {
@@ -1694,6 +1845,49 @@ mod tests {
         let got = groups(&files);
         let lines: Vec<Vec<usize>> = got.iter().map(|g| g.iter().map(|(_, l)| *l).collect()).collect();
         assert_eq!(lines, vec![vec![10, 20, 30], vec![40]]);
+    }
+
+    #[test]
+    fn a_second_family_judge_replaces_no_verdict_and_a_disagreement_ships_plausible_until_the_master_settles_it() {
+        let v = |name: &str, index: u64, state: &str| {
+            (format!("v/{name}.json"), serde_json::json!({"verdicts": [
+                {"index": index, "state": state, "file": "pkg/a.go", "line": 10, "tldr": format!("{name} says so"),
+                 "refuted_by": if state == "REFUTED" { "a.go:3 `if i < len(y)`" } else { "" }}
+            ]}))
+        };
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "CONFIRMED")]);
+        assert_eq!((got[0].state.as_str(), got[0].judges), ("CONFIRMED", (2, 2)), "agreeing judges");
+        let got = verdicts(&[v("second-judge-g1", 1, "REFUTED"), v("judge-g1", 1, "CONFIRMED")]);
+        assert_eq!(got[0].state, "PLAUSIBLE", "a disagreement, whichever wrote last");
+        assert!(got[0].details.contains("the first reads CONFIRMED, the second-family judge REFUTED: second-judge-g1 says so"), "{}", got[0].details);
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED"), v("zz-master-1", 1, "CONFIRMED")]);
+        assert_eq!(got[0].state, "CONFIRMED", "the master's settlement stands");
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED"), v("settle-g1-1", 1, "REFUTED")]);
+        assert_eq!(got[0].state, "REFUTED", "the settling judge's verdict stands");
+        let got = verdicts(&[v("settle-g1-1", 1, "REFUTED"), v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED")]);
+        assert_eq!(got[0].state, "REFUTED", "the settling judge's verdict stands, its file read before the first judge's");
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED"), v("settle-g1-1", 1, "PLAUSIBLE")]);
+        assert_eq!(got[0].state, "PLAUSIBLE", "a settle run that decides nothing");
+        assert!(got[0].details.contains("the first reads CONFIRMED, the second-family judge REFUTED"), "{}", got[0].details);
+        assert_eq!(got[0].judges, (1, 3), "the settle judge read PLAUSIBLE too");
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "PLAUSIBLE")]);
+        assert_eq!(got[0].state, "CONFIRMED", "a second judge that decided nothing demotes nothing");
+        let got = verdicts(&[v("second-judge-g1", 2, "CONFIRMED")]);
+        assert_eq!(got[0].state, "CONFIRMED", "an index only the second judge settled");
+        let elsewhere = (
+            "v/second-judge-g2.json".to_string(),
+            serde_json::json!({"verdicts": [{"index": 1, "state": "REFUTED", "file": "pkg/b.go", "line": 3, "refuted_by": "b.go:1"}]}),
+        );
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), elsewhere]);
+        assert_eq!(got[0].state, "CONFIRMED", "a second verdict on another file reads nothing of this row");
+        let respelled = (
+            "v/second-judge-g1.json".to_string(),
+            serde_json::json!({"verdicts": [{"index": 1, "state": "REFUTED", "file": "./pkg/a.go", "line": 10, "refuted_by": "a.go:3"}]}),
+        );
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), respelled]);
+        assert_eq!(got[0].state, "PLAUSIBLE", "the batch's second judge spelling the file its own way still disagrees");
+        let indexless = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [{"state": "REFUTED", "file": "pkg/a.go", "line": 10}]}));
+        assert_eq!(verdicts(&[v("judge-g1", 1, "CONFIRMED"), indexless]).len(), 1, "an indexless second verdict makes no row");
     }
 
     /// A round directory with two finders' candidates, one reflector drop and two verifiers'
@@ -1765,6 +1959,24 @@ mod tests {
         assert_eq!(same_head(&opts(&[("pr", "o/r#7")]), at("abc123")).unwrap_err().0, 2, "no --sha is a bad call");
         for bad in ["7", "o/r#", "o/r#x", "r#7"] {
             assert_eq!(same_head(&opts(&[("pr", bad), ("sha", "abc123")]), at("abc123")).unwrap_err().0, 2, "{bad}");
+        }
+    }
+
+    #[test]
+    fn rows_json_carries_the_state_each_row_ships() {
+        let (round, _) = fixture("rows-json");
+        let (code, claims, _) = run_on(&round, &[]);
+        assert_eq!(code, 0);
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+        assert!(!rows.is_empty());
+        // Each row of rows.json is its own row of claims.md's table: its number, state, band and anchor.
+        for r in &rows {
+            let row = format!(
+                "| {} | {} | {} | {}:{} |",
+                r["index"], r["state"].as_str().unwrap(), r["band"].as_str().unwrap(), r["file"].as_str().unwrap(), r["line"]
+            );
+            assert!(claims.contains(&row), "{row} not in claims.md: {claims}");
         }
     }
 

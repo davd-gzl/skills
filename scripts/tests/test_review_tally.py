@@ -89,6 +89,13 @@ class Tally(unittest.TestCase):
         self.assertNotIn('B-', rows)
         self.assertNotIn('B-reach+bounds', rows)
 
+    def test_a_line_takes_the_state_round_assemble_ships_in_rows_json_over_any_raw_verdict(self):
+        write(self.round / 'candidates' / 'find-1.json', {'candidates': [{'file': 'q.go', 'line': 10, 'angle': 'A', 'band': 'Warning'}]})
+        write(self.round / 'verdicts' / 'judge-1.json', {'verdicts': [{'index': 1, 'file': 'q.go', 'line': 10, 'state': 'CONFIRMED', 'band': 'Warning'}]})
+        self.assertEqual(self.rows()['A']['confirmed'], 1, 'a round with no rows.json reads its raw verdicts')
+        write(self.round / 'rows.json', [{'index': 1, 'file': 'q.go', 'line': 10, 'state': 'PLAUSIBLE', 'band': 'Warning', 'angle': 'A'}])
+        self.assertEqual((self.rows()['A']['confirmed'], self.rows()['A']['refuted']), (0, 0), 'round assemble shipped a split PLAUSIBLE')
+
     def test_a_line_judged_on_its_own_keeps_its_verdict_beside_a_confirmed_neighbour(self):
         write(self.round / 'candidates' / 'find-1.json', {'candidates': [
             {'file': 'q.go', 'line': 10, 'angle': 'A', 'band': 'Warning'}, {'file': 'q.go', 'line': 12, 'angle': 'A', 'band': 'Warning'}]})

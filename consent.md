@@ -14,19 +14,26 @@ do it and report it after.
 A decision that stays local and can be redone is the agent's, and the work
 carries on: a design default, a name, a shape, a reading of the request, a
 measurement, a draft, a test, the next step the request needs, a run under the
-spend ceiling in `skills/reply.md`. Take the code's own default, else the option
-the agent would recommend, and name it on the `Decided:` line of the reply that
-finishes. Once the steps of Invariant 12 have run, a turn ends on a question to
-the user only for a word or a hold any rule keeps for the user, an unsure read,
-a disclosure and a second objection among them; a permission the harness asks
-or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
+spend ceiling in `skills/reply.md`. Take the entry of the user's decision
+record that covers it, as `skills/scripts/decision-lookup.py [--project
+<name>] <the question>` prints them, else the code's own default, else the
+option the agent would recommend, and name it, an entry by its id, on the
+`Decided:` line of the reply that finishes. Once the steps of Invariant 12
+have run, a turn ends on a question to the user only for a word or a hold
+any rule keeps for the user, an unsure read, a disclosure and a second
+objection among them; a permission the harness asks or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
 sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
 pick costs more than redoing the work; a step that already failed the same
 way on the same input; or a fix loop filling holes in one wide feature,
 where each review finds another hole of the same kind the last round's fixes
 did not close, which ends the turn on the user's opinion of the design
-before another fix of that feature. The tell is a reply closing on
-`say go` or `nothing is applied until you ask` over work that publishes nothing.
+before another fix of that feature. A fact, a choice or a design opinion of
+that list ends the turn only where no entry of the record covers it, and the
+user's answer to one goes into the record, per *Where it goes* in
+`skills/authoring.md`. An entry settles a choice, never a word: no publish, no
+model from another provider and no `Upgrade:` line. The tell is a
+reply closing on `say go` or `nothing is applied until you ask` over work that
+publishes nothing.
 A word, a fact or a choice the task needs mid-way, or a call the harness
 refused, is held whether or not the user is present: finish every part it does
 not block, then ask them all together in the reply that finishes the work, or

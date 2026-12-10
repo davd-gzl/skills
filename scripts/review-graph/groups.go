@@ -25,8 +25,8 @@ type pending struct {
 
 // groups starts from one group per zone, a zone over the budget cut into parts of consecutive
 // functions in file order, and one per file of unplaced lines. It merges, while one exists, the
-// most linked pair that fits the budget, then packs the rest, first fit in path order. A function
-// over the budget stays a group of its own.
+// most linked pair that fits the budget, then packs the rest, first fit in path order. A function,
+// or one file's unplaced lines, over the budget stays a group of its own.
 func (g *graph) groups(zones []zone, unplaced map[string]int, budget int) []group {
 	var ps []*pending
 	for _, z := range zones {

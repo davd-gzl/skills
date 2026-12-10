@@ -53,13 +53,7 @@ type address = gno0p9.Address
 
 const gno0p9Path = "gnobuiltins/gno0p9"
 
-// gnomod.toml's module and gno lines, and those of the deprecated gno.mod that gnovm/pkg/gnomod still reads.
-var (
-	gnoModule     = regexp.MustCompile(`(?m)^module\s*=\s*"([^"]+)"`)
-	gnoVersion    = regexp.MustCompile(`(?m)^gno\s*=\s*"([^"]+)"`)
-	gnoDotModule  = regexp.MustCompile(`(?m)^module\s+"?([^"\s]+)"?\s*$`)
-	gnoDotVersion = regexp.MustCompile(`(?m)^gno\s+"?([^"\s]+)"?\s*$`)
-)
+var gnoModule = regexp.MustCompile(`(?m)^module\s*=\s*"([^"]+)"`)
 
 // A Gno package type-checked from source. broken holds its own first error, or that of an import.
 type gnoPkg struct {
@@ -71,17 +65,16 @@ type gnoPkg struct {
 }
 
 // gnoLoader type-checks Gno packages, resolving an import to gnovm/stdlibs/<path> or to the
-// directory whose gnomod.toml, or else gno.mod, declares it.
+// directory whose gnomod.toml declares it.
 type gnoLoader struct {
 	root string
 	fset *token.FileSet
 	dirs map[string]string // import path -> directory
-	vers map[string]string // directory -> the gno version its module file declares, "0.0" where none
 	pkgs map[string]*gnoPkg
 }
 
 func newGnoLoader(root string, fset *token.FileSet) *gnoLoader {
-	l := &gnoLoader{root: root, fset: fset, dirs: map[string]string{}, vers: map[string]string{}, pkgs: map[string]*gnoPkg{}}
+	l := &gnoLoader{root: root, fset: fset, dirs: map[string]string{}, pkgs: map[string]*gnoPkg{}}
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -89,29 +82,16 @@ func newGnoLoader(root string, fset *token.FileSet) *gnoLoader {
 		if d.IsDir() && p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || isTest(d.Name()+"/")) {
 			return filepath.SkipDir
 		}
-		module, version := gnoModule, gnoVersion
-		switch d.Name() {
-		case "gnomod.toml":
-		case "gno.mod":
-			// gnomod.toml wins where a directory holds both, as gnomod.ParseDir has it.
-			if _, err := os.Stat(filepath.Join(filepath.Dir(p), "gnomod.toml")); err == nil {
-				return nil
-			}
-			module, version = gnoDotModule, gnoDotVersion
-		default:
+		if d.Name() != "gnomod.toml" {
 			return nil
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return nil
 		}
-		if m := module.FindSubmatch(b); m != nil {
+		if m := gnoModule.FindSubmatch(b); m != nil {
 			if _, seen := l.dirs[string(m[1])]; !seen {
 				l.dirs[string(m[1])] = filepath.Dir(p)
-				l.vers[filepath.Dir(p)] = "0.0"
-				if v := version.FindSubmatch(b); v != nil {
-					l.vers[filepath.Dir(p)] = string(v[1])
-				}
 			}
 		}
 		return nil
@@ -144,7 +124,7 @@ func (l *gnoLoader) dirOf(importPath string) (string, bool) {
 	return "", false
 }
 
-// loadAll type-checks every package a gnomod.toml or gno.mod declares, so a changed package's callers are loaded too.
+// loadAll type-checks every package a gnomod.toml declares, so a changed package's callers are loaded too.
 func (l *gnoLoader) loadAll() {
 	paths := make([]string, 0, len(l.dirs))
 	for p := range l.dirs {
@@ -180,13 +160,6 @@ func (l *gnoLoader) load(importPath string) *gnoPkg {
 		dir, ok := l.dirOf(importPath)
 		if !ok {
 			return nil
-		}
-		// gotypecheck.go's makeGnoBuiltins has shims for 0.9 alone: older code is transpiled by gno lint first.
-		if v, ok := l.vers[dir]; ok && v != "0.9" {
-			p := &gnoPkg{path: importPath, types: types.NewPackage(importPath, path.Base(importPath)),
-				broken: "gno version " + v + ", not 0.9: gno lint transpiles it first"}
-			l.pkgs[importPath] = p
-			return p
 		}
 		files, parseErr = l.parseDir(dir)
 	}

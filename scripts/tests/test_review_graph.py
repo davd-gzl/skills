@@ -266,15 +266,6 @@ class Graph(unittest.TestCase):
         self.assertEqual(out['skipped'], [], 'cross(cur) and chain/runtime type-check as gno has them')
         self.assertEqual(self.zone_of(out, 'counter.Incr')['callers_in'], 1, 'Bump calls Incr(cross(cur))')
 
-    def test_gno_mod_is_read_and_a_version_other_than_0_9_is_named(self):
-        legacy = {k: v for k, v in GNO_BASE.items() if k != 'gno/util/gnomod.toml'}
-        legacy['gno/util/gno.mod'] = 'module gno.land/p/fx/util\n\ngno 0.9\n'
-        out = self.run_tool(legacy, GNO_HEAD)
-        self.assertIn(('util.Double', 'util.Half'), self.zones(out))
-        old = {**GNO_BASE, 'gno/util/gnomod.toml': 'module = "gno.land/p/fx/util"\ngno = "0.0"\n'}
-        out = self.run_tool(old, GNO_HEAD)
-        self.assertIn('gno.land/p/fx/util: gno version 0.0, not 0.9: gno lint transpiles it first', out['skipped'])
-
 
 if __name__ == '__main__':
     unittest.main()

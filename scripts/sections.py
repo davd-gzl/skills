@@ -16,13 +16,17 @@ from pathlib import Path
 
 
 def headings(text):
-    """(line index, depth, title) for every heading outside a fence."""
-    out, fenced = [], False
+    """(line index, depth, title) for every heading outside a fence. A fence closes only on a bare line of its
+    opening character at least as long, so a ~~~ line inside a ``` block is content."""
+    out, fence = [], None
     for i, line in enumerate(text.splitlines()):
-        if re.match(r'^\s*(```|~~~)', line):
-            fenced = not fenced
+        f = re.match(r'^\s*(`{3,}|~{3,})(.*)', line)
+        if fence is None and f:
+            fence = f.group(1)
             continue
-        if fenced:
+        if fence is not None:
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+                fence = None
             continue
         m = re.match(r'^(#{1,6})\s+(.*)', line)
         if m:

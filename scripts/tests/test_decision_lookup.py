@@ -69,6 +69,20 @@ class Lookup(unittest.TestCase):
     def test_ties_go_to_the_newer_entry(self):
         self.assertEqual(self.ids('judge', limit=2), ['U1', 'U4'])
 
+    def test_one_shared_word_covers_nothing_in_a_longer_question(self):
+        self.assertEqual(self.ids('should I force-push the round branch'), [])
+
+    def test_a_tilde_line_inside_a_backtick_fence_hides_no_later_entry(self):
+        record = '## U1 Fenced notes\nDate: 2026-12-01 · Scope: api\n\n```\n~~~\n```\n\n' \
+                 '## U2 Releases ship weekly\nDate: 2026-12-02 · Scope: all\n\n"weekly releases"\n'
+        self.assertEqual([h[2] for h in dl.lookup(record, 'how often do releases ship', 'web')], ['U2'])
+
+    def test_the_date_line_takes_a_blank_line_before_it_a_trailing_space_and_two_scopes(self):
+        for meta in ('\nDate: 2026-12-10 · Scope: api', 'Date: 2026-12-10 · Scope: api ',
+                     'Date: 2026-12-10 · Scope: web, api'):
+            record = f'## U5 Merge quick fixes unchecked\n{meta}\n\n"merge it"\n'
+            self.assertEqual([h[2] for h in dl.lookup(record, 'merge quick fix', 'api')], ['U5'], meta)
+
 
 class Cli(unittest.TestCase):
     def run_in(self, record, *args):

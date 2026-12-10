@@ -78,16 +78,21 @@ const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
 A.model = A.model || MODEL
+// The pipeline sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+A.slots = SLOTS
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
 const LOG = path.join(ROUND, 'run-local.log')
 const say = s => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.error(line); fs.appendFileSync(LOG, line + '\n') }
 
 // The generated config: the workspace's ask rules denied, the round's own trees readable. A workspace that runs no
-// opencode keeps no opencode.json, and its stages take the denials below alone; an opencode stage there is refused
-// below, since it runs with the launching shell's credentials.
+// opencode keeps no opencode.json, and its stages take the publishing commands below denied, with the denials further
+// down; an opencode stage there is refused below, since it runs with the launching shell's credentials.
 const WS_CONFIG = path.join(ROOT, 'opencode.json')
-const ws = fs.existsSync(WS_CONFIG) ? JSON.parse(fs.readFileSync(WS_CONFIG, 'utf8')) : {}
+const PUBLISH = ['git push*', 'git -C * push*', 'git -c * push*', 'gh pr create*', 'gh pr merge*', 'gh pr edit*', 'gh pr comment*',
+  'gh pr review*', 'gh issue create*', 'gh issue edit*', 'gh issue comment*', 'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*']
+const ws = fs.existsSync(WS_CONFIG) ? JSON.parse(fs.readFileSync(WS_CONFIG, 'utf8'))
+  : { permission: { bash: Object.fromEntries(PUBLISH.map(p => [p, 'deny'])) } }
 const deny = v => v === 'ask' ? 'deny' : v
 const permission = Object.fromEntries(Object.entries(ws.permission || {}).map(([k, v]) =>
   [k, typeof v === 'string' ? deny(v) : Object.fromEntries(Object.entries(v).map(([p, r]) => [p, deny(r)]))]))
@@ -104,7 +109,10 @@ const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
 // The cross-family finder runs only beside a second finder on a code bundle, as the pipeline's slotsOf packs it: light,
 // second false, packs none, and a preset whose angles name no code angle, critical's, runs no code finder; its harness
 // then starts nothing, so its preflight is never run.
+// The angles the master added to the finder stage at launch join the preset's, as the pipeline merges them.
 const FINDER = { ...(A.stages || {}).finder, ...PRESET_STAGES.finder }
+const ADDED = (((A.stages || {}).finder || {}).angles) || []
+if (ADDED.length && Array.isArray(FINDER.angles)) FINDER.angles = [...new Set([...FINDER.angles, ...ADDED])]
 const XF_PACKED = FINDER.second !== false && (!Array.isArray(FINDER.angles) || FINDER.angles.some(a => !['claims', 'page'].includes(a)))
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
 const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets' && (k !== 'cross_family' || XF_PACKED))

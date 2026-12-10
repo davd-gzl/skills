@@ -294,17 +294,27 @@ test('under run-local\'s slots the cross-family finders hold none, so the reflec
   assert.equal(order.length, 6, 'five cross-family finders, each released by the reflector')
 })
 
-test('the cross-family finders run at most four at once', async () => {
-  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
-  const file_lines = Object.fromEntries('abcdef'.split('').map(d => [`${d}/x.go`, 300]))
-  let now = 0, max = 0
-  await run(nargs({ stages, file_lines }), async (p, o) => {
-    if (/^find:/.test(o.label) && o.model) { max = Math.max(max, ++now); await new Promise(res => setTimeout(res, 20)); now--; return { candidates: [], unfinished: [], dropped: [SETTLED] } }
-    if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
-    if (nameOf(o) === 'reflect') return { other_bugs: [] }
-    return { verdicts: [] }
-  }, SRC, {}, 1)
-  assert.equal(max, 4)
+test('the cross-family finders run at most four at once, and no more than run-local\'s --slots', async () => {
+  const peak = async extra => {
+    const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
+    const file_lines = Object.fromEntries('abcdef'.split('').map(d => [`${d}/x.go`, 300]))
+    let now = 0, max = 0
+    await run(nargs({ stages, file_lines, ...extra }), async (p, o) => {
+      if (/^find:/.test(o.label) && o.model) { max = Math.max(max, ++now); await new Promise(res => setTimeout(res, 20)); now--; return { candidates: [], unfinished: [], dropped: [SETTLED] } }
+      if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
+      if (nameOf(o) === 'reflect') return { other_bugs: [] }
+      return { verdicts: [] }
+    }, SRC, {}, 1)
+    return max
+  }
+  assert.equal(await peak({}), 4)
+  assert.equal(await peak({ slots: 1 }), 1)
+})
+
+test('an unfinished entry naming its files as one string still lets the finder\'s candidates reach a judge', async () => {
+  const r = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [cand()], unfinished: [{ angle: 'A', files: 'pkg/a.go', why: 'budget' }], dropped: [] } }))
+  assert.ok(judges(r).length > 0)
+  assert.ok(!r.logs.some(l => /cannot read/.test(l)))
 })
 
 test('a null among a finder\'s entries is dropped, its readable candidates still reach a judge, and the round reaches the reflector', async () => {

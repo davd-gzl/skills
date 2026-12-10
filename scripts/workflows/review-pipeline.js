@@ -45,6 +45,8 @@ export const meta = {
 //   only_finders    the labels of the finders to run, a measurement rerun of some of them; absent, every finder runs
 //   review_sandbox  the path of scripts/review-sandbox, where toolchain_env names no SANDBOX= to find it beside
 //   round_bin       the round tool setup checked, which the returned assemble command runs; ./scripts/round where absent
+//   slots           run-local.mjs's --slots, set by it: the cross-family finders' own pool takes as many, never more
+//                   than four; four where absent
 if (args && args.args_file && typeof workflow !== 'function') throw new Error('args.args_file needs the Workflow tool\'s workflow(); run-local.mjs takes args.json itself')
 const A = args && args.args_file ? { ...(await workflow({ scriptPath: args.args_file })), ...args } : args
 // args.topic_groups, normalized once as setup writes them: an empty group dropped, and args.topics every ungrouped topic
@@ -558,7 +560,7 @@ function collect(finders, results) {
     for (const u of r.unfinished || []) {
       const angle = String(u.angle || '').trim()
       if (!angle || (f.kind === 'bound' && f.topics.some(t => t.key === angle))) continue
-      const files = (u.files || []).filter(Boolean)
+      const files = [].concat(u.files || []).filter(Boolean).map(String)
       THIN.push(f.kind === 'topic' ? thinCell(f.topic, u.why || 'unfinished') : thinCell({ angle, bundle: { files: files.length ? files : filesOf(f) } }, u.why || 'unfinished'))
     }
     if (f.kind === 'code') WALKS.push({ f, walked: Array.isArray(r.walked) ? r.walked.map(String) : null, named: (r.unfinished || []).flatMap(u => u.files || []).map(String) })
@@ -725,9 +727,10 @@ const found = f => () => runFinder(f).then(r => {
   return r
 })
 // The cross-family finders start outside parallel(): under run-local.mjs its slots are one FIFO, and a cross-family
-// finder holding one would queue the session's finders and judges behind it. They hold four slots of their own instead,
-// run-local's --slots default, so a change of many bundles never starts one CLI a bundle at once.
-const XF_SLOTS = 4
+// finder holding one would queue the session's finders and judges behind it. They hold slots of their own instead, as
+// many as run-local's --slots and never more than four, its default, so a change of many bundles never starts one CLI a
+// bundle at once and a --slots 1 run never starts four.
+const XF_SLOTS = Math.max(1, Math.min(4, Number(A.slots) || 4))
 let xfActive = 0
 const xfQueue = []
 const xfSlot = fn => new Promise((resolve, reject) => {

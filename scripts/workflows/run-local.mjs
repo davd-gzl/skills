@@ -73,13 +73,21 @@ for (const pair of argv.slice(1).filter(a => /^\w+=/.test(a))) {
 }
 // Every stage with no model of its own runs on --model, so the runner labels and records it under that one.
 A.model = MODEL
+// The pipeline sizes the cross-family finders' own pool by it, those finders starting outside parallel().
+A.slots = SLOTS
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
 const LOG = path.join(ROUND, 'run-local.log')
 const say = s => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.error(line); fs.appendFileSync(LOG, line + '\n') }
 
-// The generated config: the workspace's ask rules denied, the round's own trees readable.
-const ws = JSON.parse(fs.readFileSync(path.join(ROOT, 'opencode.json'), 'utf8'))
+// The generated config: the workspace's ask rules denied, the round's own trees readable. A workspace that runs no
+// opencode keeps no opencode.json, and its stages take the publishing commands below denied, with the denials further
+// down; an opencode stage there is refused below, since it runs with the launching shell's credentials.
+const WS_CONFIG = path.join(ROOT, 'opencode.json')
+const PUBLISH = ['git push*', 'git -C * push*', 'git -c * push*', 'gh pr create*', 'gh pr merge*', 'gh pr edit*', 'gh pr comment*',
+  'gh pr review*', 'gh issue create*', 'gh issue edit*', 'gh issue comment*', 'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*']
+const ws = fs.existsSync(WS_CONFIG) ? JSON.parse(fs.readFileSync(WS_CONFIG, 'utf8'))
+  : { permission: { bash: Object.fromEntries(PUBLISH.map(p => [p, 'deny'])) } }
 const deny = v => v === 'ask' ? 'deny' : v
 const permission = Object.fromEntries(Object.entries(ws.permission || {}).map(([k, v]) =>
   [k, typeof v === 'string' ? deny(v) : Object.fromEntries(Object.entries(v).map(([p, r]) => [p, deny(r)]))]))
@@ -93,8 +101,16 @@ permission.external_directory = { ...asMap(permission.external_directory),
 const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
+// The cross-family finder runs only beside a second finder on a code bundle, as the pipeline's slotsOf packs it: light,
+// second false, packs none, and a preset whose angles name no code angle, critical's, runs no code finder; its harness
+// then starts nothing, so its preflight is never run.
+// The angles the master added to the finder stage at launch join the preset's, as the pipeline merges them.
+const FINDER = { ...(A.stages || {}).finder, ...PRESET_STAGES.finder }
+const ADDED = (((A.stages || {}).finder || {}).angles) || []
+if (ADDED.length && Array.isArray(FINDER.angles)) FINDER.angles = [...new Set([...FINDER.angles, ...ADDED])]
+const XF_PACKED = FINDER.second !== false && (!Array.isArray(FINDER.angles) || FINDER.angles.some(a => !['claims', 'page'].includes(a)))
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
-const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
+const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets' && (k !== 'cross_family' || XF_PACKED))
   .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
 // args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
 const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])
@@ -120,6 +136,10 @@ const variantFor = (effort, variants = VARIANTS) => {
   return variants.find(v => LEVELS.indexOf(v) >= at) || variants[variants.length - 1]
 }
 const QUOTA = /usage limit|insufficient (account )?funds|quota|billing|payment required|credit balance/i
+// A per-minute limit worded "quota", Gemini's 429, names the wait it lifts after: that call died, never the account.
+// A daily cap may name a wait too, and still ends the harness for the round.
+const RETRY_IN = /retry in \d/i
+const PER_DAY = /per ?day/i
 const dead = {}
 const ran = {}
 // models.json's key per call: the label, or the label and a count where it ran before.
@@ -184,6 +204,8 @@ const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSO
 const CLIS = {}
 for (const h of HARNESSES) {
   if (!['opencode', 'claude', 'vibe'].includes(h)) { console.error(`run-local: no CLI named ${h}; a stage's harness is opencode, claude or vibe`); process.exit(2) }
+  // An opencode stage runs with the launching shell's credentials, so it needs the workspace's ask rules to deny.
+  if (h === 'opencode' && !fs.existsSync(WS_CONFIG)) { say(`an opencode stage needs ${WS_CONFIG}, whose ask rules it runs denied; none is there`); process.exit(2) }
   const mod = await import(path.join(HERE, 'cli', `${h}.mjs`))
   const sandboxed = mod.sandboxAlways || argv.includes('--sandbox')
   const bin = sandboxed ? where(h) : h
@@ -219,7 +241,7 @@ async function call(h, model, variant, label, body, opts) {
     run: (args, input) => run(h, args, input, label), stopped: () => !!dead[h] })
   record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code })
   const problem = [r.err, ...errors].join(' ')
-  if (QUOTA.test(problem)) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
+  if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
   if (r.code !== 0 || (!text && errors.length)) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
   if (!opts.schema) return text

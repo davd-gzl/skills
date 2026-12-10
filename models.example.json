@@ -13,7 +13,7 @@
     "plan": {"try": ["main", "heavy"], "effort": "high", "why": "a plan"},
     "build": {"try": ["light", "main", "heavy"], "effort": "high", "why": "a cheaper model builds a well-scoped plan"},
     "judge": {"try": ["main", "heavy"], "effort": "medium", "why": "a judgment of what a rule, a design or code means"},
-    "review_cross_family": {"try": ["second"], "why": "the extra framing-A finder of a critical bundle, on another model family"},
+    "review_cross_family": {"try": ["second"], "why": "the extra framing-A finder of each code bundle, on another model family"},
     "merge_judge": {"judges": ["second", "third"], "why": "the two reviewers the merger runs on a mechanical fix before it merges"}
   }
 }

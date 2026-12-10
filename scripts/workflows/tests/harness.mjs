@@ -14,11 +14,18 @@ export const baseArgs = (extra = {}) => ({
 })
 
 // answer(prompt, opts, n) returns what that agent returns; null is an agent that died, a throw one that threw. extra
-// adds globals another runner reads, a sh() for one.
-export async function run(args, answer = () => null, src = fs.readFileSync(RUNNER, 'utf8'), extra = {}) {
+// adds globals another runner reads, a sh() for one. slots, where set, makes parallel() one FIFO of that many slots, as
+// run-local.mjs serves it.
+export async function run(args, answer = () => null, src = fs.readFileSync(RUNNER, 'utf8'), extra = {}, slots = 0) {
   const calls = [], logs = []
   const agent = async (prompt, opts = {}) => { calls.push({ prompt, opts }); return answer(prompt, opts, calls.length) }
-  const parallel = fns => Promise.all(fns.map(f => Promise.resolve().then(f).catch(() => null)))
+  let active = 0
+  const queue = []
+  const slot = f => !slots ? Promise.resolve().then(f) : new Promise((resolve, reject) => {
+    const start = () => { active++; Promise.resolve().then(f).then(resolve, reject).finally(() => { active--; if (queue.length) queue.shift()() }) }
+    active < slots ? start() : queue.push(start)
+  })
+  const parallel = fns => Promise.all(fns.map(f => slot(f).catch(() => null)))
   const pipeline = (xs, first, then) => Promise.all(xs.map(x => Promise.resolve().then(() => first(x)).catch(() => null)
     .then(r => then ? then(r, x) : r).catch(() => null)))
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor

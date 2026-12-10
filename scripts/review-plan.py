@@ -318,7 +318,8 @@ def main():
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
-            c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = pack_of(c)
+            # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
+            c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if x.get('slot') != 'A:xf']
             ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
@@ -339,9 +340,16 @@ def main():
     if own_pr: cfg['_own_pr'] = True
     cfg['_suite_min'] = suite_min
     packing = pack_of(cfg)
-    n1 = len(packing); off = off_critical(cfg, packing)
+    # The cross-family finders run on the second provider's account, so the projection prices the session's finders
+    # alone and they get a row of their own.
+    xfs = [p for p in packing if p.get('slot') == 'A:xf']
+    own = [p for p in packing if p.get('slot') != 'A:xf']
+    n1 = len(own); off = off_critical(cfg, own)
     rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg))
     low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg))
+    if xfs:
+        rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
+                        'framing A, the reflector never waiting on it', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
     b = cfg.get('_baseline', {})
     print('| Stage | Model | Effort | Knob | Reads | Agents |')
     print('| --- | --- | --- | --- | --- | --- |')
@@ -361,14 +369,14 @@ def main():
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
         print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} critical, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
-              + (f', and one more finder on framing A runs on {xf} over each critical bundle, under run-local.mjs alone' if nxf else '') + '.')
+              + (f', and one more finder on framing A runs on {xf} over each code bundle, so the round launches under run-local.mjs' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
     print('\n| Stage | Rules read before anything else |')
     print('| --- | --- |')
     folder = {'finder': 'skills/review-finder/SKILL.md', 'verifier': 'skills/review-judge/SKILL.md'}
     for s in ('finder', 'verifier'):
         print(f'| {s} | {folder[s]} |')
-    print(f'\nProjected round: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
+    print(f'\nProjected round{f", {len(xfs)} cross-family finder" + ("" if len(xfs) == 1 else "s") + " aside" if xfs else ""}: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
     turns, ctx = b.get('stage_turns', {}).get('finder', 30), b.get('stage_ctx', {}).get('finder', 100000)
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
           'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')

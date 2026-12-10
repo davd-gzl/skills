@@ -1,9 +1,9 @@
 export const meta = {
   name: 'review-pipeline',
-  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, on a critical bundle B checking its bounds against the catalog and one more on another model family, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge one a bundle, split where the files of its candidates pass verifier.budget_lines, each run on its own; it returns the round assemble command, and the master writes the draft',
+  description: 'One review round for skills/review.md: the change cut into bundles by rule, two finders a bundle on framings A and B, one more on another model family on every bundle but light\'s, on a critical bundle B checking its bounds against the catalog, elsewhere A reading the catalog, bound finders on the critical preset, a reflector, and judges on skills/review-judge one a bundle, split where the files of its candidates pass verifier.budget_lines, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
-    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on a critical bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
+    { title: 'Find', detail: 'each bundle\'s finders on skills/review-finder/SKILL.md, framings A and B, the catalog with A, on every code bundle one more on the review_cross_family model where models.json names one; one a bundle on light; bound finders on the critical preset; claims only where the user names it, page in its own' },
     { title: 'Verify', detail: 'once every finder returns, the reflector turns leads into candidates, answers the completeness question, the catalog lines no candidate covers included, and groups the candidates naming one defect; then judges on skills/review-judge/SKILL.md take the union one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
@@ -29,7 +29,7 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, the model of a critical bundle's extra finder
+//                   as stages.cross_family, the model of each code bundle's extra finder
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -47,6 +47,8 @@ export const meta = {
 //                   result, and the reflector and the judges run over them, on a run with the same packing
 //   review_sandbox  the path of scripts/review-sandbox, where toolchain_env names no SANDBOX= to find it beside
 //   round_bin       the round tool setup checked, which the returned assemble command runs; ./scripts/round where absent
+//   slots           run-local.mjs's --slots, set by it: the cross-family finders' own pool takes as many, never more
+//                   than four; four where absent
 if (args && args.args_file && typeof workflow !== 'function') throw new Error('args.args_file needs the Workflow tool\'s workflow(); run-local.mjs takes args.json itself')
 const A = args && args.args_file ? { ...(await workflow({ scriptPath: args.args_file })), ...args } : args
 // args.topic_groups, normalized once as setup writes them: an empty group dropped, and args.topics every ungrouped topic
@@ -230,9 +232,11 @@ function cutBundles() {
 }
 const BUNDLES = cutBundles()
 
-// The slots of a bundle, per Sizing in skills/review.md: two finders of the session's model, one on each framing; on a
-// critical bundle B also carries the bounds, and one more runs on framing A on the review_cross_family model, which never
-// holds the round's critical path; never more than finder.max_per_bundle, five. light keeps one finder a bundle, on both framings.
+// The slots of a bundle, per Sizing in skills/review.md: two finders of the session's model, one on each framing, and
+// on every code bundle one more on framing A on the review_cross_family model where the consumer names one, which never
+// holds the round's critical path; on a critical bundle B also carries the bounds; never more than
+// finder.max_per_bundle, five. light keeps one finder of the session's model a bundle, on both framings, and no
+// cross-family one.
 const FRAMING = {
   A: 'What the change does wrong: each changed function\'s result, its error paths, its boundary values, and what the removed code used to guarantee. Before reporting, open the callers and callees of each changed function. Read the diff top to bottom.',
   B: 'Who the change reaches: callers outside the diff, the invariants the changed code must keep, persisted state, concurrency, mechanisms that cross files. Read your files in reverse order, starting from the callers in the slice pack.',
@@ -246,7 +250,7 @@ const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
 const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
-const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || (u.critical && XF)).slice(0, MAX_PER_BUNDLE)
+const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || XF).slice(0, MAX_PER_BUNDLE)
 // The finder that checks a critical bundle's bounds: B, or the one finder on light.
 const checksBounds = (u, slot) => u.critical && (slot === 'B' || slot === 'AB')
 // The catalog's reader, one per bundle: the bound checker on a critical bundle, else framing A.
@@ -465,7 +469,7 @@ Under leads, return each place your walk met about code the change does not comp
 ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
-// A critical bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
+// Each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
 // A code finder off the critical path runs at finder.effort_off_critical where the config sets one: a finder's minutes
 // follow its output, which the effort sets.
 const effortOf = f => f.kind === 'code' && !f.bundle.critical && FCFG.effort_off_critical ? { effort: FCFG.effort_off_critical } : {}
@@ -513,9 +517,13 @@ const THIN = []
 const WALKS = []
 const covers = (paths, p) => paths.some(w => w === p || w.endsWith(`/${p}`))
 // A bundle's code file that no run of a framing read, nor named unfinished, is an unread cell; a framing with any run
-// that returned no walked list is skipped, since what that run read is unknown.
+// that returned no walked list is skipped, since what that run read is unknown. It runs before the reflector and again
+// once every finder has returned, for the cross-family finders the reflector never waits on; a framing is read once.
+const UNREAD_DONE = new Set()
 function unreadCells() {
   for (const key of new Set(WALKS.map(w => `${w.f.bundle.id}:${w.f.slot}`))) {
+    if (UNREAD_DONE.has(key)) continue
+    UNREAD_DONE.add(key)
     const runs = WALKS.filter(w => `${w.f.bundle.id}:${w.f.slot}` === key)
     if (runs.some(w => !w.walked)) continue
     const f = runs[0].f
@@ -561,7 +569,7 @@ function collect(finders, results) {
     for (const u of r.unfinished || []) {
       const angle = String(u.angle || '').trim()
       if (!angle || (f.kind === 'bound' && f.topics.some(t => t.key === angle))) continue
-      const files = (u.files || []).filter(Boolean)
+      const files = [].concat(u.files || []).filter(Boolean).map(String)
       THIN.push(f.kind === 'topic' ? thinCell(f.topic, u.why || 'unfinished') : thinCell({ angle, bundle: { files: files.length ? files : filesOf(f) } }, u.why || 'unfinished'))
     }
     if (f.kind === 'code') WALKS.push({ f, walked: Array.isArray(r.walked) ? r.walked.map(String) : null, named: (r.unfinished || []).flatMap(u => u.files || []).map(String) })
@@ -743,7 +751,38 @@ let G = 0
 // job with none saved reads as a finder that died.
 const runFinder = f => A.judge_from ? Promise.resolve(A.judge_from[f.job] || null)
   : finderAgent(f).then(r => r || (log(`${f.label} died; it runs once more`), finderAgent(f)))
-await parallel(FINDERS.map(f => () => runFinder(f).then(r => { cands.push(...collect([f], [r])); return r })))
+// An entry that is no object, a null run-local's answerJson lets through, is dropped before collect() reads the answer,
+// since collect() merges each readable candidate as it goes and one throwing after it would lose that candidate. An
+// answer it still cannot read sends the finder's cells to the round note, and the finder still counts as returned, so
+// the round goes on.
+const ENTRIES = ['candidates', 'unfinished', 'dropped', 'leads', 'bounds']
+const readable = (f, r) => {
+  if (!r || typeof r !== 'object') return r
+  const out = { ...r }
+  for (const k of ENTRIES) if (Array.isArray(r[k])) out[k] = r[k].filter(x => x && typeof x === 'object')
+  const bad = ENTRIES.reduce((n, k) => n + (Array.isArray(r[k]) ? r[k].length - out[k].length : 0), 0)
+  if (bad) log(`${f.label} returned ${bad} entr${bad === 1 ? 'y' : 'ies'} that ${bad === 1 ? 'is' : 'are'} no object, dropped`)
+  return out
+}
+const found = f => () => runFinder(f).then(r => {
+  try { cands.push(...collect([f], [readable(f, r)])) } catch (e) {
+    log(`${f.label} returned an answer the runner cannot read, ${String((e && e.message) || e).slice(0, 120)}; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`)
+    THIN.push(...f.cells.map(u => thinCell(u, `${f.label} returned an unreadable answer`)))
+  }
+  return r
+})
+// The cross-family finders start outside parallel(): under run-local.mjs its slots are one FIFO, and a cross-family
+// finder holding one would queue the session's finders behind it. They hold slots of their own instead, as many as
+// run-local's --slots and never more than four, its default, so a change of many bundles never starts one CLI a bundle
+// at once and a --slots 1 run never starts four. The reflector waits for both.
+const XF_SLOTS = Math.max(1, Math.min(4, Number(A.slots) || 4))
+let xfActive = 0
+const xfQueue = []
+const xfSlot = fn => new Promise((resolve, reject) => {
+  const go = () => { xfActive++; Promise.resolve().then(fn).then(resolve, reject).finally(() => { xfActive--; if (xfQueue.length) xfQueue.shift()() }) }
+  xfActive < XF_SLOTS ? go() : xfQueue.push(go)
+})
+await Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.filter(f => f.xf).map(f => xfSlot(found(f)).catch(() => null))])
 // args.finders_only: the round stops once the finders return, judging nothing, to measure what the finders raise;
 // args.skip_judges stops after the reflector the same way.
 const unjudged = mode => {

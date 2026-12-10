@@ -84,10 +84,12 @@ export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, sa
   let runs = 0
   return {
     env: label => ({ ...process.env, VIBE_HOME: vibeHome(label) }),
-    // The whole view, the tool's environment and the Python it was built on last.
+    // The whole view, the tool's environment and the Python it was built on last, uv's own where uv installed one: a
+    // vibe on the system's Python, or one pip or pipx installed, has no uv directory, which the sandbox would refuse.
     box: () => ['--empty', ROOT, ...(fs.existsSync(SANDBOX_STATE) ? ['--empty', SANDBOX_STATE] : []), ...TREES.flatMap(d => ['--tmp', d]),
       ...OUT.flatMap(d => ['--rw', d]), ...[...TOOLS, ...NAMED].flatMap(p => ['--ro', p]),
-      '--ro', path.dirname(path.dirname(bin)), '--ro', home('.local/share/uv/python'), '--env', 'MISTRAL_API_KEY', '--env', 'VIBE_HOME'],
+      '--ro', path.dirname(path.dirname(bin)), ...(fs.existsSync(home('.local/share/uv/python')) ? ['--ro', home('.local/share/uv/python')] : []),
+      '--env', 'MISTRAL_API_KEY', '--env', 'VIBE_HOME'],
     async call({ model, variant, label, body, run, stopped }) {
       let session = '', text = '', errors = [], cost, r
       say(`start ${label} on ${model}${variant ? ' at ' + variant : ''}`)

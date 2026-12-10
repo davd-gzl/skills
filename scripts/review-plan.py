@@ -313,6 +313,8 @@ def main():
     # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
     # cross-family finders' tail.
     judged = lambda c: plan_of(c)[1]
+    # Of those batches, the critical ones, judged at verifier.effort_critical, and the second judges they take.
+    crit_of = lambda c: plan_of(c)[2]
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
@@ -320,7 +322,7 @@ def main():
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
             # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
             c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if x.get('slot') != 'A:xf']
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
+            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c), critical=crit_of(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
         return
@@ -345,8 +347,8 @@ def main():
     xfs = [p for p in packing if p.get('slot') == 'A:xf']
     own = [p for p in packing if p.get('slot') != 'A:xf']
     n1 = len(own); off = off_critical(cfg, own)
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg))
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg))
+    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg), critical=crit_of(cfg))
+    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg), critical=crit_of(cfg))
     if xfs:
         rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
                         'framing A, the reflector never waiting on it', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
@@ -456,7 +458,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
     packing = [{**f, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
                for f in got['finders']]
-    return packing, got['judges']
+    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0))
 
 
 def finders(*a, **k):
@@ -498,9 +500,10 @@ def off_critical(cfg, packing):
     return sum(1 for p in packing if p['kind'] == 'code' and not p['critical'])
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1):
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1, critical=(0, 0)):
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
-    off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort."""
+    off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort. bundles counts the
+    judges' batches, second judges included; critical is (the critical batches, the second judges among bundles)."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
@@ -526,21 +529,33 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     try: cap = float(bc or 0)
     except (TypeError, ValueError): cap = 0
     by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
-    judges = min(n, max(1, bundles, by_cap)) if n else 0
+    crit, seconds = critical
+    firsts = max(1, bundles - seconds, by_cap)
+    judges = min(n, firsts) + min(n, seconds) if n else 0
+    share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
+    ec = v.get('effort_critical') or v['effort']
+    j1, c1 = min(n, firsts), min(n, firsts, crit)
+    v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
+    xfm = (cfg.get('cross_family') or {}).get('model')
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
+        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
     # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
-    per = [round(on * fo(f['effort']) + off * fo(off_effort) + running * b.get('finder_run_out', 15000)),
-           runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)]
+    # A critical batch's judge runs at verifier.effort_critical, its output scaled as a finder's is between the same two
+    # efforts until a judge at that effort is measured; its second judge, at verifier.effort on the cross-family model,
+    # reads the same candidates once more.
+    jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
+    first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
+    second = jo * share if seconds else 0
+    per = [round(on * fo(f['effort']) + off * fo(off_effort) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)
-    eq = sum(int(t * price.get(r[1], 1.0)) for t, r in zip(per, rows))
+    eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))
     agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.

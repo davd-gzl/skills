@@ -372,6 +372,21 @@ fn from_file(v: &Verdict, prefix: &str) -> bool {
         .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
 }
 
+/// The batch a judge's verdict file belongs to, as the runner names its files: `g3` for
+/// `judge-g3`, its continuation `judge-g3-more2`, `second-judge-g3` and `settle-g3-7`.
+fn batch_of(v: &Verdict) -> Option<String> {
+    let stem = Path::new(&v.source).file_stem()?.to_string_lossy().into_owned();
+    if let Some(rest) = stem.strip_prefix("settle-") {
+        return rest.rsplit_once('-').map(|(tag, _)| tag.to_string());
+    }
+    let rest = stem.strip_prefix("second-judge-").or_else(|| stem.strip_prefix("judge-"))?;
+    let tag = match rest.rfind("-more") {
+        Some(i) if rest[i + 5..].chars().all(|c| c.is_ascii_digit()) => &rest[..i],
+        _ => rest,
+    };
+    Some(tag.to_string())
+}
+
 /// The verdicts with a later one on an index replacing the earlier, each carrying how many
 /// verdicts on its index share its state and how many there were. A second-family judge's
 /// verdict replaces none: it stands only on an index no other judge settled, and where it
@@ -397,10 +412,11 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
         .filter(|v| v.index.is_some() && !from_file(v, "second-") && !from_file(v, "zz-master-"))
     {
         let on_index = || raw.iter().filter(|r| r.index == v.index);
-        // Only a second verdict on the row's own file counts: one on an index outside its batch is no reading of
-        // this candidate, and the runner drops it too.
+        // Only a second verdict of the row's own batch counts, paired by index as the runner pairs it: one on an
+        // index outside its batch is no reading of this candidate, and the runner drops it too. The judges' own
+        // `file` strings never decide it, since two judges may spell one file two ways.
         let Some(second) = on_index()
-            .filter(|r| from_file(r, "second-") && r.file == v.file)
+            .filter(|r| from_file(r, "second-") && batch_of(r).is_some() && batch_of(r) == batch_of(v))
             .last()
         else {
             continue;
@@ -416,6 +432,10 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
         if read_state(second) == read_state(&first)
             || !["CONFIRMED", "REFUTED"].contains(&read_state(second))
         {
+            // A settle verdict settles a split: where the two judges agree there is none, and the first stands.
+            if from_file(v, "settle-") {
+                *v = first;
+            }
             continue;
         }
         if from_file(v, "settle-") && ["CONFIRMED", "REFUTED"].contains(&read_state(v)) {
@@ -1639,6 +1659,12 @@ fn run(args: &[String]) -> Result<Outcome, String> {
             unused.push(v.clone());
             false
         });
+        // A second-family verdict stands beside a first judge's, never in place of one this rule
+        // rejected: the row reads unjudged, as the rejection says, until the first judge runs again.
+        raw.retain(|v| {
+            !(from_file(v, "second-")
+                && unused.iter().any(|u| u.index.is_some() && u.index == v.index && u.file == v.file && !from_file(u, "second-")))
+        });
     }
     let mut verdicts = latest(raw);
     if evidence {
@@ -1802,6 +1828,12 @@ mod tests {
         );
         let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), elsewhere]);
         assert_eq!(got[0].state, "CONFIRMED", "a second verdict on another file reads nothing of this row");
+        let respelled = (
+            "v/second-judge-g1.json".to_string(),
+            serde_json::json!({"verdicts": [{"index": 1, "state": "REFUTED", "file": "./pkg/a.go", "line": 10, "refuted_by": "a.go:3"}]}),
+        );
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), respelled]);
+        assert_eq!(got[0].state, "PLAUSIBLE", "the batch's second judge spelling the file its own way still disagrees");
         let indexless = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [{"state": "REFUTED", "file": "pkg/a.go", "line": 10}]}));
         assert_eq!(verdicts(&[v("judge-g1", 1, "CONFIRMED"), indexless]).len(), 1, "an indexless second verdict makes no row");
     }

@@ -89,6 +89,16 @@ class Tally(unittest.TestCase):
         self.assertNotIn('B-', rows)
         self.assertNotIn('B-reach+bounds', rows)
 
+    def test_a_line_takes_the_state_round_assemble_ships_over_a_second_family_and_settle_judge(self):
+        write(self.round / 'candidates' / 'find-1.json', {'candidates': [{'file': 'q.go', 'line': 10, 'angle': 'A', 'band': 'Warning'}]})
+        v = lambda name, state: write(self.round / 'verdicts' / f'{name}.json', {'verdicts': [
+            {'index': 1, 'file': 'q.go', 'line': 10, 'state': state, 'band': 'Warning'}]})
+        v('judge-1', 'CONFIRMED')
+        v('second-judge-1', 'REFUTED')
+        self.assertEqual((self.rows()['A']['confirmed'], self.rows()['A']['refuted']), (0, 0), 'a split ships PLAUSIBLE')
+        v('settle-1-1', 'REFUTED')
+        self.assertEqual((self.rows()['A']['confirmed'], self.rows()['A']['refuted']), (0, 1), 'the settling judge stands')
+
     def test_a_line_judged_on_its_own_keeps_its_verdict_beside_a_confirmed_neighbour(self):
         write(self.round / 'candidates' / 'find-1.json', {'candidates': [
             {'file': 'q.go', 'line': 10, 'angle': 'A', 'band': 'Warning'}, {'file': 'q.go', 'line': 12, 'angle': 'A', 'band': 'Warning'}]})

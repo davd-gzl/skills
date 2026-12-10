@@ -611,7 +611,7 @@ You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.len
 ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${[...new Set(cs.map(c => c.file))].map(f => `${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n`
   : /^settle-/.test(name) ? `- This round is the author's own, and your verdict is the row's: the first judge may have left ${A.round_dir}/fixes/${cs[0].index}.patch or ${cs[0].index}.behaviour.patch. Where you read CONFIRMED, replace them with your own per fixes.md in your skill's folder; on any other state, delete both.\n`
-  : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
+  : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried')}
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
@@ -643,7 +643,9 @@ const GROUP_SIZES = []
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
 const XF_JUDGES = FINDERS.some(f => f.xf)
-const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/ but the one you write.`
+// The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
+// judge reads neither and names its own apart.
+const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/, ${A.round_dir}/fixes/ or ${A.round_dir}/tests/judge-* but the ones you write, and build each artifact as ${A.round_dir}/tests/second-judge-<index>-<slug>.<ext>, never judge-<index>-<slug>, which stays the first judge's.`
 // One judge per batch, each candidate with a verdict of its own; what a call leaves without one goes to a
 // continuation, and again while each continuation settles at least one, then ships unrun. A disk under the floor stops
 // every later judge.
@@ -914,7 +916,7 @@ const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --
 // command, writes the draft per skills/review-comment.md and the overview per review/overview.md, and runs
 // ./scripts/round check with --private args.private_names, where setup wrote one, and ./scripts/prose-check.py over
 // them, per The draft in skills/review.md.
-// What each kept finding came from, and how many judges each line drew, so a round measures its slots and its cost.
+// What each kept finding came from, and how many candidates each line drew, so a round measures its slots and its cost.
 // A row the two judges split takes the state round assemble ships: the settling judge's CONFIRMED or REFUTED, else
 // PLAUSIBLE, so a row a third judge refuted never counts for its finder.
 const shipped = v => { const d = SECOND_JUDGES.disagreed.find(x => x.index === v.index); return d ? d.settled || 'PLAUSIBLE' : v.state }

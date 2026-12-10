@@ -62,6 +62,9 @@ struct Verdict {
     evidence: String,
     repro_path: String,
     refuted_by: String,
+    /// The head run's key output, the judge's `head` field: the runner reads a bare REFUTED from
+    /// it, never from the `evidence` line, so `read_state` does too.
+    head: String,
     angle: String,
     verify_by: String,
     /// The defect class the judge named for a Critical or Warning, a short slug, so `round stop`
@@ -347,6 +350,7 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 evidence: evidence_of(v),
                 repro_path: text(v, "repro_path"),
                 refuted_by: text(v, "refuted_by"),
+                head: text(v, "head"),
                 angle: text(v, "angle"),
                 verify_by: text(v, "verify_by"),
                 mechanism: text(v, "mechanism"),
@@ -438,7 +442,15 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
             }
             continue;
         }
-        if from_file(v, "settle-") && ["CONFIRMED", "REFUTED"].contains(&read_state(v)) {
+        // The batch's settle verdict settles the split wherever its file sits in the read order: the runner
+        // writes it after both judges, and a first judge's file touched later reads no new split.
+        let settled = on_index()
+            .filter(|r| from_file(r, "settle-") && batch_of(r).is_some() && batch_of(r) == batch_of(v))
+            .last()
+            .filter(|s| ["CONFIRMED", "REFUTED"].contains(&read_state(s)))
+            .cloned();
+        if let Some(settle) = settled {
+            *v = settle;
             continue;
         }
         *v = Verdict {
@@ -467,9 +479,10 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
 }
 
 /// A verdict's state as the runner reads it: a REFUTED quoting neither a disproving line nor a
-/// run's head output is UNVERIFIED, so the two judges' states compare as the runner compared them.
+/// run's head output in its `head` field is UNVERIFIED, so the two judges' states compare as the
+/// runner's `judgeOnce` compared them, whatever its `evidence` line says.
 fn read_state(v: &Verdict) -> &str {
-    if v.state == "REFUTED" && v.refuted_by.is_empty() && !has_part(&v.evidence, "head") {
+    if v.state == "REFUTED" && v.refuted_by.is_empty() && v.head.is_empty() {
         "UNVERIFIED"
     } else {
         &v.state
@@ -1768,6 +1781,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_bare_refuted_reads_the_head_field_as_the_runner_does() {
+        let first = ("v/judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "CONFIRMED", "file": "pkg/a.go", "line": 10, "tldr": "first",
+             "how": "unit test", "where": "head and merge base", "head": "--- FAIL: TestX"}]}));
+        let second = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "second", "refuted_by": "",
+             "head": "ok  pkg/a 0.01s", "evidence": "how: unit test; where: head and merge base; tried: present a.go:10"}]}));
+        let settle = ("v/settle-g1-1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "settle", "refuted_by": "a.go:3 guards it",
+             "how": "unit test", "where": "head and merge base", "head": "ok"}]}));
+        // A head field with no head part in the line: the runner read REFUTED, a split, and the settle judge's verdict stands.
+        let got = verdicts(&[first.clone(), second, settle]);
+        assert_eq!(got[0].state, "REFUTED", "the settle judge's verdict, from {}", got[0].source);
+        let second = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+            {"index": 1, "state": "REFUTED", "file": "pkg/a.go", "line": 10, "tldr": "second", "refuted_by": "",
+             "evidence": "how: unit test; where: head only; head: ok  pkg/a 0.01s"}]}));
+        // A head part in the line with no head field: the runner read UNVERIFIED, no split, and the first judge stands.
+        let got = verdicts(&[first, second]);
+        assert_eq!(got[0].state, "CONFIRMED", "the first judge's verdict, from {}", got[0].source);
+    }
+
+    #[test]
     fn a_later_verdict_replaces_the_earlier_one_on_its_index() {
         let files = vec![
             ("v/a.json".to_string(), serde_json::json!({"verdicts": [
@@ -1829,6 +1864,8 @@ mod tests {
         assert_eq!(got[0].state, "CONFIRMED", "the master's settlement stands");
         let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED"), v("settle-g1-1", 1, "REFUTED")]);
         assert_eq!(got[0].state, "REFUTED", "the settling judge's verdict stands");
+        let got = verdicts(&[v("settle-g1-1", 1, "REFUTED"), v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED")]);
+        assert_eq!(got[0].state, "REFUTED", "the settling judge's verdict stands, its file read before the first judge's");
         let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), v("second-judge-g1", 1, "REFUTED"), v("settle-g1-1", 1, "PLAUSIBLE")]);
         assert_eq!(got[0].state, "PLAUSIBLE", "a settle run that decides nothing");
         assert!(got[0].details.contains("the first reads CONFIRMED, the second-family judge REFUTED"), "{}", got[0].details);
@@ -1933,9 +1970,13 @@ mod tests {
         let rows: Vec<serde_json::Value> =
             serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
         assert!(!rows.is_empty());
+        // Each row of rows.json is its own row of claims.md's table: its number, state, band and anchor.
         for r in &rows {
-            let (state, file) = (r["state"].as_str().unwrap(), r["file"].as_str().unwrap());
-            assert!(claims.contains(state) && claims.contains(file), "{r} not in claims.md");
+            let row = format!(
+                "| {} | {} | {} | {}:{} |",
+                r["index"], r["state"].as_str().unwrap(), r["band"].as_str().unwrap(), r["file"].as_str().unwrap(), r["line"]
+            );
+            assert!(claims.contains(&row), "{row} not in claims.md: {claims}");
         }
     }
 

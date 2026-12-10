@@ -205,8 +205,11 @@ def parse(v):
     if ',' in v: return [parse(x) for x in v.split(',')]
     try: return int(v)
     except ValueError:
-        try: return float(v)
+        # A non-finite float, inf or nan, stays the string: json.dumps would write it as a bare Infinity or NaN, which
+        # the runner's JSON.parse refuses, while the string reads through Number() and capn as the cap's none.
+        try: f = float(v)
         except ValueError: return v
+        return f if math.isfinite(f) else v
 
 
 def main():

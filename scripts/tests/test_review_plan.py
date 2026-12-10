@@ -226,6 +226,25 @@ class Stages(unittest.TestCase):
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
+    def test_a_critical_batch_s_second_judge_reruns_its_checks_and_reads_its_candidates_again(self):
+        # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two
+        # batches critical, half the candidates sit on critical batches, cut into two, each judged at
+        # verifier.effort_critical and again by a second judge on the cross-family model, who reruns its checks after
+        # the first, so the suite half of the clock doubles.
+        cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
+        b, v = CFG['_baseline'], cfg['verifier']
+        plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
+        self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
+        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 2 + 1), 'a second judge a critical batch, beside the reflector')
+        self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
+        (lo, hi), (clo, chi) = plain[4], crit[4]
+        self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
+        jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']
+        fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
+        first = jo / 2 + jo / 2 * fo(v.get('effort_critical') or v['effort']) / fo(v['effort'])
+        self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half at effort_critical, then read again')
+
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')
         self.assertNotEqual(r.returncode, 0)

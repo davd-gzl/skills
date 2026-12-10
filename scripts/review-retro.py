@@ -101,7 +101,11 @@ def agent_stats(path):
 def shipped(results, agents):
     """The verdict each candidate ships, keyed by (file, line), read as the workflow and round assemble read a critical
     row's judges: the first judge's, unless the second judge reads CONFIRMED or REFUTED against it, which ships the
-    settle judge's CONFIRMED or REFUTED, else PLAUSIBLE. Each judge is named by the verdicts file its prompt writes."""
+    settle judge's CONFIRMED or REFUTED, else PLAUSIBLE. Each judge is named by the verdicts file its prompt writes. A
+    REFUTED quoting neither a disproving line nor a head output reads UNVERIFIED, as the runner's judgeOnce and round
+    assemble's read_state read it, before the judges are compared."""
+    bare = lambda v: {**v, 'state': 'UNVERIFIED'} if v.get('state') == 'REFUTED' and not str(v.get('refuted_by') or '').strip() \
+        and not str(v.get('head') or '').strip() else v
     by = collections.defaultdict(dict)
     for aid, r in results.items():
         a = agents.get(aid)
@@ -112,9 +116,9 @@ def shipped(results, agents):
         if 'verdicts' in r:
             byi = {v.get('index'): v for v in r['verdicts']}
             for i, f, l in pairs:
-                if int(i) in byi: by[(f, int(l))][role] = byi[int(i)]
+                if int(i) in byi: by[(f, int(l))][role] = bare(byi[int(i)])
         elif 'state' in r and pairs:
-            by[(pairs[0][1], int(pairs[0][2]))][role] = r
+            by[(pairs[0][1], int(pairs[0][2]))][role] = bare(r)
     out, decided = {}, ('CONFIRMED', 'REFUTED')
     for key, v in by.items():
         first, second, settle = v.get('first'), v.get('second'), v.get('settle')

@@ -340,6 +340,17 @@ WRAPPERS = {'timeout': ({'-s', '--signal', '-k', '--kill-after'}, 1), 'nice': ({
 
 SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash'}
 POST_SCRIPTS = {'post', 'post-review.sh', 'post-replies', 'post-fix.sh', 'post-pr-review.py', 'pr-body-apply', 'renote'}
+# The workspace's scripts that push the workspace itself to its default branch.
+ROOT_PUSH_SCRIPTS = {'sync-push.sh', 'push'}
+
+
+def _root_push_names():
+    """The names workspace.json's push list gives the workspace's own tree, the entry whose path is `.`."""
+    try:
+        trees = json.loads((root() / 'workspace.json').read_text()).get('push', [])
+    except (OSError, ValueError):
+        return set()
+    return {t.get('name') for t in trees if isinstance(t, dict) and t.get('path') in ('.', './')}
 
 
 def _names(cmd):
@@ -477,7 +488,8 @@ def _segments(cmd, depth=0, ops=False, cwd=None, collect=None):
         files = _shell_files(t) if os.path.basename(t[0]) in SHELLS else [x for x in t[1:] if not x.startswith('-')]
         if os.path.basename(t[0]) in SHELLS and any(re.match(r'^-[A-Za-z]*n[A-Za-z]*$', x) for x in t[1:]):
             continue  # -n reads a script for syntax and runs nothing
-        if os.path.basename(t[0]) in SHELLS and files and os.path.basename(files[0]) in POST_SCRIPTS:
+        if os.path.basename(t[0]) in SHELLS | {'source', '.'} and files \
+                and os.path.basename(files[0]) in POST_SCRIPTS | ROOT_PUSH_SCRIPTS:
             t = t[t.index(files[0]):]
         elif os.path.basename(t[0]) in SHELLS and depth < 3 and not any(re.match(r'^-[A-Za-z]*c[A-Za-z]*$', x) for x in t[1:]):
             if any(re.match(r'^-[A-Za-z]*n[A-Za-z]*$', x) for x in t[1:]):
@@ -825,6 +837,11 @@ def publish_words(cmd, cwd=None):
             continue
         if name in POST_SCRIPTS - {'pr-body-apply'} and not _dry(t):
             needs.append({'post', 'upload'})
+        # sync-push.sh, and push run bare or naming the workspace's own tree, push the workspace to its default
+        # branch, which waits for push where standing_push_branches lists the workspace's own repository.
+        if name in ROOT_PUSH_SCRIPTS and (name == 'sync-push.sh' or not pos or set(pos) & _root_push_names()) \
+                and _remote_repos(str(root())) & standing_push_branches():
+            needs.append({'push'})
         # pr-body-apply needs no word: it refuses a pull request the signed-in account
         # did not author, and a revised body on the user's own one is a standing word.
         if t[0] != 'gh':

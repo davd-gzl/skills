@@ -28,21 +28,25 @@ class Hook(unittest.TestCase):
 
     def test_a_reply_asking_for_a_publish_command_is_held(self):
         for reply in ('Both are reviewed.\nMerge both, #135 first?', 'Done.\nType `/ws:push` to send it.',
-                      'The draft is ready.\nShall I post it?\nTL;DR: the draft waits.'):
+                      'The draft is ready.\nShall I post it?\nTL;DR: the draft waits.', 'Say `push` to send it.',
+                      'Shall I get it merged?', 'Want me to open the PR?', 'Merge both? (#135 first)',
+                      'Run `/ws:upload` for the clip.', '`/ws:push` sends both branches.',
+                      'Confidence: 8/10\n`push`: push `x` to o/r\nLeft: nothing\nAll good',
+                      'Reply `merge` to land #135.', 'If you want it landed, say merge.'):
             r = self.run_hook(say(reply))
             self.assertEqual(r.returncode, 2, reply)
             self.assertIn('recommend that command', r.stderr)
 
     def test_other_replies_go_through(self):
         for reply in ('The push went to the branch; nothing waits on you.', 'Which port does the server listen on?',
-                      'Should we merge later?\n\nThe tests pass.\nThe docs are updated.\nNothing else changed.'):
+                      'Should we merge later?\n\nThe tests pass.\nThe docs are updated.\nNothing else changed.\n'
+                      'The bodies are up.\nNothing waits.'):
             self.assertEqual(self.run_hook(say(reply)).returncode, 0, reply)
 
     def test_its_own_second_stop_and_an_answered_ask_go_through(self):
         self.assertEqual(self.run_hook(say('Merge both?'), active=True).returncode, 0)
         self.assertEqual(self.run_hook(say('Merge both?'), {'type': 'user', 'message': {'content': 'yes'}},
-                                       {'type': 'assistant', 'message': {'content': [
-                                           {'type': 'tool_use', 'name': 'Bash', 'input': {}}]}}).returncode, 0)
+                                       say('Merged both; the branch is gone.')).returncode, 0)
 
 
 if __name__ == '__main__':

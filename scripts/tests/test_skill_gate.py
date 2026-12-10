@@ -1028,6 +1028,24 @@ class DraftPullRequestPush(GateCase):
         with mock.patch.object(gate, '_gh_api', lambda path, jq: None):
             self.assertEqual(self.push('https://github.com/me/private.git', refspec='HEAD:main')[0], 2, 'no answer: main')
 
+    def test_the_workspace_push_scripts_wait_for_push_where_its_default_branch_takes_it(self):
+        conf = json.loads((self.root / 'workspace.json').read_text())
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        subprocess.run(['git', '-C', str(self.root), 'remote', 'add', 'origin', 'https://github.com/me/private.git'])
+        conf['push'] = [{'name': 'other', 'path': 'projects/other', 'branch': 'main'},
+                        {'name': 'workspace', 'path': '.', 'branch': 'main'}]
+        (self.root / 'workspace.json').write_text(json.dumps(conf))
+        lines = ("./scripts/sync-push.sh 'notes' notes.md", "bash scripts/sync-push.sh 'notes' notes.md",
+                 "source scripts/sync-push.sh 'notes' notes.md", ". scripts/sync-push.sh 'notes' notes.md",
+                 './scripts/push', './scripts/push workspace')
+        for line in lines:
+            self.assertEqual(self.hook(line)[0], 0, f'no branch-only word, the standing push covers it: {line}')
+        (self.root / 'workspace.json').write_text(json.dumps({**conf, 'standing_push_branches': ['me/private']}))
+        for line in lines:
+            self.assertEqual(self.hook(line)[0], 2, line)
+            self.assertEqual(self.hook(line, prompt='/ws:push')[0], 0, line)
+        self.assertEqual(self.hook('./scripts/push other')[0], 0, 'another tree alone')
+
     def test_a_bare_push_asks_for_the_checked_out_branch(self):
         repo = self.repo('https://github.com/me/gno.git')
         subprocess.run(['git', '-C', repo, 'symbolic-ref', 'HEAD', 'refs/heads/docs/x'], check=True)

@@ -5,18 +5,21 @@
     decision-check.py [--staged]
 
 The record is the file the `user_decisions` key of the consumer's workspace.json
-names, relative to the workspace root, which the consumer's CLAUDE.md loads into
-every session. After its header, it holds entries alone, each exactly:
+names, relative to the workspace root, which the consumer loads into each
+session. After its header, it holds entries alone, each exactly:
 
     ## U<n> <the decision>
     Date: <YYYY-MM-DD> · Scope: <all, or directories under projects/, comma-separated>
 
     "<the user's own words>", as many quotes as it takes
-    — <where they came from, a Markdown link to each file quoted>
+    — <where they came from, a Markdown link to each file quoted, else the session they were said in>
+
+A quote is checked against the files its entry links; one said in a session
+and kept in no file is checked by no one, so its entry says no more than it.
 
 Exit 1 naming each entry whose heading, Date line, scope, quote or source breaks
-the format, a quote its linked files do not hold among them, and each fence or
-other heading after the first entry; 0 when none does; 2 when the record cannot
+the format, a quote its linked files do not hold among them, each fence in the
+record and each other heading after the first entry; 0 when none does; 2 when the record cannot
 be read. --staged reads the record from git's index, as the pre-commit hook does
 on a commit staging it.
 """
@@ -74,7 +77,7 @@ def problems(text, base, projects):
         sources = [l for l in body if l.startswith('— ')]
         if not sources:
             out.append(f'{eid}: no `— ` line saying where the words came from')
-        files = [f.split('#')[0] for l in sources for f in LINK.findall(l) if '://' not in f]
+        files = [f.split('#')[0] for l in sources for f in LINK.findall(l) if '://' not in f and f.split('#')[0]]
         for f in files:
             if f not in read and os.path.isfile(os.path.join(base, f)):
                 with open(os.path.join(base, f), encoding='utf-8', errors='replace') as fh:

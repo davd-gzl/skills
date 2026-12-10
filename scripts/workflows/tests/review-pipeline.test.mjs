@@ -223,7 +223,8 @@ test('no judge starts before the reflector returns; one judge takes a bundle\'s 
     'find#2': { candidates: [cand({ file: 'pkg/b.go', line: 35, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'r' })], unfinished: [] },
     reflect: () => { order.push('reflect'); return { other_bugs: [{ file: 'pkg/c.go', line: 8, summary: 'u', check: 'go test ./pkg', mechanism: 'u' }, { file: 'pkg/c.go', line: 5, summary: 'v', check: 'go test ./pkg', mechanism: 'v' }] } },
     'judge*': p => { order.push('judge'); return echo('CONFIRMED')(p) } })
-  const r = await go(nargs(), answer)
+  const uncapped = CFG(); uncapped.verifier = { ...uncapped.verifier, budget_candidates: null }
+  const r = await go(nargs({ stages: uncapped }), answer)
   assert.equal(CFG().verifier.budget_lines, null, 'the judges\' budget follows finder.bundle_lines')
   assert.deepEqual(r.result.group_sizes, [7], 'one bundle, pkg/c.go outside the diff joining it: one judge')
   assert.deepEqual(order, ['reflect', 'judge'], 'no judge launches before the reflector returns')
@@ -231,6 +232,7 @@ test('no judge starts before the reflector returns; one judge takes a bundle\'s 
   assert.match(p, /You are the judge of 7 candidates on pkg\/a\.go, pkg\/b\.go, pkg\/c\.go[\s\S]*: pkg\/a\.go:10 [\s\S]*: pkg\/a\.go:20 [\s\S]*: pkg\/a\.go:40 [\s\S]*: pkg\/b\.go:30 [\s\S]*: pkg\/b\.go:35 [\s\S]*: pkg\/c\.go:5 [\s\S]*: pkg\/c\.go:8 /)
   assert.match(p, /each gets a check, a run and a verdict of its own, and a run for one never settles another/)
   assert.equal(r.result.confirmed, 7)
+  assert.deepEqual((await go(nargs(), answer)).result.group_sizes, [5, 2], 'five candidates a judge by default, a file never split under the cap')
   const stages = CFG(); stages.verifier = { ...stages.verifier, budget_lines: 20 }
   const split = await go(nargs({ stages }), answer)
   assert.deepEqual(split.result.group_sizes, [3, 4], 'a.go\'s 20 lines fill one judge; b.go starts the next, c.go\'s none ride along')

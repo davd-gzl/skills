@@ -386,8 +386,9 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
             None => out.push(verdict.clone()),
         }
     }
-    for second in raw.iter().filter(|v| from_file(v, "second-")) {
-        if !out.iter().any(|o| o.index.is_some() && o.index == second.index) {
+    // A second verdict naming no index has no row to stand beside, so it makes none.
+    for second in raw.iter().filter(|v| from_file(v, "second-") && v.index.is_some()) {
+        if !out.iter().any(|o| o.index == second.index) {
             out.push(second.clone());
         }
     }
@@ -396,7 +397,12 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
         .filter(|v| v.index.is_some() && !from_file(v, "second-") && !from_file(v, "zz-master-"))
     {
         let on_index = || raw.iter().filter(|r| r.index == v.index);
-        let Some(second) = on_index().filter(|r| from_file(r, "second-")).last() else {
+        // Only a second verdict on the row's own file counts: one on an index outside its batch is no reading of
+        // this candidate, and the runner drops it too.
+        let Some(second) = on_index()
+            .filter(|r| from_file(r, "second-") && r.file == v.file)
+            .last()
+        else {
             continue;
         };
         let Some(first) = on_index()
@@ -1790,6 +1796,14 @@ mod tests {
         assert_eq!(got[0].state, "CONFIRMED", "a second judge that decided nothing demotes nothing");
         let got = verdicts(&[v("second-judge-g1", 2, "CONFIRMED")]);
         assert_eq!(got[0].state, "CONFIRMED", "an index only the second judge settled");
+        let elsewhere = (
+            "v/second-judge-g2.json".to_string(),
+            serde_json::json!({"verdicts": [{"index": 1, "state": "REFUTED", "file": "pkg/b.go", "line": 3, "refuted_by": "b.go:1"}]}),
+        );
+        let got = verdicts(&[v("judge-g1", 1, "CONFIRMED"), elsewhere]);
+        assert_eq!(got[0].state, "CONFIRMED", "a second verdict on another file reads nothing of this row");
+        let indexless = ("v/second-judge-g1.json".to_string(), serde_json::json!({"verdicts": [{"state": "REFUTED", "file": "pkg/a.go", "line": 10}]}));
+        assert_eq!(verdicts(&[v("judge-g1", 1, "CONFIRMED"), indexless]).len(), 1, "an indexless second verdict makes no row");
     }
 
     /// A round directory with two finders' candidates, one reflector drop and two verifiers'

@@ -668,10 +668,11 @@ async function judgeGroup(cs, tag) {
     got.push(...more); left = left.filter(c => !more.some(v => v.index === c.index))
   }
   const split = [], compared = new Set()
-  const seconds = second ? await second() : []
+  // A disk under the floor stops every later judge, the second one too.
+  const seconds = second && !DISK_LOW ? await second() : []
   // A critical row the second judge left without a verdict, its call dead or the index omitted, was judged once: the
   // result names it.
-  if (second) for (const c of cs.filter(c => !seconds.some(s => s.index === c.index))) {
+  if (second && !DISK_LOW) for (const c of cs.filter(c => !seconds.some(s => s.index === c.index))) {
     SECOND_JUDGES.unjudged.push({ index: c.index, file: c.file, line: c.line })
     log(`${label}: #${c.index} has no verdict from the second judge on ${XF}, so one judge settled it`)
   }
@@ -689,18 +690,19 @@ async function judgeGroup(cs, tag) {
     if (!['CONFIRMED', 'REFUTED'].includes(s.state)) { SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled: v.state }); continue }
     split.push([v, s])
   }
-  // A disagreement goes to a fresh judge of the first one's model, handed both verdicts with their reasons, which settles
-  // it with a run of its own into settle-<batch>-<index>.json; a row it leaves unsettled ships PLAUSIBLE naming both.
+  // A disagreement goes to a fresh judge of the first one's model, handed both verdicts with their reasons and evidence,
+  // which settles it with a run of its own into settle-<batch>-<index>.json. The runner only launches it: round assemble
+  // alone reads the judge-, second- and settle- files into the row's state, so no second rule can drift from it, and the
+  // result's counts here are the first judges'.
   for (const [v, s] of split) {
-    const why = x => `${x.state}: ${x.tldr || ''} ${x.details || ''} ${x.how ? `Run: ${x.how}` : ''}`.trim()
+    const why = x => [`${x.state}: ${x.tldr || ''} ${x.details || ''}`, x.how && `Run: ${x.how}`, x.refuted_by && `Disproving line: ${x.refuted_by}`,
+      x.head && `At the head: ${x.head}`, x.base && `At the merge base: ${x.base}`, x.repro_path && `Its repro: ${x.repro_path}`].filter(Boolean).join('\n')
     const note = `Two judges disagree on this candidate, and you settle it with a run of your own. The first judge read ${why(v)}\nThe second judge, of another model family, read ${why(s)}\nWeigh both reasons and their evidence, then run the check that decides. Where no run decides it, return PLAUSIBLE.`
     // A disk under the floor stops every later judge, a settling one too: the row ships unsettled.
     const [r] = DISK_LOW ? [] : await judgeOnce(cs.filter(c => c.index === v.index), `settle-${tag}-${v.index}`, uniq(`${label}:settle`), own, note)
     const settled = r && ['CONFIRMED', 'REFUTED'].includes(r.state) ? r.state : null
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
-    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge settles it ${settled}` : 'no run settles it, so it ships PLAUSIBLE'}`)
-    if (settled) Object.assign(v, r)
-    else Object.assign(v, { state: 'PLAUSIBLE', details: `${v.details || ''} The two judges disagree: the first reads ${v.state}, the second-family judge ${s.state}: ${s.tldr || ''}`.trim() })
+    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
 }

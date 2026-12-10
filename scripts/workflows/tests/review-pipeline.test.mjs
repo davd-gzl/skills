@@ -584,13 +584,12 @@ test('a critical batch\'s judge runs at xhigh beside a second judge on the cross
   assert.deepEqual(judges(await go(nargs({ stages: XFS(), preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 1, 'light runs no cross-family model')
 })
 
-test('a disagreement goes to a third judge handed both verdicts; its run settles the row, else the row ships PLAUSIBLE', async () => {
+test('a disagreement goes to a third judge handed both verdicts and their evidence; round assemble, not the runner, reads the outcome', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('REFUTED', 'REFUTED'))
-  assert.match(r.by('judge:a.go:A-lines+removed:settle')[0].prompt, /Two judges disagree on this candidate[\s\S]*The first judge read CONFIRMED[\s\S]*The second judge, of another model family, read REFUTED/)
-  assert.deepEqual([r.result.confirmed, r.result.plausible], [0, 0], 'the settling judge\'s REFUTED stands')
+  assert.match(r.by('judge:a.go:A-lines+removed:settle')[0].prompt, /Two judges disagree on this candidate[\s\S]*The first judge read CONFIRMED[\s\S]*The second judge, of another model family, read REFUTED[\s\S]*Disproving line: a\.go:3/)
+  assert.equal(r.result.confirmed, 1, 'the runner\'s counts are the first judges\'')
   assert.deepEqual(r.result.second_judges.disagreed.map(d => [d.first, d.second, d.settled]), [['CONFIRMED', 'REFUTED', 'REFUTED']])
   const open = await go(nargs({ stages: XFS(), ...HOT }), critical('REFUTED', 'PLAUSIBLE'))
-  assert.equal(open.result.plausible, 1)
   assert.deepEqual(open.result.second_judges.disagreed.map(d => d.settled), [null])
 })
 

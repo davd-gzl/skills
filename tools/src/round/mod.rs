@@ -54,7 +54,8 @@ pub const USAGE: &str = "round <subcommand> ...
       to stdout; JSON to --json.
 
   assemble <round dir> [--repo <head worktree>] [--sha <sha>] [--base <merge base>] [--risk <risk.json>] [--url <blob url base>] [--own-pr yes]
-           [--title <text>] [--shape <text>] [--evidence yes] [--combined yes] [--pr <owner/repo>#<n>]
+           [--title <text>] [--shape <text>] [--evidence yes] [--combined yes] [--disclosure-in-review yes]
+           [--pr <owner/repo>#<n>]
       With --pr, the pull request's head through gh pr view first: a head other than
       --sha exits 1 naming both and writes nothing; gh failing is a warning.
       claims.md and findings.md from the round's verdicts as data: candidates/*.json, what
@@ -90,7 +91,9 @@ pub const USAGE: &str = "round <subcommand> ...
       written from the verdicts on its index; a CONFIRMED Critical or Warning with no base:
       part reads PLAUSIBLE and says why. --combined yes ships every band below Warning SKIP
       with its reason. A candidates/ or verdicts/ file carrying disclosure true anywhere
-      writes nothing and exits 3, naming the file.
+      writes nothing and exits 3, naming the file, unless --disclosure-in-review yes, where
+      the repository is itself the private tree a disclosure goes to and it assembles as any
+      other finding.
 
   sections --catalog <file> --diff <repo> <base> <head>
       The catalog sections the diff touches, as JSON on stdout, in the catalog's order:
@@ -151,8 +154,8 @@ const EXIT_CODES: [(&str, &str); 6] = [
   2  usage: a bad argument, no candidates/*.json and no verdicts/*.json, a file that is not
      JSON, an unreadable --risk, or git diff failing;
      nothing written.
-  3  a candidates/ or verdicts/ file carries disclosure true, named on stderr; nothing
-     written, the finding goes to the user before any draft.",
+  3  a candidates/ or verdicts/ file carries disclosure true, named on stderr, and no
+     --disclosure-in-review yes; nothing written, the finding goes to the user before any draft.",
     ),
     (
         "sections",

@@ -108,6 +108,8 @@ case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET';
 # it, so the evidence gate would fail open: such a binary stops the launch.
 usage=$("$HERE/round" assemble 2>&1 || true)
 grep -q -- '--evidence yes' <<<"$usage" || { echo "review-setup: round assemble has no --evidence: the round binary is stale; rebuild the tools, cargo build --release --manifest-path skills/tools/Cargo.toml, then re-run" >&2; exit 2; }
+# A binary built before --disclosure-in-review ignores it and exits 3 on a disclosure the consumer posts in review.
+grep -q -- '--disclosure-in-review yes' <<<"$usage" || { echo "review-setup: round assemble has no --disclosure-in-review: the round binary is stale; rebuild the tools, cargo build --release --manifest-path skills/tools/Cargo.toml, then re-run" >&2; exit 2; }
 # Each judge returns at once under the runner's DISK_MB floor. Setup checks the scratch filesystem against it before its
 # first write and again after its last, the blanked head copy included, so a disk under it stops the launch rather than
 # the judge; the finders' worktrees, about 150 MB each, still come after both checks. The floor is read from the
@@ -557,6 +559,12 @@ for p in [x for x in (main_wt and project_of(main_wt), round_dir and project_of(
     print(f':: review tools: projects/{p}/AGENTS.md reaches the judges through project/verifier.md')
     break
 if repo: args['blob_url'] = f'https://github.com/{repo}/blob/{head}'
+# A repository the workspace's workspace.json lists under disclosure_in_review is itself the private tree a disclosure
+# goes to: the runner neither stops on one nor has round assemble refuse it, and the draft carries it. The reviewer's
+# own pull request keeps the hold, since its loop fixes what it finds and writes no draft.
+try: in_review = json.load(open(os.path.join(os.environ['ROOT'], 'workspace.json'))).get('disclosure_in_review')
+except (OSError, ValueError, AttributeError): in_review = None
+if isinstance(in_review, list) and repo in in_review and own_pr != 'yes': args['disclosure_in_review'] = True
 if os.path.exists(f'{S}/private-names.txt'): args['private_names'] = f'{S}/private-names.txt'
 if catalog: args['catalog'] = os.path.abspath(catalog)
 args['sections'] = json.load(open(f'{S}/sections.json'))

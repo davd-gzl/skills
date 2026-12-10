@@ -444,6 +444,13 @@ test('a disclosure stops the round with its findings flagged', async () => {
   assert.deepEqual(r.result.disclosure, [{ file: 'pkg/a.go', line: 10, by: 'find:pkg:A-lines+removed' }])
 })
 
+test('under disclosure_in_review a disclosure is listed and the round closes, its assemble carrying the flag', async () => {
+  const r = await go(nargs({ disclosure_in_review: true }), ans({ 'find#1': { candidates: [cand({ disclosure: true })], unfinished: [] } }))
+  assert.equal(r.result.stopped, null)
+  assert.deepEqual(r.result.disclosure, [{ file: 'pkg/a.go', line: 10, by: 'find:pkg:A-lines+removed' }])
+  assert.match(r.result.assemble, / --disclosure-in-review yes$/)
+})
+
 test('analyzer and test-check candidates reach judges like a finder\'s; on light those below Warning are dropped', async () => {
   const tc = [cand({ line: 20, angle: 'tests', band: 'Missing test', index: 8001, summary: 'uncovered' }), cand({ file: 'pkg/b.go', line: 5, angle: 'tests', index: 8002, summary: 'pins nothing' })]
   const r = await go(nargs({ test_candidates: tc, analyzer_candidates: [cand({ file: 'pkg/z.go', line: 7, angle: '', index: 9001 })] }), ans())

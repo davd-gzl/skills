@@ -31,7 +31,8 @@ A candidate, filled:
 - Report an exploitable bug in merged or deployed code as an ordinary
   candidate: return it with `disclosure` true, `mechanism`, `trigger` and
   `verify_by` empty and no repro steps, then keep walking your bundle; every
-  other candidate goes back as usual.
+  other candidate goes back as usual. Where the prompt says disclosures post
+  in review, it keeps every field.
 
 ## What you are handed
 

@@ -148,7 +148,8 @@ const BUDGET = (stage, tools) => {
 // The part of every prompt no stage differs on, opening on the user's own words for the review, args.user_words, per
 // skills/authoring.md. words is what the stage reads of the author's: the blind line, the threads line, or a finder's
 // NO_WORDS.
-const USER_WORDS = A.user_words ? `The user's words for this review, verbatim: ${JSON.stringify(String(A.user_words))}\n` : ''
+const USER_WORDS = (A.user_words ? `The user's words for this review, verbatim: ${JSON.stringify(String(A.user_words))}\n` : '')
+  + (A.disclosure_in_review === true ? `Disclosures post in review here: ${A.repo} is itself the private tree a disclosure goes to, so a candidate or a verdict carrying disclosure true keeps every field and its repro, like any other.\n` : '')
 const common = (stage, { tools, who = stage, words = blind } = {}) => `${USER_WORDS}Target ${A.target} in ${A.repo}, head ${A.sha}, merge base ${A.base_sha}. The user's message may name other targets, each reviewed by its own round in parallel: this agent serves ${A.target} alone and never stops over the others.
 Never switch branches in a shared worktree, never gh pr checkout; a worktree of your own goes where your instructions name it.
 Every shell starts with: ${PRELUDE(stage, who)}
@@ -347,7 +348,7 @@ const CANDIDATE = {
     run: { type: 'boolean', description: 'whether you ran the check itself, in your scratch worktree' },
     evidence: { type: 'string', description: 'what the run showed, the key output quoted; empty when not run' },
     repro_path: { type: 'string', description: 'the artifact under the round directory, tests/find-<job>-<slug>.<ext>; empty when none' },
-    disclosure: { type: 'boolean', description: 'exploitable in merged or deployed code: no mechanism, trigger or repro steps; keep walking your bundle' },
+    disclosure: { type: 'boolean', description: 'exploitable in merged or deployed code: unless the prompt says disclosures post in review, no mechanism, trigger or repro steps; keep walking your bundle' },
     catalog_line: { type: 'string', description: 'the catalog line that raised it, word for word; empty when none did' },
   },
   required: ['file', 'line', 'angle', 'summary', 'quote', 'mechanism', 'trigger', 'verify_by', 'band'],
@@ -855,11 +856,13 @@ await Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.f
 // args.skip_judges stops after the reflector the same way.
 const unjudged = mode => {
   const by = c => (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle)
-  // A disclosure stops the round as it does a judged one: its row keeps its place and drops its words.
+  // A disclosure stops the round as it does a judged one: its row keeps its place and drops its words, but under
+  // args.disclosure_in_review, where it is listed and keeps them.
+  const held = A.disclosure_in_review !== true
   return { target: A.target, sha: A.sha, [mode]: true, finders: FINDERS.length, bundles: BUNDLES.length, ...(THIN.length ? { thin: THIN } : {}), ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
-    ...(DISCLOSED.length ? { stopped: 'disclosure', disclosure: DISCLOSED } : {}),
+    ...(DISCLOSED.length ? { ...(held ? { stopped: 'disclosure' } : {}), disclosure: DISCLOSED } : {}),
     candidates: cands.map(c => ({ index: c.index, file: c.file, line: c.line, band: c.band, angle: c.angle, by: by(c), run: c.run === true,
-      ...(c.disclosure === true ? { disclosure: true } : { summary: c.summary }), ...(c.catalog_line ? { catalog_line: c.catalog_line } : {}) })) }
+      ...(c.disclosure === true ? { disclosure: true } : {}), ...(c.disclosure === true && held ? {} : { summary: c.summary }), ...(c.catalog_line ? { catalog_line: c.catalog_line } : {}) })) }
 }
 if (A.finders_only === true) return unjudged('finders_only')
 // The reflector, per Reflect in skills/review-judge/SKILL.md, a fresh agent over the union so far: each lead and each
@@ -910,7 +913,7 @@ const TITLE = A.claims_title || `Claims: ${A.target} round ${ROUND_N}, ${String(
 const SHAPE = `${SHAPE_NAME}, ${FIND_N === 1 ? 'one finder' : `${FIND_N} finders`}${A.judge_from ? ' taken from a past run\'s saved results, none started' : ''}, ${all.length} candidates, each judged with a run of its own by an agent that was not its finder, at the head and the merge base${all.filter(v => v.unrun).length ? `, ${all.filter(v => v.unrun).length} unrun with their checks named for the reviewer` : ''}; ${refuted.length} refuted.${THIN.length ? ` ${THIN.length} cell${THIN.length === 1 ? '' : 's'} left thin for the next round.` : ''}${BLIND ? ' Blind round: PR threads not read, by instruction.' : ''}`
 const quote = t => `"${String(t).replace(/["$`\\]/g, '\\$&')}"`
 // The round binary setup checked, args.round_bin: a consumer's own ./scripts/round may run an older build.
-const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --repo ${A.head_worktree} --sha ${A.sha}${A.base_sha ? ` --base ${A.base_sha}` : ''}${A.risk_json ? ` --risk ${A.risk_json}` : ''}${A.blob_url ? ` --url ${A.blob_url}` : ''} --title ${quote(TITLE)} --shape ${quote(SHAPE)}${A.own_pr ? ' --own-pr yes' : ''} --evidence yes${A.combined === true ? ' --combined yes' : ''}`
+const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --repo ${A.head_worktree} --sha ${A.sha}${A.base_sha ? ` --base ${A.base_sha}` : ''}${A.risk_json ? ` --risk ${A.risk_json}` : ''}${A.blob_url ? ` --url ${A.blob_url}` : ''} --title ${quote(TITLE)} --shape ${quote(SHAPE)}${A.own_pr ? ' --own-pr yes' : ''} --evidence yes${A.combined === true ? ' --combined yes' : ''}${A.disclosure_in_review === true ? ' --disclosure-in-review yes' : ''}`
 
 // The runner ends after the judges: the master, the session or the orchestrator, runs this
 // command, writes the draft per skills/review-comment.md and the overview per review/overview.md, and runs
@@ -936,9 +939,13 @@ const RESULT = { target: A.target, sha: A.sha, shape_name: SHAPE_NAME, bundles: 
   sweep: `./scripts/round-sweep.sh ${A.head_worktree} ${A.scratch}` }
 // A disclosure stops the round's draft, per Disclosures and older defects: nothing is drafted for the author, and the
 // finding goes to the user alone at the top of the handover with no repro steps; round assemble exits 3 on it too.
+// Under args.disclosure_in_review the repository is itself the private tree a disclosure goes to: the round goes on,
+// and the result lists each for the draft.
 if (DISCLOSED.length) {
-  log(`disclosure: ${DISCLOSED.map(d => `${d.file}:${d.line} by ${d.by}`).join(', ')}; no draft, and the finding goes to the user first`)
-  return { ...RESULT, stopped: 'disclosure', disclosure: DISCLOSED }
+  const held = A.disclosure_in_review !== true
+  log(`disclosure: ${DISCLOSED.map(d => `${d.file}:${d.line} by ${d.by}`).join(', ')}; ${held ? 'no draft, and the finding goes to the user first' : 'the draft carries it, per args.disclosure_in_review'}`)
+  if (held) return { ...RESULT, stopped: 'disclosure', disclosure: DISCLOSED }
+  RESULT.disclosure = DISCLOSED
 }
 if (DISK_LOW) {
   log(`round stopped: the disk is under the ${DISK_MB} MB floor, ${DISK_LOW}; free space, then resume this run with args.disk_retry raised by one, since an unchanged prompt replays the stage's cached disk answer`)

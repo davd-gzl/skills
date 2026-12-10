@@ -160,6 +160,8 @@ class CarryForward(unittest.TestCase):
     def test_a_carry_forward_with_a_related_bullet_posts(self):
         out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n- Related: `b.go:4` drops the error.\n")
         self.assertEqual(out.returncode, 0, out.stderr)
+        out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n- Related (follow-up) critical: `b.go:4` drops the error.\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
     def test_a_carry_forward_beside_an_inline_section_posts(self):
         out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -220,9 +222,9 @@ class PublicScrub(unittest.TestCase):
         out = bare("## a.go:1 [gh](https://x) · Warning\nAs HushProject does it.\n", GH_PRIVATE='true', SCRUB_NAMES=self.names())
         self.assertEqual(out.returncode, 0, out.stderr)
 
-def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None):
+def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None, workspace=None):
     """A dry run of a draft in round directory `rnd`, `header` above its first section, `files` beside it, and
-    `links`, each path a symlink to its target."""
+    `links`, each path a symlink to its target; `workspace`, a workspace.json's text, sets WORKSPACE_ROOT."""
     d = pathlib.Path(tempfile.mkdtemp())
     (d / 'bin').mkdir()
     gh = d / 'bin' / 'gh'
@@ -236,6 +238,8 @@ def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None
     draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n"
                      + header + "\n" + sections)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
+    if workspace is not None:
+        (d / 'ws').mkdir(); (d / 'ws' / 'workspace.json').write_text(workspace); env['WORKSPACE_ROOT'] = str(d / 'ws')
     return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run',
                            *[str(rd / a) if a.endswith('.json') else a for a in args]],
                           capture_output=True, text=True, env=env)
@@ -261,6 +265,15 @@ class Disclosure(unittest.TestCase):
         out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1, "disclosure": false}]',
                                     'candidates/f.json': '{"candidates": [{"summary": "disclosure: true in prose"}]}'})
         self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_repository_listed_under_disclosure_in_review_posts_it(self):
+        files = {'candidates/f.json': '{"candidates": [{"file": "a.go", "disclosure": true}]}',
+                 'disclosure.json': '{"disclosures": [{"file": "a.go", "line": 1, "by": "judge"}]}'}
+        out = locked(INLINE, files=files, workspace='{"disclosure_in_review": ["o/r"]}')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for ws in ('{"disclosure_in_review": ["o/other"]}', '{"disclosure_in_review": "o/r"}', '{'):
+            self.assertEqual(locked(INLINE, files=files, workspace=ws).returncode, 1, ws)
+        out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1,'}, workspace='{"disclosure_in_review": ["o/r"]}')
+        self.assertIn('does not parse', out.stderr)
 
 class HeadCheck(unittest.TestCase):
     """A pull request whose head moved since the round read it posts nothing; the forge's head here is abc1234."""

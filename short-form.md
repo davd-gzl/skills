@@ -18,7 +18,8 @@ Samples. A status line: "Gitlink moved, push refused. Rebase onto
 the callback sees the same room either way."
 
 - The first line is the answer, after the `Done:` or `Not done:` line `skills/reply.md` opens a finished request on.
-- Give the conclusion and what waits on the user, and stop. The cause, the steps taken, what was checked and how the work went come only on `+` or when asked.
+- Give the conclusion and what waits on the user. Beside it, one line each for what changes what the user knows: a surprise, a failure, a departure from the request, something done unasked.
+- The inventory of what was done, what was checked and how, costs and usage, and an opener agreeing or thanking come only on `+` or when asked.
 - No recap of what was already said.
 - Never announce the reply.
 - A reply longer than one block closes with a `TL;DR:` line, one sentence carrying the finding and the word it waits on, with the status `skills/reply.md` asks for alone under it.

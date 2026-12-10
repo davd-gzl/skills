@@ -254,7 +254,11 @@ def main():
         held = set(cfg.get(stage) or {}) | {x for p in cfg.get('presets', {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
             print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
-        cfg.setdefault(stage, {})[key] = parse(v)
+        val = parse(v)
+        # JSON holds no inf or nan: json.dumps would write a bare Infinity the runner's JSON.parse rejects.
+        if any(isinstance(x, float) and not math.isfinite(x) for x in (val if isinstance(val, list) else [val])):
+            print(f'review-plan: --set {k}={v}: JSON holds no inf or nan; give a finite number', file=sys.stderr); sys.exit(2)
+        cfg.setdefault(stage, {})[key] = val
     # The default config is the skills repository's own, public file: --write saves only to a consumer's copy.
     if write and os.path.realpath(path) == os.path.realpath(os.path.join(HERE, 'workflows', 'review-pipeline.json')):
         sys.exit('review-plan: --write saves to the config --config names, never the skills repository\'s own '
@@ -533,13 +537,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
     # The chain is the finders with their runs, then the judges, which the runner starts only once the reflector returns,
-    # so the slowest judge overlaps no finder, then the master's draft, none on an own pull request.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15)) * scale
+    # so the reflector and then the slowest judge overlap no finder, then the master's draft, none on an own pull request.
+    # The reflector is priced as reflector_min, else as one more verifier span: an upper bound until a reflector is
+    # measured.
+    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
+                     + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
     # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
     # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
     # hold that many run-shaped ones.
-    most = int(cap) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap >= 1 else runs
+    most = max(1, math.floor(cap)) if cap > 0 and math.isfinite(cap) else runs  # the cap by_cap reads, as JUDGE_CANDS does
     minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})

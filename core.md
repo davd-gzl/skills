@@ -223,11 +223,14 @@ the workspace's own files.
     acts on and the tools on the path.** Its agent loads no other skill,
     rule file or script. A step another folder skill holds is never copied:
     the skill launches a fresh agent on that folder.
-14. **A review stage or orchestrator the session launches runs as a process
-    of its own inside `./scripts/agent-sandbox.sh`, never through a tool
-    that shares the session's process**, so no GitHub token, SSH agent, git
-    credential or keyring reaches it and nothing it runs can push, post or
-    merge, whatever its tools or its prompt. The session runs every step
-    that needs a credential, a GitHub read included, before the launch or
-    after the return. A deny list on an agent's tools narrows what it asks
-    for, never what its process reaches, and stands in for none of this.
+14. **Every agent the session launches runs as a process of its own inside
+    `./scripts/agent-sandbox.sh`, a review stage or orchestrator through the
+    review runner and any other through `./scripts/agent-run.sh`, never
+    through the Agent tool, the Workflow tool or another tool that shares the
+    session's process**, so no GitHub token, SSH agent or key, git credential
+    or keyring reaches it and nothing it runs can push, post or merge,
+    whatever its tools or its prompt. The session waits on its exit and runs
+    every step that needs a credential, a GitHub read included, before the
+    launch or after the return. A deny list on an agent's
+    tools narrows what it asks for, never what its process reaches, and
+    stands in for none of this.

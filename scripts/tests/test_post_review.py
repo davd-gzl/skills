@@ -6,7 +6,9 @@ FAKE_GH = """#!/usr/bin/env bash
 case "$*" in
   "api user --jq .login") echo me ;;
   "api repos/o/r/pulls/1 --jq "*) echo "open false author abc1234" ;;
-  "api --paginate repos/o/r/pulls/1/reviews --jq "*) ;;
+  "api --paginate repos/o/r/pulls/1/reviews --jq "*) [ -z "$GH_PENDING" ] || printf '7\\tR7\\tPENDING\\thttps://x/7\\n' ;;
+  "api repos/o/r/pulls/1/reviews/7 --jq .body") ;;
+  "api --paginate repos/o/r/pulls/1/reviews/7/comments --jq "*) printf '%s\\n' "$GH_PENDING" ;;
   "pr diff 1 -R o/r") printf 'diff --git a/a.go b/a.go\\n+++ b/a.go\\n@@ -0,0 +1,1 @@\\n+x\\n' ;;
   "api --paginate repos/o/r/pulls/1/comments?per_page=100 --jq "*) ;;
   "api repos/o/r/commits/abc1234 --jq .sha") echo abc1234ffffffffffffffffffffffffffffffff ;;
@@ -165,6 +167,26 @@ class CarryForward(unittest.TestCase):
     def test_a_carry_forward_beside_an_inline_section_posts(self):
         out = bare("## Body\n\nEarlier review rounds confirmed these.\n\n## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
         self.assertEqual(out.returncode, 0, out.stderr)
+
+class WhatGoesOut(unittest.TestCase):
+    """Before submitting, a dry run included, the run names what goes out beyond the draft's own comments."""
+    def test_a_pending_review_s_comments_are_named(self):
+        pending = '{"path": "b.go", "line": null, "diff_hunk": "@@ -10,3 +12,4 @@\\n ctx\\n-old\\n+new\\n+more", "body": "An older note."}'
+        out = bare("## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n", GH_PENDING=pending)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('Pending comment 1: b.go:14\n  | An older note.\n', out.stdout)
+        self.assertNotIn('No inline comment goes out', out.stdout)
+    def test_a_removed_line_and_a_no_newline_marker_count_right(self):
+        removed = '{"path": "c.go", "line": null, "diff_hunk": "@@ -10,3 +12,2 @@\\n ctx\\n-old", "body": "Gone."}'
+        marker = '{"path": "d.go", "line": null, "diff_hunk": "@@ -1,2 +1,3 @@\\n x\\n-y\\n\\\\ No newline at end of file\\n+y\\n+z", "body": "Last."}'
+        out = bare("## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n", GH_PENDING=removed + "\n" + marker)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('Pending comment 1: c.go:11 (base)\n', out.stdout)
+        self.assertIn('Pending comment 2: d.go:3\n', out.stdout)
+    def test_a_draft_whose_every_section_is_skip_says_no_comment_goes_out(self):
+        out = bare("## Body\n\nOne point.\n\n## SKIP a.go:1 [gh](https://x) · Nit\nCosmetic.\n\nNot posted: cosmetic.\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('No inline comment goes out from the draft', out.stdout)
 
 class WeakClaims(unittest.TestCase):
     """A finding claims.md leaves PLAUSIBLE posts neither a line off its row nor in the Body alone."""

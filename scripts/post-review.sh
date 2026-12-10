@@ -606,6 +606,24 @@ note "Target: $REPO#$NUM, open at ${PR_HEAD:0:8}, by $PR_AUTHOR, posting as $LOG
 if [ "$EVENT" = "$DRAFT_EVENT" ]; then note "Event: $EVENT"; else note "Event: $EVENT (draft says $DRAFT_EVENT)"; fi
 if [ -n "$PENDING_ID" ]; then
   note "Mode: folding into pending review $PENDING_ID, then submitting it${PENDING_BODY:+ (its own body stays on top)}"
+  # Submitting it sends every comment the user left pending, so each is named first. This endpoint leaves `line`
+  # null, so the line is counted from the diff hunk, which ends on the commented line.
+  gh api --paginate "repos/$REPO/pulls/$NUM/reviews/$PENDING_ID/comments" --jq '.[]|{path, line, diff_hunk, body}|@json' \
+    > "$TMP/pending.jsonl" || die "could not read the comments of pending review $PENDING_ID, which submitting it sends. Nothing was posted."
+  python3 -c '
+import json, re, sys
+for k, l in enumerate(open(sys.argv[1]), 1):
+    c = json.loads(l)
+    line, hunk = c["line"], [r for r in (c["diff_hunk"] or "").splitlines() if not r.startswith("\\")]
+    m = hunk and re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", hunk[0])
+    if line is None and m:
+        old, new = int(m[1]) - 1, int(m[2]) - 1
+        for r in hunk[1:]:
+            old += not r.startswith("+"); new += not r.startswith("-")
+        line = "%d (base)" % old if hunk[-1].startswith("-") else new
+    print("Pending comment %d: %s:%s" % (k, c["path"], "file" if line is None else line))
+    for b in (c["body"] or "").splitlines(): print("  | " + b)' "$TMP/pending.jsonl"
+  [ -s "$TMP/pending.jsonl" ] || note "Pending comments: none"
 else
   note "Mode: one new review"
 fi
@@ -615,6 +633,7 @@ for ((i = 0; i < NC; i++)); do
   note "Comment $((i + 1)): ${C_LABEL[i]} (draft line ${C_LINE[i]})"
   printf '%s\n' "${C_BODY[i]}" | sed 's/^/  | /'
 done
+[ "$NC" != 0 ] || note "No inline comment goes out from the draft: only its Body posts"
 note "Skipped: $NSKIP section(s), ${#R_URL[@]} with an Already raised: URL"
 [ "$NHELD" = 0 ] || note "Held by the selection: $NHELD section(s), neither posted nor marked SKIP"
 [ ${#UNTAGGED[@]} = 0 ] || note "warning: no band tag on ${#UNTAGGED[@]} section(s), so --band never selects them: ${UNTAGGED[*]}"

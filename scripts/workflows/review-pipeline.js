@@ -639,10 +639,13 @@ async function judgeGroup(cs, tag) {
 // The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
 // so a judge builds its picture of one part of the change once. A bundle splits only where its candidates' code files
 // pass verifier.budget_lines, the changed lines of code one judge reads, counted as finder.bundle_lines counts them and
-// following it where the config sets none; a file is never split, and its candidates sit in file and line order. A
-// candidate on a file no bundle holds joins the bundle whose code shares the longest directory with it, as a test does,
-// and counts no lines.
-const JUDGE_LINES = Number(((A.stages || {}).verifier || {}).budget_lines) || BUNDLE_LINES
+// following it where the config sets none, or where its candidates pass verifier.budget_candidates, since a judge runs
+// each candidate on its own; a file splits only past that cap, in line order, and its candidates sit in file and line
+// order. A candidate on a file no bundle holds joins the bundle whose code shares the longest directory with it, as a
+// test does, and counts no lines.
+const VCFG = (A.stages && A.stages.verifier) || {}
+const JUDGE_LINES = Number(VCFG.budget_lines) || BUNDLE_LINES
+const JUDGE_CANDS = Math.max(0, Number(VCFG.budget_candidates)) || Infinity
 const nearness = (file, u) => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(file) ? testedDir(file) : dirOf(file), dirOf(c))))
 const homeOf = file => BUNDLES.find(u => u.files.includes(file)) ||
   BUNDLES.reduce((best, u) => nearness(file, u) > nearness(file, best) ? u : best, BUNDLES[0])
@@ -656,12 +659,17 @@ const batches = cs => {
   const out = []
   for (const group of byBundle.values()) {
     let cur = [], lines = 0
+    const close = () => { if (cur.length) out.push(cur); cur = []; lines = 0 }
     for (const file of [...new Set(group.map(c => String(c.file)))]) {
       const here = group.filter(c => String(c.file) === file), n = isCode(file) ? linesOfFile(file) : 0
-      if (cur.length && lines + n > JUDGE_LINES) { out.push(cur); cur = []; lines = 0 }
-      cur.push(...here); lines += n
+      if (cur.length && (lines + n > JUDGE_LINES || cur.length + here.length > JUDGE_CANDS)) close()
+      for (let i = 0; i < here.length; i += JUDGE_CANDS) {
+        if (i) close()
+        cur.push(...here.slice(i, i + JUDGE_CANDS))
+      }
+      lines += n
     }
-    if (cur.length) out.push(cur)
+    close()
   }
   return out
 }

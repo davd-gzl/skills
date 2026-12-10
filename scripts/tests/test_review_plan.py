@@ -165,12 +165,14 @@ class Packing(unittest.TestCase):
         risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
-        def judges(*a, env=None):
-            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30', *a],
+        def judges(*a, env=None, cap='0'):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--candidates', '30',
+                                '--set', f'verifier.budget_candidates={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
-        self.assertEqual(judges(), 1, 'one bundle under the budget, one judge')
+        self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
+        self.assertEqual(judges(cap='5'), 5, 'a candidate on each of 24 files, five a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
         self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'the cross-family finder\'s candidates take a judge of their own')

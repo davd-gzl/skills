@@ -150,6 +150,13 @@ whole, asking what the change does wrong and who it reaches. What a finder
 returns is a candidate, banded Critical, Warning or Nit. A judge reruns the candidate's check at the head and the merge base,
 and keeps it as a finding or refutes it.
 
+Before the cut, `round risk` scores each changed file from what git and the
+diff carry: a removed guard, a risky keyword, a critical path such as
+`consensus` or `fee`, no test touched, its fix history, its size and an
+earlier confirmed finding. A file with a removed guard, on a critical path or
+over the score is hot: its finder reads it first and attacks every bound it
+relies on, and its judges take smaller batches.
+
 | Word | For | What changes |
 | --- | --- | --- |
 | `/ws:review light <target>` | code I know | the largest bundles, so the fewest finders |

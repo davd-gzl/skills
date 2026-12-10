@@ -90,40 +90,16 @@ def finders_of(rnd):
 
 
 def shipped(rnd):
-    """[verdict] as round assemble ships them: the files read oldest first, a later verdict on an index replacing the
-    earlier, a second- verdict standing only on an index no other judge settled, and a row whose first and
-    second-family judges split on CONFIRMED or REFUTED reading PLAUSIBLE, unless a settle- judge's CONFIRMED or REFUTED
-    or a zz-master- verdict settled it last."""
-    paths = sorted(glob.glob(os.path.join(rnd, 'verdicts', '*.json')))
-    paths.sort(key=os.path.getmtime)
-    raw = [(os.path.basename(p), v) for p in paths for v in rows_of(load(p), 'verdicts')]
-    out, where = [], {}
-    for name, v in [r for r in raw if not r[0].startswith('second-')] + [r for r in raw if r[0].startswith('second-')]:
-        i = v.get('index')
-        if i is not None and i in where:
-            if not name.startswith('second-'):
-                out[where[i]] = (name, v)
-            continue
-        if i is not None:
-            where[i] = len(out)
-        elif name.startswith('second-'):
-            continue
-        out.append((name, v))
-    rows = []
-    for name, v in out:
-        on = [(n, r) for n, r in raw if v.get('index') is not None and r.get('index') == v.get('index')]
-        seconds = [r for n, r in on if n.startswith('second-') and r.get('file') == v.get('file')]
-        firsts = [r for n, r in on if not n.startswith(('second-', 'settle-', 'zz-master-'))]
-        decided = name.startswith('settle-') and v.get('state') in ('CONFIRMED', 'REFUTED')
-        if (not name.startswith(('second-', 'zz-master-')) and seconds and firsts and not decided
-                and seconds[-1].get('state') in ('CONFIRMED', 'REFUTED') and seconds[-1].get('state') != firsts[-1].get('state')):
-            v = dict(firsts[-1], state='PLAUSIBLE')
-        rows.append(v)
-    return rows
+    """[row] as round assemble shipped them, read from its rows.json, so no second copy of its rule decides a state.
+    A round assembled before rows.json existed has no second-family or settling judge, so its raw verdicts stand."""
+    rows = load(os.path.join(rnd, 'rows.json'))
+    if isinstance(rows, list):
+        return [r for r in rows if isinstance(r, dict)]
+    return [v for p in glob.glob(os.path.join(rnd, 'verdicts', '*.json')) for v in rows_of(load(p), 'verdicts')]
 
 
 def states_of(rnd):
-    """{(file, line): (state, band)}, the strongest verdict round assemble ships on each line."""
+    """{(file, line): (state, band)}, the strongest state round assemble ships on each line."""
     best = {}
     for v in shipped(rnd):
         state, key = str(v.get('state') or ''), at(v)

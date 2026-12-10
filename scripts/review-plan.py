@@ -524,13 +524,26 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
     # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
     # Read as the runner's JUDGE_CANDS reads it: any value Number() makes positive and finite, floored, never under one.
-    bc = v.get('budget_candidates')
-    if isinstance(bc, dict): bc = bc.get(run_on(v), bc.get('default'))  # a map read at the verifier's model, as the runner does
-    try: cap = float(bc or 0)
-    except (TypeError, ValueError): cap = 0
-    by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
+    # A critical batch's second judge reads the same candidates again, so each cap stands apart: a judge per candidate
+    # at most, and a second judge per candidate at most.
+    # The candidates on critical batches, read as those batches' share of the plan's, close at
+    # verifier.budget_candidates_critical, which follows the general key while null, as the runner's budgetOf does;
+    # each critical batch so cut takes its second judge. Each cap is read as the runner's capOf reads it: any value
+    # Number() makes positive and finite, floored, never under one.
+    def capn(x):
+        if isinstance(x, dict): x = x.get(run_on(v), x.get('default'))  # a map read at the verifier's model, as the runner does
+        try: f = float(x or 0)
+        except (TypeError, ValueError): return None
+        return max(1, math.floor(f)) if f > 0 and math.isfinite(f) else None
+    gcap = capn(v.get('budget_candidates')); ccap = capn(v.get('budget_candidates_critical')) or gcap
     crit, seconds = critical
-    firsts = max(1, bundles - seconds, by_cap)
+    planned = max(1, bundles - seconds)
+    nc = round(n * min(1.0, crit / planned)); ng = n - nc
+    cut = lambda k, c: -(-k // c) if c else (1 if k else 0)
+    by_cap = max(1, cut(ng, gcap) + cut(nc, ccap))
+    crit = max(crit, cut(nc, ccap) if ccap else 0)
+    seconds = crit if seconds else 0
+    firsts = max(planned, by_cap)
     judges = min(n, firsts) + min(n, seconds) if n else 0
     share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
     ec = v.get('effort_critical') or v['effort']
@@ -568,15 +581,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
                      + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
-    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
-    # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
-    # hold that many run-shaped ones.
-    most = max(1, math.floor(cap)) if cap > 0 and math.isfinite(cap) else runs  # the cap by_cap reads, as JUDGE_CANDS does
-    minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
-    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
+    # The clock's other half is the suite: the first judges run in parallel, each rerunning its batch's checks one after
+    # another, and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest
+    # judge can hold that many run-shaped ones; a critical batch's second judge reruns the same checks after its first,
+    # so it lengthens that chain rather than splitting the runs.
+    minutes_high = minutes + min(runs, gcap or runs) * (2 if seconds else 1) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs, and a
+    # second judge's with the runs of the critical batches it reads again.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)
-          + (max(1, runs) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
+          + (max(1, runs) * (1 + (share if seconds else 0)) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
           + running * b.get('finder_run_ctx', 1000000))
     cw = round(cr * b.get('cache_write_share', 0.035))
     return rows, agents, out, eq, (minutes, minutes_high), round(cr), cw

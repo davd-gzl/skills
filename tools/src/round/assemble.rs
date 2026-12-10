@@ -1661,9 +1661,17 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         });
         // A second-family verdict stands beside a first judge's, never in place of one this rule
         // rejected: the row reads unjudged, as the rejection says, until the first judge runs again.
+        // Only a rejected first judge's verdict drops it: a rejected settle or master verdict leaves
+        // the two judges' disagreement standing. Paired by batch as `latest` pairs them, since the
+        // second judge may spell the file its own way.
         raw.retain(|v| {
             !(from_file(v, "second-")
-                && unused.iter().any(|u| u.index.is_some() && u.index == v.index && u.file == v.file && !from_file(u, "second-")))
+                && unused.iter().any(|u| {
+                    u.index.is_some()
+                        && u.index == v.index
+                        && (u.file == v.file || (batch_of(u).is_some() && batch_of(u) == batch_of(v)))
+                        && !["second-", "settle-", "zz-master-"].iter().any(|p| from_file(u, p))
+                }))
         });
     }
     let mut verdicts = latest(raw);
@@ -1710,6 +1718,13 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     let claims = keep_written_claims(&claims, &old_claims);
     let findings = keep_fix_lines(&findings, &old_findings);
     fs::write(round.join("claims.md"), claims).map_err(|e| format!("claims.md: {e}"))?;
+    // The state each row ships, for every later reader, the tally included, so none re-derives it from the verdicts.
+    let shipped: Vec<_> = rows
+        .iter()
+        .map(|r| serde_json::json!({"index": r.index, "state": r.state, "band": r.band, "file": r.file, "line": r.line, "angle": r.angle}))
+        .collect();
+    fs::write(round.join("rows.json"), serde_json::to_string_pretty(&shipped).unwrap_or_default())
+        .map_err(|e| format!("rows.json: {e}"))?;
     fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
     let own_pr = flag(&opts, "own-pr");
     Ok(Outcome {
@@ -1907,6 +1922,20 @@ mod tests {
         assert_eq!(same_head(&opts(&[("pr", "o/r#7")]), at("abc123")).unwrap_err().0, 2, "no --sha is a bad call");
         for bad in ["7", "o/r#", "o/r#x", "r#7"] {
             assert_eq!(same_head(&opts(&[("pr", bad), ("sha", "abc123")]), at("abc123")).unwrap_err().0, 2, "{bad}");
+        }
+    }
+
+    #[test]
+    fn rows_json_carries_the_state_each_row_ships() {
+        let (round, _) = fixture("rows-json");
+        let (code, claims, _) = run_on(&round, &[]);
+        assert_eq!(code, 0);
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+        assert!(!rows.is_empty());
+        for r in &rows {
+            let (state, file) = (r["state"].as_str().unwrap(), r["file"].as_str().unwrap());
+            assert!(claims.contains(state) && claims.contains(file), "{r} not in claims.md");
         }
     }
 

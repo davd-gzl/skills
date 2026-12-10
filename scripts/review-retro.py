@@ -98,6 +98,34 @@ def agent_stats(path):
                 cw=sum(u.get('cache_creation_input_tokens', 0) for u in turns), inp=sum(u.get('input_tokens', 0) for u in turns))
 
 
+def shipped(results, agents):
+    """The verdict each candidate ships, keyed by (file, line), read as the workflow and round assemble read a critical
+    row's judges: the first judge's, unless the second judge reads CONFIRMED or REFUTED against it, which ships the
+    settle judge's CONFIRMED or REFUTED, else PLAUSIBLE. Each judge is named by the verdicts file its prompt writes."""
+    by = collections.defaultdict(dict)
+    for aid, r in results.items():
+        a = agents.get(aid)
+        if not a or a['label'] != 'verifier': continue
+        pairs = re.findall(r'Candidate #(\d+): (\S+?):(\d+) ', a['prompt'])
+        m = re.search(r'/verdicts/([^/\s]+)\.json', a['prompt'])
+        role = 'second' if m and m.group(1).startswith('second-') else 'settle' if m and m.group(1).startswith('settle-') else 'first'
+        if 'verdicts' in r:
+            byi = {v.get('index'): v for v in r['verdicts']}
+            for i, f, l in pairs:
+                if int(i) in byi: by[(f, int(l))][role] = byi[int(i)]
+        elif 'state' in r and pairs:
+            by[(pairs[0][1], int(pairs[0][2]))][role] = r
+    out, decided = {}, ('CONFIRMED', 'REFUTED')
+    for key, v in by.items():
+        first, second, settle = v.get('first'), v.get('second'), v.get('settle')
+        state = lambda x: (x or {}).get('state')
+        if not first: out[key] = second or settle
+        elif not second or state(second) == state(first) or state(second) not in decided: out[key] = first
+        elif state(settle) in decided: out[key] = settle
+        else: out[key] = {**first, 'state': 'PLAUSIBLE'}
+    return out
+
+
 def workspace_root():
     """The consumer's root, as ./scripts/workspace-root beside this file prints it; None with none."""
     r = subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), 'workspace-root'), __file__],
@@ -171,8 +199,11 @@ def main():
             except ValueError: continue
             if e.get('type') == 'result' and isinstance(e.get('result'), dict): results[e.get('agentId')] = e['result']
     cands = [len(r['candidates']) for r in results.values() if 'candidates' in r]
+    # A critical row has two or three judges: it counts once, in the state it ships.
     states = collections.Counter(); bands = collections.Counter()
-    for r in results.values():
+    for v in shipped(results, agents).values(): states[v.get('state', '?')] += 1; bands[v.get('band') or '?'] += 1
+    for aid, r in results.items():
+        if agents.get(aid, {}).get('label') == 'verifier': continue
         if 'state' in r: states[r['state']] += 1; bands[r.get('band') or '?'] += 1
         for v in r.get('verdicts', []): states[v.get('state', '?')] += 1; bands[v.get('band') or '?'] += 1
     if cands: print(f'\nCandidates per finder: {cands}, total {sum(cands)}')
@@ -188,16 +219,7 @@ def main():
         for aid, r in results.items():
             if 'candidates' in r and agents.get(aid, {}).get('label') == 'finder':
                 for i, c in enumerate(r['candidates'], 1): ranks[(c.get('file'), c.get('line'))].append(i)
-        verdict = {}
-        for aid, r in results.items():
-            a = agents.get(aid)
-            if not a or a['label'] != 'verifier': continue
-            pairs = re.findall(r'Candidate #(\d+): (\S+?):(\d+) ', a['prompt'])
-            if 'verdicts' in r:
-                byi = {v.get('index'): v.get('state') for v in r['verdicts']}
-                for i, f, l in pairs: verdict[(f, int(l))] = byi.get(int(i), '?')
-            elif 'state' in r and pairs:
-                verdict[(pairs[0][1], int(pairs[0][2]))] = r['state']
+        verdict = {k: v.get('state', '?') for k, v in shipped(results, agents).items()}
         table = collections.defaultdict(collections.Counter)
         for key, rs in ranks.items():
             for r in rs: table[r][verdict.get(key, 'unverified')] += 1
@@ -206,7 +228,7 @@ def main():
         for r in sorted(table):
             c = table[r]; n = sum(c.values()); ver = n - c['unverified']
             print(f"| {r} | {n} | {c['CONFIRMED']} | {c['PLAUSIBLE']} | {c['REFUTED']} | {c['unverified']} | {c['CONFIRMED'] / ver if ver else 0:.0%} |")
-        print('A line two finders returned counts under each rank it got; a vote round keeps the last verdict seen.')
+        print('A line two finders returned counts under each rank it got; a critical row counts the state its first, second and settle judges ship.')
     want = args[args.index('--model') + 1] if '--model' in args and args.index('--model') + 1 < len(args) else None
     if '--served' in args:
         print('\n| Agent | Stage | Turns per model | Effort | Refusals | Fallbacks |')

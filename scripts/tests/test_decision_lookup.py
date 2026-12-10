@@ -54,9 +54,13 @@ class Lookup(unittest.TestCase):
     def test_the_entry_sharing_most_words_ranks_first(self):
         self.assertEqual(ids('Should round assemble alone decide a split between two judges?')[0], 'U1')
 
-    def test_a_plural_or_a_tense_meets_its_stem(self):
-        score, _, eid, _, _ = dl.lookup(RECORD, 'the fix')[0]
+    def test_words_meet_on_their_first_five_letters(self):
+        score, _, eid, _, _ = dl.lookup(RECORD, 'merged')[0]
         self.assertEqual((score, eid), (1, 'U3'))
+
+    def test_an_entry_whose_date_line_misses_its_form_stays_in_every_scope(self):
+        record = RECORD.replace('Date: 2026-12-01 · Scope: web', 'Date: 2026-12-01 - Scope: web')
+        self.assertIn('U4', ids('anything', 'api', record))
 
     def test_a_project_lookup_keeps_its_own_and_the_all_entries(self):
         self.assertEqual(sorted(ids('anything', 'web')), ['U3', 'U4'])
@@ -74,10 +78,11 @@ class Check(unittest.TestCase):
     def problems(self, record):
         with tempfile.TemporaryDirectory() as base:
             Path(base, 'spec.md').write_text(SPEC)
-            return dl.problems(record, base, {'api', 'web'})
+            return dl.problems(record, base, {'api', 'web', 'WebApp'})
 
-    def test_the_record_above_passes(self):
+    def test_the_record_above_passes_and_a_scope_takes_a_directory_as_it_is_spelt(self):
         self.assertEqual(self.problems(RECORD), [])
+        self.assertEqual(self.problems(RECORD.replace('Scope: web', 'Scope: WebApp, api')), [])
 
     def test_each_shape_the_lookup_would_misread_is_refused(self):
         broken = {
@@ -99,7 +104,7 @@ class Check(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
-    def run_in(self, record, *args, stdin=None):
+    def run_in(self, record, *args, stdin=None, staged=None):
         with tempfile.TemporaryDirectory() as root:
             if record is not None:
                 Path(root, 'workspace.json').write_text(json.dumps({'user_decisions': 'd.md'}))
@@ -107,6 +112,11 @@ class Cli(unittest.TestCase):
                 Path(root, 'spec.md').write_text(SPEC)
                 for p in ('api', 'web'):
                     os.makedirs(Path(root, 'projects', p))
+            if staged is not None:
+                Path(root, 'd.md').write_text(staged)
+                subprocess.run(['git', 'init', '-q', root], check=True)
+                subprocess.run(['git', '-C', root, 'add', 'd.md'], check=True)
+                Path(root, 'd.md').write_text(record)
             return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, input=stdin,
                                   env={**os.environ, 'WORKSPACE_ROOT': root})
 
@@ -127,9 +137,15 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_in(RECORD, '--check').returncode, 0)
         self.assertEqual(self.run_in(RECORD.replace('Scope: web', 'Scope: Web'), '--check').returncode, 1)
 
-    def hook(self, reply, active=False):
+    def test_check_staged_reads_the_index_and_not_the_working_copy(self):
+        broken = RECORD.replace('"one bundle each"', '```\ncode\n```\n"one bundle each"')
+        self.assertEqual(self.run_in(RECORD, '--check', '--staged', staged=broken).returncode, 1)
+        self.assertEqual(self.run_in(broken, '--check', '--staged', staged=RECORD).returncode, 0)
+
+    def hook(self, reply, active=False, after=()):
+        rows = [{'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': reply}]}}, *after]
         with tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False) as t:
-            t.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': reply}]}}) + '\n')
+            t.write('\n'.join(json.dumps(r) for r in rows) + '\n')
         try:
             return self.run_in(RECORD, '--hook', stdin=json.dumps({'transcript_path': t.name,
                                                                     'stop_hook_active': active}))
@@ -147,6 +163,12 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.hook('Which judge runs first?').returncode, 0)
         self.assertEqual(self.hook('Should a fresh judge settle the split between the two judges?',
                                    active=True).returncode, 0)
+
+    def test_the_hook_forgets_a_question_the_user_answered(self):
+        after = [{'type': 'user', 'message': {'content': 'a fresh judge, yes'}},
+                 {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {}}]}}]
+        self.assertEqual(self.hook('Should a fresh judge settle the split between the two judges?',
+                                   after=after).returncode, 0)
 
 
 if __name__ == '__main__':

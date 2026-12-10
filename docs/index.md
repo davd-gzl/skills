@@ -145,9 +145,9 @@ note per model a stage runs on.
 
 My work on a change starts as a review, of a pull request, a branch or a red
 CI. [`review.md`](https://github.com/davd-gzl/skills/blob/main/review.md) drives it. The workspace runs it as one workflow
-per target: a master, my session or an orchestrator it launches, prepares,
-assembles, writes and ships, and fresh agents find and judge, each reading only
-its own folder skill.
+per target: my session prepares and ships, an orchestrator it launches in a
+sandbox assembles and writes, and fresh agents in the same sandbox find and
+judge, each reading only its own folder skill.
 
 A rule cuts the change into bundles of up to 400 lines of code, and two finders
 read each bundle whole, one asking what the change does wrong and one asking
@@ -262,6 +262,15 @@ In Claude Code, the workspace's settings file wires it: the hook before `Bash`
 calls `skill-gate.py hook-claude`. Another harness wires its before-command hook
 the same way.
 
+### No prompt stops a run
+
+A permission prompt holds the agent that raised it, the session or a subagent,
+until I answer. In Claude Code, my user settings, `~/.claude/settings.json`,
+set `permissions.denyInsteadOfPrompting` to `true`: a call that would prompt
+comes back refused instead, and `consent.md` has the agent carry on and ask
+every refused call together at the end of the work. In auto mode a turn still
+ends after 20 calls in a row the classifier refused.
+
 ### The git hooks
 
 [`scripts/git-hooks/`](https://github.com/davd-gzl/skills/blob/main/scripts/git-hooks) holds them, and they run whatever
@@ -315,7 +324,8 @@ since a missing link is no number.
 | [`scripts/workflows/`](https://github.com/davd-gzl/skills/blob/main/scripts/workflows) | the round's runner, `review-pipeline.js`, its knobs in `review-pipeline.json`, `args-script.py` that hands it the args, and `run-local.mjs` that runs it outside Claude Code |
 | [`scripts/blank-comments.py`](https://github.com/davd-gzl/skills/blob/main/scripts/blank-comments.py) | copies a worktree with its comments blanked and its line numbers kept, Go and TypeScript through the helpers beside it |
 | [`scripts/sandbox-run.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/sandbox-run.sh), [`scripts/review-sandbox`](https://github.com/davd-gzl/skills/blob/main/scripts/review-sandbox) | run code a pull request's author wrote where it reaches nothing else; `review-sandbox` also shows it the round's directory and the agent's scratch |
-| [`scripts/agent-sandbox.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/agent-sandbox.sh), [`scripts/keyring-filter.py`](https://github.com/davd-gzl/skills/blob/main/scripts/keyring-filter.py) | run a model's CLI with no credential to publish with, for `run-local.mjs` |
+| [`scripts/agent-sandbox.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/agent-sandbox.sh), [`scripts/keyring-filter.py`](https://github.com/davd-gzl/skills/blob/main/scripts/keyring-filter.py) | run a model's CLI with no credential to publish with, for `run-local.mjs` and the review orchestrator |
+| [`scripts/review-orchestrator.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/review-orchestrator.sh) | run a review round's orchestrator in that sandbox, on [`review/orchestrator.md`](https://github.com/davd-gzl/skills/blob/main/review/orchestrator.md) |
 | [`scripts/post-review.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/post-review.sh), [`scripts/scrub-text`](https://github.com/davd-gzl/skills/blob/main/scripts/scrub-text) | post a drafted review after its locks; `scrub-text` refuses text bound for a public repository that carries a secret or a private name |
 | [`scripts/prose-check.py`](https://github.com/davd-gzl/skills/blob/main/scripts/prose-check.py) | the mechanical steps of the closing pass over a draft |
 | [`scripts/round`](https://github.com/davd-gzl/skills/blob/main/scripts/round), [`scripts/round-stop`](https://github.com/davd-gzl/skills/blob/main/scripts/round-stop), [`scripts/round-sweep.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/round-sweep.sh), [`scripts/review-progress.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/review-progress.sh) | run the `round` binary, stop a round naming each stage that moved model, sweep its worktrees, and print one progress line |

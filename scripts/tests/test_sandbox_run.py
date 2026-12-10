@@ -216,18 +216,18 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(self.sh('mkdir -p /tmp/l/x && chmod 500 /tmp/l; exit 7', SANDBOX_BIN=str(mark.parent)).returncode, 7)
         self.assertEqual(list(STATE.glob(f'tmp.*/bin/{mark.name}')), [])
 
-    def test_a_cache_unused_for_three_days_is_swept_and_a_recent_one_and_the_runs_own_stay(self):
-        stale, recent = (STATE / 'gocache' / f'sandbox-test-{n}-{self.d.name}' for n in ('stale', 'recent'))
+    def test_no_cache_is_removed_however_old(self):
+        # Another key's cache, named as the script names one and a year old, and a recent one: each keeps a
+        # writable file, which a plain rm -rf would take, and a read-only one, which only a chmod first would.
+        stale, recent = (STATE / 'gocache' / hashlib.sha256(f'{self.d}\n{n}'.encode()).hexdigest()[:40] for n in ('stale', 'recent'))
         own = STATE / 'gocache' / hashlib.sha256(f'{self.tree}\n'.encode()).hexdigest()[:40]
-        # 3.5 days for the stale one, so a sweep counting whole days past three would keep it.
-        for c, days in ((stale, 3.5), (recent, 2.5), (own, 5)):
-            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500)
+        for c, days in ((stale, 365), (recent, 2.5), (own, 5)):
+            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500); (c / 'zz').write_text('x')
             os.utime(c, (time.time() - days * 86400,) * 2)
         try:
             self.assertEqual(self.sh('true').returncode, 0)
-            self.assertFalse(stale.exists())
-            self.assertTrue((recent / 'ro' / 'zz').exists())
-            self.assertTrue((own / 'ro' / 'zz').exists())
+            for c in (stale, recent, own):
+                self.assertTrue((c / 'zz').exists() and (c / 'ro' / 'zz').exists(), c)
         finally:
             for c in (stale, recent):
                 subprocess.run(['chmod', '-R', 'u+w', str(c)], capture_output=True)
@@ -273,6 +273,11 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(self.sh('true', SANDBOX_RW=str(base / 'a')).returncode, 2, 'no root named, so outside .worktrees/ is refused')
         r = self.sh(f'echo kept > {base}/a/f && echo ok', SANDBOX_RW=str(base / 'a'), SANDBOX_SCRATCH_ROOT=str(base))
         self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        # Another workspace's sandbox state under the scratch root: a cache planted there is bound on its next run.
+        (base / '.worktrees' / 'sandbox' / 'gocache').mkdir(parents=True)
+        r = self.sh('true', SANDBOX_RW=str(base / '.worktrees' / 'sandbox' / 'gocache'), SANDBOX_SCRATCH_ROOT=str(base))
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('is no scratch', r.stderr)
 
 
 class Root(unittest.TestCase):
@@ -304,6 +309,19 @@ class Root(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertIn('no workspace', r.stderr)
         self.assertTrue(old.is_dir())
+
+    def test_a_cache_path_that_is_a_link_is_refused_and_its_target_untouched(self):
+        # A link planted where the tree's cache goes would be bound writable: the home, for one.
+        ws = self.d / 'ws'; (ws / 'scripts').mkdir(parents=True)
+        (ws / 'scripts' / 'sandbox-run.sh').symlink_to(SCRIPT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        victim = self.d / 'victim'; victim.mkdir(); (victim / 'mine').write_text('kept\n')
+        cache = ws / '.worktrees' / 'sandbox' / 'gocache'; cache.mkdir(parents=True)
+        (cache / hashlib.sha256(f'{tree}\n'.encode()).hexdigest()[:40]).symlink_to(victim)
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('is a link or leads elsewhere', r.stderr)
+        self.assertEqual((victim / 'mine').read_text(), 'kept\n')
 
     @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
     def test_the_workspace_is_the_one_above_the_link_called(self):

@@ -19,7 +19,7 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge a bundle, its candidates in file order, a bundle split where its code files
+runner's label; a reflector, grouping the candidates naming one defect; and a judge a bundle, its candidates in file order, a bundle split where its code files
 pass verifier.budget_lines, and the cross-family finders' tail cut the same way, each count read from the
 runner's own plan_only return. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
@@ -69,7 +69,7 @@ def workspace_root():
     return r.stdout.strip() if r.returncode == 0 else None
 
 # The angles a preset may list, which the projection prices by count: no tests angle, since ./scripts/test-check runs
-# a Go change's own tests in setup. The runner no longer deals angles by name; this list only sizes the estimate.
+# a Go change's own tests in setup, on +coverage. The runner no longer deals angles by name; this list only sizes the estimate.
 ANGLES = ['lines', 'reach', 'removed', 'catalog', 'rollout', 'security', 'page', 'claims', 'craft', 'design']
 # The angles that read changed code alone, for the estimate.
 CODE_ANGLES = ('craft', 'security')
@@ -192,6 +192,14 @@ def run_on(stage):
     return stage.get('model') or SESSION[0]
 
 
+def bundle_cap(finder):
+    """finder.bundle_lines: a line count, or a map from model id to one, read at the finder stage's model, else its
+    default key, as the runner reads it."""
+    v = finder.get('bundle_lines')
+    if isinstance(v, dict): v = v.get(run_on(finder), v.get('default'))
+    return int(v or 400)
+
+
 def parse(v):
     if v in ('true', 'false'): return v == 'true'
     if ',' in v: return [parse(x) for x in v.split(',')]
@@ -266,6 +274,7 @@ def main():
               'with no dollar figure; set WORKSPACE_ROOT.\n')
     try:
         models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if root: models.review_workspace(cfg, root)
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
     SESSION[0] = model or 'session'
@@ -346,7 +355,7 @@ def main():
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
-        print(f'\nBundles: {len(bundles)} of at most {int(cfg.get("finder", {}).get("bundle_lines") or 400)} lines of code, {crit} critical, '
+        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} critical, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
               + (f', and one more finder on framing A runs on {xf} over each critical bundle, under run-local.mjs alone' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
@@ -413,6 +422,8 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     args = {'target': 'plan', 'repo': 'plan', 'sha': 'head', 'base_sha': 'base', 'head_worktree': '/plan/head', 'base_worktree': '/plan/base',
             'round_dir': '/plan/round', 'scratch': '/plan/work', 'diff_file': '/plan/diff.md', 'diff_file_blank': '/plan/diff-blank.md',
             'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
+            # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
+            **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
             'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
             'file_kinds': {x: r['kind'] for x, r in rows.items() if r.get('kind')},
             'risk': {t: (risk or {}).get(t) or [x for x, r in rows.items() if r.get('tier') == t] for t in ('hot', 'warm', 'cold')},

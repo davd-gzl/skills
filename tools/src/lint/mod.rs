@@ -16,7 +16,7 @@ mod checks;
 mod file;
 mod patterns;
 mod report;
-mod text;
+pub(crate) mod text;
 
 use std::collections::{HashMap, HashSet};
 

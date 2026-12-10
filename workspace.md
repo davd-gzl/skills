@@ -137,17 +137,34 @@ what was seen, and a body opening on `> AI issue, <model>` per
 traced, the check that settles it, and `Waits:` with what it waits on. A
 finding Invariant 6 makes a disclosure goes to the user before anything is
 filed, and a night run lists it under the change's `## Waiting on a human`
-instead, per *Night runs* in the workspace's own `workspace.md`. Once a fix lands for a finding an open issue names,
-put off or fixed in the turn, the reply names that issue and offers `close`
-for it.
+instead, per *Night runs* in the workspace's own `workspace.md`.
+A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
+`readlink` shows linking there included, goes on the repository `skills_repo`
+in `workspace.json` names instead, so the pull request fixing it closes it on
+merge with `Fixes #<n>`, per `skills/pr-body.md`. It stays on the workspace's
+repository where the user's login does not own that repository or it is a
+fork, where it names a gap in a guard, the publish gate, a scrub or a git hook,
+and where it was seen in a disclosure or a private target's round. Its body
+says where it was seen by skill file and section, and names no project, no
+round, no other path and nothing else *Editing this corpus* in
+`skills/authoring.md` keeps out of that repository. The body passes the
+Invariant 4 read and `./scripts/scrub-text <skills repo> <body file>`, and the
+title passes both piped in on its own; a text that cannot pass stays on the
+workspace's repository. The search runs `todo find` and, one word at a time,
+`gh issue list -R <skills repo> --search '<word>'`, and the issue opens with
+`gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
+for a finding an open issue names, put off or fixed in the turn, the reply
+names that issue and offers `close` for it, unless a `Fixes` line of the
+fixing pull request closes it on merge, or the Automatic list of
+`skills/consent.md` closes it unasked.
 
 Before a pull request body on the workspace's own repository or on the skills
 repository goes up, first or revised, file each workflow finding it
 leaves open that no issue names yet, a `## Not fixed` bullet or an item of a
 closing `Not covered:` paragraph, per the paragraph above. On
 the workspace's repository the item then ends with the number of its issue,
-filed or found; a skills body names none, since that repository is
-public. A project's finding stays out, per the paragraph after this one. For
+filed or found; a skills body names only an issue on the skills repository,
+since that repository is public. A project's finding stays out, per the paragraph after this one. For
 these two repositories this overrides the sentence of step 5 of *Fix* in
 `skills/change.md` sending an item to `## Not fixed` and never to a second
 issue.

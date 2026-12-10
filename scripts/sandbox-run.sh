@@ -144,7 +144,8 @@ fi
 # chain, with no .git in or above it.
 writable() {
   local s="" top d
-  case "$1/" in */.git/*) return 1;; esac
+  # Never a sandbox's own state, this workspace's or another's: a cache planted there is bound on a later run.
+  case "$1/" in */.git/*|*/.worktrees/sandbox/*) return 1;; esac
   [ -z "$(find "$1" -name .git -print -quit 2>/dev/null)" ] || return 1
   if holds "$root/.worktrees" "$1" && [ "$1" != "$root/.worktrees" ] && ! holds "$root/.worktrees/sandbox" "$1"; then top=$root/.worktrees
   elif [ -n "${SANDBOX_SCRATCH_ROOT:-}" ] && s=$(cd "$SANDBOX_SCRATCH_ROOT" 2>/dev/null && pwd -P) \
@@ -170,28 +171,25 @@ for v in SANDBOX_RO SANDBOX_RW; do
 done
 
 run_bwrap() {
-  local args d m e gomod fd lock seed rc=0
+  local args d m e gomod fd seed rc=0
   mkdir -p "$state/gocache"
+  # The key's cache is bound writable, so a link planted there would hand the sandbox whatever it leads to,
+  # the home for one: a path that is a link, or that resolves anywhere but where it sits, is refused.
+  if [ -L "$state/gocache/$key" ] || { [ -e "$state/gocache/$key" ] &&
+    [ "$(cd "$state/gocache/$key" && pwd -P)" != "$(cd "$state/gocache" && pwd -P)/$key" ]; }; then
+    echo "sandbox-run: $state/gocache/$key is a link or leads elsewhere; nothing ran" >&2; exit 2
+  fi
   # A warm cache seeds the key's while it is missing or empty, the warm build's own run leaving it empty, by a copy
   # and never a link, so a test planting an object in its own cache reaches no other tree's. The copy lands whole or
-  # not at all: a second first run keeps the one that landed. Touched, since cp -a carries the warm cache's age, which
-  # the sweep below reads.
+  # not at all: a second first run keeps the one that landed. Touched, since cp -a carries the warm cache's age.
   if [ -n "$warm" ] && [ -z "$(ls -A "$state/gocache/$key" 2>/dev/null)" ]; then
     seed=$(mktemp -d "$state/gocache/.seed.XXXXXX")
     { cp -a "$warm/." "$seed/" && touch -c "$seed" && mv -T "$seed" "$state/gocache/$key" 2>/dev/null; } || rm -rf "$seed"
   fi
-  # One run at a time sweeps and marks: find picks a cache before rm removes it, so a run marking
-  # that cache in between would lose it, or find a plain file where its directory was.
-  exec {lock}> "$state/gocache.lock"
-  flock "$lock"
-  # Every other key's cache unused for three days goes, a read-only directory a test planted in it
-  # included: a review head's next round stays warm, a finished one's gigabytes go. Docker's
-  # sandbox-gocache-* volumes are not swept. -P: a gocache that is a link leads the sweep nowhere.
-  find -P "$state/gocache" -mindepth 1 -maxdepth 1 -type d ! -name "$key" -mmin +4320 \
-    -exec chmod -R u+rwx {} + -exec rm -rf {} + 2>/dev/null || true
+  # The script removes no cache: freeing the disk is the system's job. The touch keeps a cache's mtime at
+  # its last use.
   mkdir -p "$state/gocache/$key"
   touch "$state/gocache/$key"
-  exec {lock}>&-
   # The keyring calls refused: the sandbox shares the caller's uid and so the caller's keyrings.
   "$self/keyring-filter.py" > "$tmp/keyring.bpf"
   args=(--unshare-all --die-with-parent --new-session --clearenv

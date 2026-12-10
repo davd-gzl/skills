@@ -27,19 +27,25 @@ where each review finds another hole of the same kind the last round's fixes
 did not close, which ends the turn on the user's opinion of the design
 before another fix of that feature. The tell is a reply closing on
 `say go` or `nothing is applied until you ask` over work that publishes nothing.
-A word, a fact or a choice the task needs mid-way is held, whether or not the
-user is present: finish every part it does not block, then ask them all
-together in the reply that finishes the work.
+A word, a fact or a choice the task needs mid-way, or a call the harness
+refused, is held whether or not the user is present: finish every part it does
+not block, then ask them all together in the reply that finishes the work, or
+in a subagent's report. Each refused call is named by its command and the step
+it serves, and the user runs it or allows it before the agent carries on from
+its result.
 
 **A push happens only on `push`, or on the `post` whose draft links it, given
-in the turn.** Each automatic bullet below commits and reports the shas, and
-holds the push unless it names its own; `push` sends what the turn finished,
-and `post` what its draft links. A push goes up unasked only to a
-repository `standing_push` in `workspace.json` names, a forced one never, and
-`./scripts/skill-gate.py` refuses every other push without the word; every rule
-in this corpus that pushes unasked holds only while that list names the
-repository. The gate catches accidents and is no boundary, since the agent runs
-as the user: the rule binds where the gate misses.
+in the turn, but where `workspace.json` lets it go unasked**: to a repository
+`standing_push` names, and to a draft pull request's branch on one
+`standing_push_draft` names, the default branch of either excepted where
+`standing_push_branches` names it too; a forced push never. `push` sends what the
+turn finished, whatever the branch, and `post` what its draft links; each
+automatic bullet below commits and reports the shas, and holds the push unless
+it names its own. `./scripts/skill-gate.py` refuses every other push without
+the word, and every rule in this corpus that pushes unasked holds only while
+those lists name the repository. The gate catches accidents and is no
+boundary, since the agent runs as the user: the rule binds where the gate
+misses.
 
 A word given with a request holds until the user types something else. A
 notification of work the request started ends nothing, and neither does a
@@ -54,11 +60,8 @@ repository**: opening a pull request, its title, body and labels, and marking
 it ready included. Thread replies sent on `post` or a standing word on
 the user's own pull request also re-request the review of each thread's author
 still requesting changes by their last review other than a comment, unless the
-user says not to; a comment mentioning them never stands in for it. What posts
-unasked is the revised body, title and class label of the user's own open pull
-request, per the Automatic list below, an issue on a repository the user's
-login owns that is no fork, and each item of the Invariant 1 list in
-*Invariant exceptions* in the workspace `AGENTS.md`.
+user says not to; a comment mentioning them never stands in for it. Artifacts
+published together are cross-referenced unasked in that turn.
 
 On a repository the user's login owns that is no fork, the login being
 `identities.public.name` in `workspace.json` and
@@ -74,11 +77,6 @@ Before opening any other issue, show its whole text and wait for the user's
 authorisation of that issue, in a reply to that text. This holds each time, for
 several issues one by one: `push` never opens one, and neither does a `post`
 given with the request or any other standing word.
-
-**A push to the branch of a pull request, draft or ready, waits for `push`, or
-for the `post` whose draft links it, like every push to a repository
-`standing_push` does not name.** `push` always
-pushes whatever the branch.
 
 A change to a project's code, in a worktree, a fix branch or a `checkout/`, is
 committed only on `push`, or on the `post` whose draft links it, in the
@@ -102,10 +100,9 @@ and no question to the user. The agent never moves refused work to another
 model on its own. The reply names which work ran there.
 
 A change to a rule file or a script a rule names stays uncommitted until its
-review of *Editing this corpus* in `skills/authoring.md` ends, one fresh pass,
-or two for a change moving what an agent may push, post or delete unasked,
-whatever a standing word or an Automatic list, this file's or the workspace
-`AGENTS.md`'s, commits.
+review of *Editing this corpus* in `skills/authoring.md` ends, whatever a
+standing word or an Automatic list, this file's or the workspace `AGENTS.md`'s,
+commits.
 
 Automatic, on the user's standing instruction, beside the automatic bullets
 the workspace `AGENTS.md` adds:
@@ -147,6 +144,16 @@ the workspace `AGENTS.md` adds:
 - Closing a pull request on a repository the user owns, with no comment and
   no branch delete: the fork's pull request closes in the turn its upstream
   one opens, per *Presenting the change* in `skills/change.md`.
+- Closing an issue on a repository `standing_issue_close` in `workspace.json`
+  names, once a pull request fixes it: the agent has read that pull request's
+  diff whole and it removes the cause the issue reports, and
+  `gh pr view <n> -R <its repo> --json state,baseRefName` reads `MERGED` into
+  the default branch `gh repo view <its repo> --json defaultBranchRef` names.
+  First `gh issue comment <issue> -R <repo>` naming the pull request, under the
+  checks a comment takes there, then `gh issue close <issue> -R <repo>` alone;
+  the reply shows both. It holds only where the Invariant 1 list in
+  *Invariant exceptions* in the workspace `AGENTS.md` names that close, and
+  it overrides the offer of *Writing it down* in `skills/workspace.md`.
 - Editing a change's fork branch once its pull request is open, in the turn
   its edits were asked for and only what that turn asked for, left uncommitted
   for `push`. Every text and every upstream action
@@ -154,17 +161,9 @@ the workspace `AGENTS.md` adds:
 - Applying a review round's findings to a pull request the reviewer authored, in
   the round's own turn, per `skills/review/own-pr.md`: to a worktree
   of the pull request's head repository, then committed and pushed there on
-  `push` once the local CI is green; the revised body waits for `post`. What that
-  mode holds back still waits, an observable behaviour change, a fix to a defect
-  predating the branch, a design decision, each named in the handover, except
-  a `## Not fixed` item step 5 of *Fix* in `skills/change.md` allows, which is
-  applied within that step's limits.
-- Running a review through the workflow runner,
-  `scripts/workflows/review-pipeline.js` by `scriptPath`, per step 8 of
-  `skills/review.md`. The stages are agents by design: a serial round holds
-  every tool result in one thread and re-reads it on every later call. The
-  harness asks for a word before a workflow; this is that word, standing. A
-  round that runs serially anyway names the reason in its round note.
+  `push` once the local CI is green; the revised body waits for `post`. An
+  observable behaviour change, a fix to a defect predating the branch and a
+  design decision are applied too, each named in the handover, per that file.
 - Posting the draft a request produces, where that request carries `post`:
   finish the work, apply every correction it turns up, a review finding's
   included, then post in the same turn and show the sent text. Work the

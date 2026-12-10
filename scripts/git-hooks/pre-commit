@@ -3,8 +3,10 @@
 #
 # Refuse a commit recording a gitlink no remote holds or a workflow script that
 # does not parse, and one in this repository that changes README.md or a post
-# under knowledge/blog/ while docs/, the site built from them, lags. Installed once
-# per clone, in the workspace and in skills/:
+# under knowledge/blog/ while docs/, the site built from them, lags, or one staging
+# the user's decision record, the file workspace.json's user_decisions names, while
+# `decision-lookup.py --check` refuses it. Installed once per clone, in the
+# workspace and in skills/:
 #
 #   git config core.hooksPath scripts/git-hooks
 #   git -C skills config core.hooksPath ../scripts/git-hooks
@@ -13,6 +15,13 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$here/../.." && pwd
     && git diff --cached --name-only -- README.md knowledge/blog docs | grep -q .; then
   "$here/../site.py" --check >&2 || {
     echo "refused: docs/ lags README.md or knowledge/blog/; run ./scripts/site.py and stage docs/" >&2
+    exit 1
+  }
+fi
+record=$(python3 -c 'import json; print(json.load(open("workspace.json")).get("user_decisions", ""))' 2>/dev/null)
+if [ -n "$record" ] && git diff --cached --name-only -- "$record" | grep -q .; then
+  WORKSPACE_ROOT=$(git rev-parse --show-toplevel) "$here/../decision-lookup.py" --check >&2 || {
+    echo "refused: $record breaks its format; fix each line above" >&2
     exit 1
   }
 fi

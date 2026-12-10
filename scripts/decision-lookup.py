@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
 # NOT AUDITED — AI-generated tooling. Review before executing in any privileged context.
-"""Print the entries of the user's decision record that cover a question, best first.
+"""Print the entries of the user's decision record a question may concern, for the agent to judge.
 
-    decision-lookup.py [--project <name>] <question>...
+    decision-lookup.py [--project <name>] <question>...   the candidates, best first
+    decision-lookup.py --check                            refuse a record that breaks the format below
+    decision-lookup.py --hook                             Stop hook: hold once a reply asking what an entry may answer
 
 The record is the file the `user_decisions` key of the consumer's workspace.json
-names, relative to the workspace root. Each entry is a `## <id> <title>` heading,
-then a `Date: <YYYY-MM-DD> · Scope: <all or a project>` line, then the user's
-own words, then a line opening on `— ` that cites their source, up to the next
-heading.
+names, relative to the workspace root. After its header, it holds entries alone,
+each exactly:
 
-An entry scoped `all` always counts; with `--project`, so does one scoped to
-that project, and without it every entry does. An entry scores one point per
-distinct word of the question its title or text carries, a word of three
-letters or more outside a short stop list, compared on its first five letters
-so `judges` meets `judged`; an entry sharing a single word with a question of
-several covers nothing. Ties go to the newer date. Exit 0 with the three best
-entries printed whole, 1 when none scores, 2 when the record cannot be read.
+    ## U<n> <the decision>
+    Date: <YYYY-MM-DD> · Scope: <all, or directories under projects/, comma-separated>
+
+    "<the user's own words>", as many quotes as it takes
+    — <where they came from, a Markdown link to each file quoted>
+
+A lookup keeps the entries scoped `all` or to `--project`, a directory under
+projects/, and every entry without it. It ranks them by the words each shares
+with the question, a word compared on its first five letters once a plural or a
+tense ending is cut, prints the three best whole and every other one by its
+heading, and never decides which one covers the question: the agent reads them.
+Exit 0 with entries printed, 1 when the scope holds none, 2 when the record, its
+format or the project cannot be read.
+
+--check exits 1 naming each entry whose heading, Date line, scope, quote or
+source breaks the format, a quote its linked files do not hold among them, and
+each fence or other heading after the first entry, which the lookup would
+misread. The pre-commit hook runs it on a commit staging the record.
+
+--hook reads the harness's Stop JSON. Where the reply ends on a question and an
+entry shares two words with it, it prints the entries' headings and exits 2,
+once: the agent answers from the one that covers it or says why none does.
 """
 import argparse
-import importlib.util
 import json
 import os
 import re
@@ -27,70 +41,194 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-_spec = importlib.util.spec_from_file_location('sections', os.path.join(HERE, 'sections.py'))
-sections = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(sections)
-
 STOP = set('''the and for are but not you all any can had has her was one our out his how its may who did
 yes get use why this that with from have will what when where which should would could does into than then them they
-there their about after also each more most much must only other some such were your'''.split())
-META = re.compile(r'^Date:\s*(\d{4}-\d{2}-\d{2})\s*\S?\s*Scope:\s*(.+?)\s*$')
+there their about after also each more most much must only other some such were your without before just need make
+here want like keep take give ask asked let still being been very same'''.split())
+HEAD = re.compile(r'^## (U\d+) (\S.*)$')
+META = re.compile(r'^Date: (\d{4}-\d{2}-\d{2}) · Scope: ([a-z0-9][\w.-]*(?:, [a-z0-9][\w.-]*)*)$')
+QUOTE = re.compile(r'"([^"]+)"')
+LINK = re.compile(r'\]\(([^)\s]+)\)')
+FENCE = re.compile(r'^\s*(```|~~~)')
+
+
+def stem(word):
+    for end in ('ing', 'ed', 'es', 's'):
+        if len(word) > len(end) + 2 and word.endswith(end):
+            word = word[:-len(end)]
+            break
+    return word[:5]
 
 
 def stems(text):
-    return {w[:5] for w in re.findall(r'[a-z0-9]+', text.lower()) if len(w) >= 3 and w not in STOP}
+    return {stem(w) for w in re.findall(r'[a-z0-9]+', text.lower()) if len(w) >= 3 and w not in STOP}
 
 
 def entries(text):
-    """Yield (id, date, scopes, scored text, whole entry) for each `## ` heading, a fenced one aside; the
-    scored text leaves out the Date line, the first non-blank line under the heading, and the `— ` source
-    line. A Scope may name several projects, comma-separated."""
-    lines = text.splitlines()
-    starts = [i for i, depth, _ in sections.headings(text) if depth == 2] + [len(lines)]
-    for a, b in zip(starts, starts[1:]):
-        block = lines[a:b]
-        at = next((i for i in range(1, len(block)) if block[i].strip()), None)
-        meta = META.match(block[at]) if at is not None else None
-        date, scope = (meta[1], frozenset(re.split(r'[\s,]+', meta[2]))) if meta else ('', frozenset())
-        scored = '\n'.join(line for i, line in enumerate(block)
-                           if not (meta and i == at) and not line.startswith('— '))
-        yield block[0][3:].split(' ', 1)[0], date, scope, scored, '\n'.join(block).rstrip()
+    """Yield (id, heading, date, scopes, body lines, whole entry) for each entry; the header before the first
+    `## ` line is no entry. Built for a record --check passes."""
+    block = None
+    for line in text.splitlines() + ['## end']:
+        if line.startswith('## '):
+            if block:
+                head, meta = HEAD.match(block[0]), META.match(block[1]) if len(block) > 1 else None
+                yield (head[1] if head else '', block[0], meta[1] if meta else '',
+                       set(meta[2].split(', ')) if meta else set(), block[2:], '\n'.join(block).rstrip())
+            block = [line]
+        elif block:
+            block.append(line)
 
 
-def lookup(text, question, project=None, limit=3):
-    want = stems(question)
-    hits = []
-    for eid, date, scope, scored, whole in entries(text):
-        if project and not scope & {'all', project}:
+def problems(text, base, projects):
+    """One line per way the record breaks the format, naming the entry."""
+    out, seen, started = [], set(), False
+    for n, line in enumerate(text.splitlines(), 1):
+        started = started or line.startswith('## ')
+        if FENCE.match(line):
+            out.append(f'line {n}: a fence, which the record holds none of')
+        elif started and line.startswith('#') and not HEAD.match(line):
+            out.append(f'line {n}: a heading that is no `## U<n> <decision>` entry: {line[:60]}')
+    for eid, heading, date, scopes, body, _ in entries(text):
+        name = eid or heading[:40]
+        if not eid:
             continue
-        score = len(want & stems(scored))
-        if score and score >= min(2, len(want)):
-            hits.append((score, date, eid, whole))
-    hits.sort(key=lambda h: (h[0], h[1]), reverse=True)
-    return hits[:limit]
+        if eid in seen:
+            out.append(f'{name}: a second entry with this id')
+        seen.add(eid)
+        if not date:
+            out.append(f'{name}: the line under the heading is no `Date: <YYYY-MM-DD> · Scope: <scopes>` line')
+        for s in sorted(scopes - {'all'} - projects):
+            out.append(f'{name}: scope {s} is neither `all` nor a directory under projects/')
+        words = ' '.join(l for l in body if not l.startswith('— '))
+        quotes = QUOTE.findall(words)
+        if not quotes:
+            out.append(f'{name}: no quoted words of the user')
+        sources = [l for l in body if l.startswith('— ')]
+        if not sources:
+            out.append(f'{name}: no `— ` line saying where the words came from')
+        files = [f for l in sources for f in LINK.findall(l) if '://' not in f]
+        held = ''
+        for f in files:
+            path = os.path.join(base, f.split('#')[0])
+            if not os.path.isfile(path):
+                out.append(f'{name}: the source {f} is no file')
+            else:
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    held += ' ' + f.read()
+        held = ' '.join(held.split())
+        for q in quotes if files else []:
+            if ' '.join(q.split()) not in held:
+                out.append(f'{name}: "{q[:50]}" is in none of its linked sources')
+    return out
+
+
+def lookup(text, question, project=None):
+    """(score, date, id, heading, whole) for every entry in scope, best first."""
+    want = stems(question)
+    found = []
+    for eid, heading, date, scopes, body, whole in entries(text):
+        if project and not scopes & {'all', project}:
+            continue
+        found.append((len(want & stems(heading + ' ' + ' '.join(l for l in body if not l.startswith('— ')))),
+                      date, eid, heading, whole))
+    return sorted(found, key=lambda h: (h[0], h[1]), reverse=True)
+
+
+def root():
+    return subprocess.run([os.path.join(HERE, 'workspace-root'), sys.argv[0]], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def record():
+    """(record path, its text, the directories under projects/)."""
+    base = root()
+    with open(os.path.join(base, 'workspace.json')) as f:
+        path = os.path.join(base, json.load(f)['user_decisions'])
+    with open(path) as f:
+        text = f.read()
+    proj = os.path.join(base, 'projects')
+    return path, text, {d for d in os.listdir(proj) if os.path.isdir(os.path.join(proj, d))} if os.path.isdir(proj) else set()
+
+
+def last_reply(transcript):
+    """The text of the transcript's last assistant reply, tool calls and side chains aside."""
+    reply = ''
+    for raw in open(transcript, encoding='utf-8', errors='replace'):
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get('isSidechain') or row.get('type') != 'assistant':
+            continue
+        content = (row.get('message') or {}).get('content')
+        if isinstance(content, list):
+            content = '\n'.join(x.get('text', '') for x in content if isinstance(x, dict) and x.get('type') == 'text')
+        if isinstance(content, str) and content.strip():
+            reply = content
+    return reply
+
+
+def question(reply):
+    """The reply's last two non-blank lines where one ends on a question mark, markup aside, else ''."""
+    lines = [l.rstrip(' *_`)>') for l in reply.splitlines() if l.strip()][-2:]
+    return ' '.join(lines) if any(l.endswith('?') for l in lines) else ''
+
+
+def hook():
+    try:
+        event = json.load(sys.stdin)
+        if event.get('stop_hook_active') or not event.get('transcript_path'):
+            return 0
+        asked = question(last_reply(event['transcript_path']))
+        if not asked:
+            return 0
+        _, text, _ = record()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+        return 0
+    hits = [h for h in lookup(text, asked) if h[0] >= 2][:3]
+    if not hits:
+        return 0
+    print('This reply ends on a question the user may already have answered in the decision record: '
+          + '; '.join(h[3][3:] for h in hits) + '. Read them with skills/scripts/decision-lookup.py, then answer'
+          ' from the one that covers the question and cite its id on the `Decided:` line, or say in one line why'
+          ' none does, per *Consent* in skills/consent.md.', file=sys.stderr)
+    return 2
 
 
 def main():
+    if sys.argv[1:] == ['--hook']:
+        return hook()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--project')
-    ap.add_argument('question', nargs='+')
+    ap.add_argument('--check', action='store_true')
+    ap.add_argument('question', nargs='*')
     args = ap.parse_args()
     try:
-        root = subprocess.run([os.path.join(HERE, 'workspace-root'), sys.argv[0]], capture_output=True, text=True,
-                              check=True).stdout.strip()
-        with open(os.path.join(root, 'workspace.json')) as f:
-            path = os.path.join(root, json.load(f)['user_decisions'])
-        with open(path) as f:
-            text = f.read()
+        path, text, projects = record()
     except (subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
         print(f'decision-lookup: no decision record read: {getattr(e, "stderr", None) or e!r}', file=sys.stderr)
-        sys.exit(2)
+        return 2
+    if args.check:
+        found = problems(text, os.path.dirname(path), projects)
+        for p in found:
+            print(f'{os.path.basename(path)}: {p}')
+        return 1 if found else 0
+    if not args.question:
+        ap.error('a question, or --check')
+    if args.project and args.project not in projects:
+        print(f'decision-lookup: no directory {args.project} under projects/, the names a Scope takes', file=sys.stderr)
+        return 2
     hits = lookup(text, ' '.join(args.question), args.project)
     if not hits:
-        print(f'decision-lookup: no entry of {path} covers this; ask, and record the answer', file=sys.stderr)
-        sys.exit(1)
-    for score, _, _, whole in hits:
-        print(f'{whole}\n\n(score {score})\n')
+        print(f'decision-lookup: no entry of {path} is in scope; ask, and record the answer', file=sys.stderr)
+        return 1
+    for score, _, _, _, whole in hits[:3]:
+        print(f'{whole}\n\n(shares {score} words with the question)\n')
+    if hits[3:]:
+        print('Every other entry in scope:\n' + '\n'.join(h[3] for h in hits[3:]))
+    print('\nThese are candidates: take one only where it answers the question, and cite its id.')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

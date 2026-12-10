@@ -27,7 +27,10 @@ you run in a sandbox holding none, and return one report to it.
   searches of *Disclosures and older defects* in `skills/review.md` among
   them, in the report for the session to run.
 - Answer *Design first* in `skills/review.md`: the session answered it before the run.
-- Name a model, AI or an assistant in anything the round writes.
+- Name a model, AI or an assistant in any line of the draft that posts. The
+  draft's `Model:` header, which `skills/review-comment.md` requires and which
+  posts only in the marker the session's `ai` word adds, names the models
+  `<round dir>/models.json` records.
 
 ## The round
 

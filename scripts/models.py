@@ -63,7 +63,8 @@ TIERS = ('light', 'critical')
 
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
-    model, review_cross_family the model of each code bundle's extra framing-A finder, as stages.cross_family.
+    model, the harness its profile names where not claude and its variants where the model runs off claude,
+    review_cross_family the model of each code bundle's extra framing-A finder, as stages.cross_family.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
     no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
     before."""
@@ -86,6 +87,13 @@ def review_models(review, models=None):
             review['cross_family'] = {'model': tries[0]['model'], **{k: tries[0][k] for k in ('harness', 'variants') if tries[0].get(k)}}
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
+            # A claude harness stays implicit: run-local runs a claude-* model on claude, and a stage naming none keeps
+            # its label's effort. A model off claude takes its variants, whether its profile names its harness or not.
+            harness = tries[0].get('harness')
+            if harness not in (None, 'claude'):
+                review[stage]['harness'] = harness
+            if tries[0].get('variants') and (harness not in (None, 'claude') or not tries[0]['model'].startswith('claude-')):
+                review[stage]['variants'] = tries[0]['variants']
         elif stage.rpartition('_')[2] in TIERS and isinstance(review.get(stage.rpartition('_')[0]), dict):
             continue  # a model tier's task, review_finder_light, which a runner without tiers leaves unread
         else:

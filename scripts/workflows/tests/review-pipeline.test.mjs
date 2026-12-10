@@ -539,6 +539,14 @@ test('claims runs only on +claims, one finder over the files whose claims change
   assert.match(claims[0].prompt, /Your files, in risk order, hot first: docs\/a\.md\./)
   assert.match(claims[0].prompt, /\/s\/description\.md/)
   for (const c of finds(named).filter(c => !/:claims$/.test(c.opts.label))) assert.doesNotMatch(c.prompt, /description\.md/)
+  // With no description file, on a pull request target, nothing tells the stage to fetch what the sandbox cannot reach.
+  const bare = await go(nargs({ stages, material, file_lines: b, target: 'o/r#1' }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
+  const prompts = [finds(bare).find(c => /:claims$/.test(c.opts.label)), ...bare.calls.filter(c => /^judge/.test(c.opts.label))].map(c => c.prompt)
+  assert.ok(prompts.length >= 2)
+  for (const p of prompts) {
+    assert.match(p, /No pull request description was handed to this run: read what the change does from the diff\./)
+    assert.doesNotMatch(p, /gh pr view|the comments and the review threads|has no pull request description/)
+  }
 })
 
 test('every prompt opens on the user\'s own words where the master passes them', async () => {
@@ -649,6 +657,16 @@ test('where setup keeps the cross-family model each batch takes a second judge o
   assert.equal(judges(await go(nargs({ stages: one, preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 2, 'one finder a bundle takes it')
   const docs = await go(nargs({ stages: one, file_lines: { 'docs/adr/x.md': 30 } }), critical('CONFIRMED'))
   assert.deepEqual([finds(docs).map(c => c.opts.effort), judges(docs).length], [['high'], 1], 'a change with no code runs at high and takes none')
+})
+
+test('a stage\'s own harness and variants reach its agents and never the cross-family finder or the second judge', async () => {
+  const stages = XFS()
+  for (const k of ['finder', 'verifier']) Object.assign(stages[k], { model: 'opencode/glm-5.3', harness: 'opencode', variants: ['low', 'high'] })
+  const r = await go(nargs({ stages, ...HOT }), critical('CONFIRMED'))
+  const opts = r.calls.filter(c => /^(find|judge)/.test(c.opts.label)).map(c => [nameOf(c.opts), c.opts.model, c.opts.harness, c.opts.variants])
+  assert.deepEqual(opts.filter(([l]) => /mistral|:second$/.test(l)).map(o => o.slice(1)),
+    [['mistral-large-4-0', undefined, undefined], ['mistral-large-4-0', undefined, undefined]])
+  assert.ok(opts.filter(([l]) => !/mistral|:second$/.test(l)).every(([, m, h, v]) => m === 'opencode/glm-5.3' && h === 'opencode' && v.join() === 'low,high'))
 })
 
 test('a disagreement goes to a third judge handed both verdicts and their evidence; round assemble, not the runner, reads the outcome', async () => {

@@ -33,8 +33,9 @@ def default_branch():
     """The branch GitHub serves, read from the remote and never from this checkout's HEAD: a page
     generated on a working branch links every file at a ref no reader can resolve, and the links
     404 for everyone while rendering correctly for whoever generated them."""
-    head = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--abbrev-ref', 'origin/HEAD'],
-                          capture_output=True, text=True).stdout.strip()
+    run = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--abbrev-ref', 'origin/HEAD'],
+                         capture_output=True, text=True)
+    head = run.stdout.strip() if run.returncode == 0 else ''
     return head.split('/', 1)[1] if head.startswith('origin/') else 'main'
 
 

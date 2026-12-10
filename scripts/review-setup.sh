@@ -555,10 +555,14 @@ args = {
     'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }
 if os.environ.get('CRITICAL_PATH'): args['critical_path'] = True
-# A second finder on another provider's model reads whatever tree it is shown, so the round's trees come from a bare
-# repository holding exactly the head and the merge base, which run-local.mjs requires before such a stage reads one.
+# A stage on another provider's model, the second finder or any stage whose model runs off claude, reads whatever tree
+# it is shown, so the round's trees come from a bare repository holding exactly the head and the merge base, which
+# run-local.mjs requires before such a stage reads one. A stage naming no model runs on the session's.
 xf = (cfg.get('cross_family') or {}).get('model') or ''
-if xf and not xf.startswith('claude-'):
+off_claude = lambda s: (s.get('harness') or ('claude' if (s.get('model') or model or 'claude-').startswith('claude-') else 'other')) != 'claude'
+stages_run = [s for k, s in cfg.items() if k not in ('presets', 'cross_family') and not k.startswith('_') and isinstance(s, dict)] + \
+    [s for s in ((cfg.get('presets') or {}).get(preset) or {}).values() if isinstance(s, dict)]
+if (xf and not xf.startswith('claude-')) or any(off_claude(s) for s in stages_run):
     import subprocess
     git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
     out = os.path.abspath(f'{S}/trees')
@@ -595,7 +599,8 @@ if xf and not xf.startswith('claude-'):
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, one over each code bundle, so launch under run-local.mjs' if nxf
             else f'no finder runs on {xf}: finder.second is false, so each code bundle takes one finder of the session\'s model, and {xf} judges each batch a second time, on --second-judge, so launch under run-local.mjs' if fk.get('second') is False
             else f'no finder runs on {xf}: finder.max_per_bundle {most} cuts the cross-family finder, the third of a code bundle' if most < 3
-            else f'no finder runs on {xf}: each code bundle takes one, and this round packs no code bundle')
+            else f'no finder runs on {xf}: each code bundle takes one, and this round packs no code bundle') \
+        if xf and not xf.startswith('claude-') else 'a stage runs off claude'
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review
 # notes reach them as a file of their own, cut from the --delta file alone and never from an --extra:

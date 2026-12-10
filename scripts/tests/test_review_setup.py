@@ -775,6 +775,16 @@ esac
         self.setup('--second-judge')
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['head_worktree'], str(self.head), 'a Claude second finder reads the trees as they are')
 
+    def test_any_stage_off_claude_reads_trees_from_a_bare_repository(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'j': {'model': 'opencode/glm-5.3', 'harness': 'opencode'}},
+                                                            'tasks': {'review_verifier': {'try': ['j']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        a = json.load(open(self.scratch / 'args.json'))
+        self.assertEqual(a['stages']['verifier']['harness'], 'opencode')
+        self.assertEqual(a['head_worktree'], str(self.scratch / 'trees' / 'head'))
+        self.assertIn(':: trees: a stage runs off claude;', r.stdout)
+
     def own_forge(self, tip, author='me'):
         """A forge where the pull request's author is the given login, signed in as me, its base's tip at tip."""
         b = self.dir / 'fakebin'; b.mkdir(exist_ok=True)

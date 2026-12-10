@@ -38,6 +38,18 @@ class Models(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 models.review_models(bad, {**CFG, 'tasks': tasks})
 
+    def test_a_stage_takes_its_profiles_harness_and_variants_unless_claude(self):
+        profiles = {**CFG['profiles'], 'v': {'model': 'mistral-large', 'harness': 'vibe', 'variants': ['low', 'high']}}
+        tasks = {'review_finder': {'try': ['v']}, 'review_verifier': {'try': ['a']}}
+        review = models.review_models({'finder': {}, 'verifier': {}}, {'profiles': profiles, 'tasks': tasks})
+        self.assertEqual(review, {'finder': {'model': 'mistral-large', 'harness': 'vibe', 'variants': ['low', 'high']},
+                                  'verifier': {'model': 'claude-a'}})
+        # A profile naming no harness on a model off claude still takes its variants; a claude-* one never does.
+        profiles = {**profiles, 'n': {'model': 'x/n', 'variants': ['high', 'max']}, 'c': {'model': 'claude-c', 'variants': ['high']}}
+        tasks = {'review_finder': {'try': ['n']}, 'review_verifier': {'try': ['c']}}
+        review = models.review_models({'finder': {}, 'verifier': {}}, {'profiles': profiles, 'tasks': tasks})
+        self.assertEqual(review, {'finder': {'model': 'x/n', 'variants': ['high', 'max']}, 'verifier': {'model': 'claude-c'}})
+
     def test_a_tier_task_of_a_known_stage_is_left_unread_and_blocks_no_launch(self):
         tasks = {'review_finder_light': {'try': ['a']}, 'review_finder_critical': {'try': ['a']}}
         self.assertEqual(models.review_models({'finder': {}}, {**CFG, 'tasks': tasks}), {'finder': {}})

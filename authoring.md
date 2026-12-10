@@ -406,6 +406,8 @@ count is handed over with its estimate: turns per agent, output tokens, cache
 read, cache write and minutes per round against the last measured round, as
 `./scripts/review-plan.py` projects them, and the direction of the finding
 rate, each a number and each marked estimate until the outcome table measures
-it. An estimate in output tokens alone measures the minor term,
-`./scripts/review-retro.py` printing the split per stage. A change with no
-estimate is a change nobody can judge.
+it. An estimate in output tokens alone measures the minor term:
+`./scripts/review-retro.py <workflow dir>` prints each stage's output tokens,
+cache read and cache write from a Workflow tool round's transcripts, and the
+`cost` of each call in `<round dir>/models.json` the dollars a run-local round
+billed. A change with no estimate is a change nobody can judge.

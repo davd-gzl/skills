@@ -830,7 +830,7 @@ def publish_words(cmd, cwd=None):
         # The positional arguments, past each flag and the value a value flag takes: post-replies' --head <sha>.
         pos = [x for i, x in enumerate(t[1:], 1) if not x.startswith('-') and t[i - 1] != '--head']
         # --record-read writes the body's hash into the local draft and exits before any call to GitHub.
-        if name == 'post-fix.sh' and '--record-read' in t:
+        if name == 'post-fix.sh' and '--record-read' in t and _is_post_fix(t[0], cwd):
             continue
         if name == 'post-replies' and len(pos) >= 2 and (norm_repo(pos[0]) in own or (
                 norm_repo(pos[0]) in standing_publish_draft() and _own_draft(norm_repo(pos[0]), pos[1]))):

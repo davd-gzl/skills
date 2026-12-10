@@ -782,6 +782,18 @@ def _post_fix_opens_pr(cmd, cwd, repos):
     return bool(heads) and all(m and norm_repo(m.group(1).decode()) in repos for m in heads)
 
 
+def _post_fix_alone_opens_pr(cmd, cwd):
+    """Whether a post-fix.sh segment of cmd, alone on its line and by the workspace's path, would open a pull request
+    the standing word covers: one chained with other commands, or a copy in a worktree, say."""
+    repos = (standing_publish() - every_change_repos()) | standing_publish_draft()
+    for t in _segments(cmd, cwd=cwd):
+        if len(t) >= 2 and t[0] in ('cd', 'pushd'):
+            cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
+        elif os.path.basename(t[0]) == 'post-fix.sh' and _post_fix_opens_pr(' '.join([_post_fix_script()] + t[1:]), cwd, repos):
+            return True
+    return False
+
+
 def _edits_beyond_body(t):
     """Whether a gh pr edit sets anything but the body: a flag's value, `-` for stdin among them, is skipped."""
     free, i = ('--body', '-b', '--body-file', '-F', '-R', '--repo'), 3
@@ -1255,13 +1267,8 @@ def refusal(cmd, payload):
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
     for need in needs:
         if not any(gives(text, w) for w in need):
-            # A post-fix.sh line the standing word would cover but for the script's path: a copy in a worktree, say.
-            line = POST_FIX_LINE.fullmatch(cmd.strip())
-            fixed = line and _post_fix_script() + cmd.strip()[line.end(1):]
-            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path.'
-                    if fixed and os.path.basename(line.group(1)) == 'post-fix.sh' and _post_fix_opens_pr(
-                        fixed, payload.get('cwd'), (standing_publish() - every_change_repos()) | standing_publish_draft())
-                    else '')
+            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path '
+                    'on a line of its own: no cd, &&, ; or pipe.' if _post_fix_alone_opens_pr(cmd, payload.get('cwd')) else '')
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
                     f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
     for repo, forced, deleted, ready, own_head, default in pushes:

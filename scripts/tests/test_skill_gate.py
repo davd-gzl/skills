@@ -536,6 +536,25 @@ class PublishWordsEdges(PublishWords):
         self.assertEqual(rc, 2)
         self.assertNotIn('alone', err, 'no hint where the standing word would not cover it either')
 
+    def test_a_chained_post_fix_names_the_line_it_needs(self):
+        # The standing word covers post-fix.sh alone on its line; a chain is refused, and the refusal says why.
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_publish': ['me/fork']}))
+        (self.root / 'scripts').mkdir(exist_ok=True)
+        (self.root / 'scripts' / 'post-fix.sh').write_text('#!/bin/sh\n')
+        change, other = self.root / 'change', self.root / 'other'
+        for d, repo in ((change, 'me/fork'), (other, 'other/repo')):
+            d.mkdir()
+            (d / 'pr-body.md').write_text(f'Target: https://github.com/{repo}/compare/main...me:fork:b?expand=1\n')
+        for cmd, cwd in ((f'cd {self.root}; ./scripts/post-fix.sh {change} --pr-only 2>&1 | tail -3', str(change)),
+                         (f'./scripts/post-fix.sh {change} --record-read && ./scripts/post-fix.sh {change} --pr-only', None),
+                         (f'(cd {self.root} && ./scripts/post-fix.sh change --pr-only)', str(other))):
+            rc, err = self.hook(cmd, cwd=cwd)
+            self.assertEqual(rc, 2, cmd)
+            self.assertIn(f'{self.root}/scripts/post-fix.sh alone, run by that path on a line of its own', err, cmd)
+        rc, err = self.hook(f'cd {self.root}; ./scripts/post-fix.sh {other} --pr-only | tail -3')
+        self.assertEqual(rc, 2)
+        self.assertNotIn('alone', err, 'no hint where the line alone would wait for the word too')
+
     def test_an_issue_on_an_own_repository_that_is_no_fork_goes_up_without_post(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'me'}}}))
         forks = {'repos/me/app': 'false\n', 'repos/me/fork': 'true\n'}

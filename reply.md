@@ -51,7 +51,7 @@ All good
 - Above a word that pushes, one `Confidence:` line: how sure this session is, out of 10, that what goes out is right, and each part going out that no command this session checked.
 - Handing over a reviewer's comments gives each `problem n/10, fix n/10`: that the problem is real, and that the fix applied for it is right.
 - A table the user asks for gives each row what it takes to understand it without opening anything else. A table of their pull requests lists every draft, one row each, with every link needed to open it, ordered by severity, then by the shorter review.
-- When the user ends the session, with `pause`, a goodbye or `retro`, a `Retro:` block names what slowed the session, what worked, and the one change for next time.
+- When a reply ends `All good`, or the user ends the session with `pause`, a goodbye or `retro`, a `Retro:` block names what slowed the session, what worked, and the one change for next time.
 - The last line is `All good`, or `Not all good` and what failed, went unchecked or was left undone; a choice waiting on the user alone, asked above, still ends `All good`.
 
 ## Links

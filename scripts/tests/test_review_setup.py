@@ -854,6 +854,17 @@ esac
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('own-PR loop: round 2 of at most 5', r.stdout)
 
+    def test_the_cap_counts_the_change_s_loop_rounds_in_another_slug(self):
+        # Four marked rounds filed under another slug, each draft linking the pull request, and one in this slug.
+        other = self.root / 'projects' / 'demo' / 'reviews' / 'older'
+        for k in range(1, 5):
+            d = other / f'{k}-abcdef{k}'; d.mkdir(parents=True); (d / 'loop').write_text('')
+            (d / 'comment_m.md').write_text('[PR](https://github.com/o/r/pull/7)\n')
+        self.earlier(1)
+        r = self.own_round(2)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('round 6', r.stderr)
+
     def test_a_loop_round_without_a_round_dir_is_refused(self):
         env = self.own_forge(git(self.head, 'rev-parse', 'HEAD~1'))
         r = self.setup('--repo', 'o/r', '--target', '7', '--loop', env=env)

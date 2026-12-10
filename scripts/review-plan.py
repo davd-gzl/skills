@@ -19,8 +19,9 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector, once every finder returns, grouping the candidates naming one defect; and a judge per
-batch, a file's candidates sharing one up to verifier.batch whichever finder raised them. The master runs
+runner's label; a reflector, grouping the candidates naming one defect; and a judge a bundle, its candidates in file order, a bundle split where its code files
+pass verifier.budget_lines, and the cross-family finders' tail cut the same way, each count read from the
+runner's own plan_only return. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
 _baseline.draft_min. The judge's wave over the other bugs it reports is not priced, until a round of this runner
 measures it. A finder's turns, context and output are the baseline's whatever its bundle's lines, and the projection
@@ -253,7 +254,11 @@ def main():
         held = set(cfg.get(stage) or {}) | {x for p in cfg.get('presets', {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
             print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
-        cfg.setdefault(stage, {})[key] = parse(v)
+        val = parse(v)
+        # JSON holds no inf or nan: json.dumps would write a bare Infinity the runner's JSON.parse rejects.
+        if any(isinstance(x, float) and not math.isfinite(x) for x in (val if isinstance(val, list) else [val])):
+            print(f'review-plan: --set {k}={v}: JSON holds no inf or nan; give a finite number', file=sys.stderr); sys.exit(2)
+        cfg.setdefault(stage, {})[key] = val
     # The default config is the skills repository's own, public file: --write saves only to a consumer's copy.
     if write and os.path.realpath(path) == os.path.realpath(os.path.join(HERE, 'workflows', 'review-pipeline.json')):
         sys.exit('review-plan: --write saves to the config --config names, never the skills repository\'s own '
@@ -303,14 +308,18 @@ def main():
     sections_json = json.load(open(sections_file)) if sections_file and os.path.exists(sections_file) else {}
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
-    pack_of = lambda c: finders(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
+    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
+    pack_of = lambda c: plan_of(c)[0]
+    # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
+    # cross-family finders' tail.
+    judged = lambda c: plan_of(c)[1]
     if compare:
         print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
             c = apply(json.loads(json.dumps(cfg)), name); c['_suite_min'] = suite_min; p = pack_of(c)
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p))[1:]
+            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), off=off_critical(c, p), bundles=judged(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
         return
@@ -331,8 +340,8 @@ def main():
     cfg['_suite_min'] = suite_min
     packing = pack_of(cfg)
     n1 = len(packing); off = off_critical(cfg, packing)
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off)
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off)
+    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, off=off, bundles=judged(cfg))
+    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, off=off, bundles=judged(cfg))
     b = cfg.get('_baseline', {})
     print('| Stage | Model | Effort | Knob | Reads | Agents |')
     print('| --- | --- | --- | --- | --- | --- |')
@@ -368,7 +377,8 @@ def main():
     if not m:
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
         print('No target: this prices the preset on no diff, never a pull request. A target\'s price is --diff <worktree> <base> <head>.')
-    if low and low[1] < agents:
+    # One judge a bundle holds the floor's agents at the ceiling's on any diff with code, so the floor shows by its output.
+    if low and low[2] < out:
         print(f'That is the ceiling, every finder returning what the measured round\'s did. The floor, one candidate per finder, is {low[1]} agents, ~{low[2] // 1000}k output, ~{low[5] // 1000000}M cache read, {clock(low[4])} min: a diff with material for one bundle lands there, and the judge rows above are the count it cannot fill.')
     if minutes[1] > minutes[0]:
         print(f"The clock is a range: the low end is model time alone, the high end adds {suite_min} min of suite per run-shaped candidate the judge reruns. A round whose judge runs no suite lands at the low end.")
@@ -393,146 +403,57 @@ def apply(cfg, preset):
 
 
 
-def finders(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
-    """The finders review-pipeline.js packs, mirrored here so the plan and the runner count the same: the changed code
-    cut into bundles as its cutBundles() cuts them, two finders a bundle, one on light, and a cross-family one on a
-    critical bundle, one holding a hot file or any bundle with code under critical_path; claims runs only on +claims,
-    one finder over material.claim_files; page has a finder of its own; one finder per topic group and per loose topic.
-    Each finder carries the runner's label, and a code finder its bundle, whether that bundle is critical, and its framing."""
-    f = cfg.get('finder', {}); allowed = f.get('angles')
+# The runner's plan_only mode run with no agent: it cuts the bundles, packs the finders and counts the judges' batches,
+# and returns them, so the plan prices what the runner runs rather than a copy of it.
+RUN_PLAN = """
+const fs = require("fs"); const A = JSON.parse(fs.readFileSync(0, "utf8"));
+const src = fs.readFileSync(process.argv[1], "utf8").replace(/^export const meta/m, "const meta");
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const none = () => { throw new Error("plan_only launches no agent") };
+new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src)(A, none, none, none, () => {}, () => {}, none)
+  .then(r => process.stdout.write(JSON.stringify(r)), e => { process.stderr.write(String((e && e.stack) || e)); process.exit(1) });
+"""
+_PLANS = {}
+
+
+def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
+    """(packing, judges): the finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
+    finder with its bundle, whether that bundle is critical, its slot and its framing; and how many judges' batches it
+    cuts at the ceiling, a candidate on every changed code file and the cross-family tail. Read from the runner's
+    plan_only return, run on the config and the risk table as setup hands them to it."""
     rows = {x['path']: x for x in (risk or {}).get('files', []) if isinstance(x, dict) and 'path' in x}
-    # The changed files, the runner's DIFF_FILES: the risk table's, a generated file and one only the catalog's
-    # ## Excluded owns aside, since no finder reads either.
-    risk_files = [x for x in rows if rows[x].get('kind') != 'generated' and x not in excluded]
-    bundles = [{'id': 1, 'files': risk_files, 'added': (m or {}).get('added_lines', 0), 'deleted': (m or {}).get('deleted_lines', 0)}]
-    rank = {'hot': 0, 'warm': 1, '': 2, 'cold': 3}
-    bundles = sorted(bundles, key=lambda b: (rank.get(b.get('tier') or '', 2), b.get('id', 0)))
-    is_test = lambda x: rows[x].get('kind') == 'test' if x in rows and rows[x].get('kind') else bool(TEST_FILE.search(x))
-    is_doc = lambda x: bool(DOC_FILE.search(x))
-    # A file only the catalog's ## Excluded owns is read by no finder, like a generated one, as in the runner.
-    is_code = lambda x: not is_test(x) and not is_doc(x) and (rows.get(x) or {}).get('kind') != 'generated' and x not in excluded
-    def code_lines(b):
-        fs = b.get('files', [])
-        if fs and all(x in rows for x in fs): return sum(rows[x].get('added', 0) + rows[x].get('deleted', 0) for x in fs if is_code(x))
-        return round((b.get('added', 0) + b.get('deleted', 0)) * sum(1 for x in fs if is_code(x)) / max(1, len(fs)))
-    # The tests ride with their code, as the runner's attachTests() does.
-    def depth(a, b):
-        n = 0
-        for p, q in zip(a.split('/') if a else [], b.split('/') if b else []):
-            if p != q: break
-            n += 1
-        return n
-    tested = lambda p: re.sub(r'(^|/)(tests?|testdata)(/.*)?$', '', os.path.dirname(p))
-    homes = [b for b in bundles if any(is_code(x) for x in b.get('files', []))]
-    into = {id(b): {**b, 'files': list(b.get('files', [])), 'sources': [b]} for b in homes}
-    out_b = []
-    for b in bundles:
-        fs = b.get('files', [])
-        if id(b) in into: out_b.append(into[id(b)]); continue
-        if homes and fs and all(is_test(x) for x in fs):
-            score = lambda h: max(depth(tested(t), os.path.dirname(c)) for t in fs for c in h['files'] if is_code(c))
-            g = into[id(max(homes, key=lambda h: (score(into[id(h)]), -homes.index(h))))]
-            g['files'] += fs; g['sources'].append(b)
-            if isinstance(g.get('angles'), list): g['angles'] = sorted(set(g['angles']) | set(b['angles'] if isinstance(b.get('angles'), list) else []))
-            continue
-        out_b.append({**b, 'sources': [b]})
-    for g in out_b: g['code_lines'] = sum(code_lines(s) for s in g['sources'])
-    has = lambda a: (a not in ('catalog', 'design') or (a == 'catalog' and catalog)) if not m else {'design': False, 'claims': m.get('prose_lines', 0) > 0 or m.get('doc_files', 0) > 0,
-        'removed': m.get('deleted_lines', 0) > 0, 'rollout': m.get('rollout_files', 0) > 0, 'page': m.get('page_files', 0) > 0, 'catalog': bool(catalog), **{c: m.get('added_lines', 0) > 0 for c in CODE_ANGLES}}.get(a, True)
-    ok_angle = lambda a: (allowed is None or a in allowed) and has(a)
-    kind = lambda a: a if a in ('claims', 'page') else 'code'
-    # The catalog's touched sections, round sections' output: the catalog angle runs only where one has a line.
-    touched = [s for s in (sections or []) if s.get('lines')]
-    def angles(b):
-        mat = {('craft' if a == 'refactor' else a) for a in b['angles']} if isinstance(b.get('angles'), list) else None
-        ok = lambda a: (bool(touched) if a == 'catalog' else any(is_code(x) for x in b.get('files', [])) if a in CODE_ANGLES
-                        else mat is None or a in mat or a in ('lines', 'reach'))
-        return [a for a in ANGLES if ok_angle(a) and kind(a) != 'claims' and ok(a)]
-    cells = [(a, g) for g in out_b for a in angles(g)]
-    # The claims angle runs only where the user names it, +claims in finder.angles: one finder over the files whose
-    # comments, docs or test headers the diff changes.
-    diff_files = sorted({x for b in bundles for x in b.get('files', [])})
-    claim_files = [x for x in (m or {}).get('claim_files', []) if x in diff_files] if m and isinstance(m.get('claim_files'), list) else [x for x in diff_files if is_doc(x) or is_test(x)]
-    if (allowed is None or 'claims' in allowed) and claim_files:
-        cells.append(('claims', {'id': 'claims', 'files': claim_files, 'code_lines': 0}))
-    # The bundles, as the runner's cutBundles() cuts them: the changed code files by directory, merged in path order up
-    # to finder.bundle_lines, a change under it one bundle and a directory over it split by file, tests and docs riding
-    # with the bundle whose code shares the longest directory. Each bundle takes framings A and B, and a critical one,
-    # holding a hot file, B checking its bounds and one more on the cross-family model, which only setup's config names;
-    # light one finder a bundle, on both framings. Claims and page one finder each.
-    second = (cfg.get('finder') or {}).get('second') is not False
-    cap = bundle_cap(f); most = int(f.get('max_per_bundle') or 5)
+    texts = [f'topic{i + 1}' for i in range(max([topics] + [i + 1 for g in groups for i in g['topics']]))]
+    args = {'target': 'plan', 'repo': 'plan', 'sha': 'head', 'base_sha': 'base', 'head_worktree': '/plan/head', 'base_worktree': '/plan/base',
+            'round_dir': '/plan/round', 'scratch': '/plan/work', 'diff_file': '/plan/diff.md', 'diff_file_blank': '/plan/diff-blank.md',
+            'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
+            # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
+            **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
+            'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
+            'file_kinds': {x: r['kind'] for x, r in rows.items() if r.get('kind')},
+            'risk': {t: (risk or {}).get(t) or [x for x, r in rows.items() if r.get('tier') == t] for t in ('hot', 'warm', 'cold')},
+            'sections': {'sections': list(sections or []), 'excluded': sorted(excluded or [])}, 'critical_path': bool(critical_path),
+            **({'catalog': '/plan/catalog.md'} if catalog else {}), **({'topics': texts} if texts else {}),
+            **({'topic_groups': [{'group': g['group'], 'topics': [texts[i] for i in g['topics']]} for g in groups]} if groups else {})}
+    key = json.dumps(args, sort_keys=True)
+    if key not in _PLANS:
+        r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js')], input=key,
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f'review-plan: the runner\'s plan_only run failed: {r.stderr.strip()[-600:]}')
+        _PLANS[key] = json.loads(r.stdout)
+    got = _PLANS[key]
+    if not got.get('plan_only'):
+        sys.exit(f'review-plan: the runner stopped before its plan: {json.dumps(got)[:300]}')
     xf = (cfg.get('cross_family') or {}).get('model')
-    est = {x: (b.get('added', 0) + b.get('deleted', 0)) / max(1, len(b.get('files', []))) for b in bundles for x in b.get('files', [])}
-    lines_of = lambda x: rows[x].get('added', 0) + rows[x].get('deleted', 0) if x in rows else -(-est.get(x, 0) // 1)
-    files_all = list(dict.fromkeys(x for b in bundles for x in b.get('files', [])))
-    code = sorted(x for x in files_all if is_code(x))
-    if sum(lines_of(x) for x in code) <= cap: cut = [code]
-    else:
-        cut, cur, n = [], [], 0
-        def close():
-            nonlocal cur, n
-            if cur: cut.append(cur)
-            cur, n = [], 0
-        for d in dict.fromkeys(os.path.dirname(x) for x in code):
-            ds = [x for x in code if os.path.dirname(x) == d]; size = sum(lines_of(x) for x in ds)
-            if size > cap:
-                close()
-                for x in ds:
-                    if n + lines_of(x) > cap: close()
-                    cur.append(x); n += lines_of(x)
-                close(); continue
-            if n + size > cap: close()
-            cur += ds; n += size
-        close()
-    cut = cut or [[]]
-    cut_bundles = [{'id': i + 1, 'code': g, 'files': list(g)} for i, g in enumerate(cut)]
-    for x in files_all:
-        if is_code(x): continue
-        anchor = tested(x) if is_test(x) else os.path.dirname(x)
-        max(cut_bundles, key=lambda u: (max([depth(anchor, os.path.dirname(c)) for c in u['code']] or [-1]), -u['id']))['files'].append(x)
-    def group_name(files):
-        dirs = list(dict.fromkeys(os.path.dirname(x) for x in files))
-        if not dirs: return 'all'
-        parts = [d.split('/') if d else [] for d in dirs]
-        n = 0
-        while all(n < len(p) and p[n] == parts[0][n] for p in parts): n += 1
-        return re.sub(r'[^a-z0-9-]+', '-', ('-'.join(parts[0][:n][-2:]) or 'root').lower())
-    code_on = not isinstance(allowed, list) or any(a not in ('claims', 'page') for a in allowed)
-    out = []
-    for u in cut_bundles if code_on else []:
-        critical = bool(u['code']) and (critical_path or any((rows.get(x) or {}).get('tier') == 'hot' for x in u['code']))
-        slots = (['A', 'B'] + (['A:xf'] if xf and critical else [])) if second and u['code'] else ['AB']
-        name = group_name(u['code'])
-        # The runner's checksBounds(): B, or the one finder on light, takes the bound angle on a critical bundle.
-        framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
-        # The label's angles for the slot, as the runner's slotWord writes them.
-        cat = bool(catalog) and (not isinstance(allowed, list) or 'catalog' in allowed) and any(set(s.get('files', [])) & set(u['files']) for s in touched)
-        def angles(s):
-            bounds = critical and s in ('B', 'AB')
-            reads = cat and (bounds or (s in ('A', 'AB') and not critical))
-            return '+'.join({'A': ['lines', 'removed'], 'B': ['reach'], 'AB': ['lines', 'removed', 'reach'], 'A:xf': ['lines', 'removed']}[s] + (['bounds'] if bounds else []) + (['catalog'] if reads else []))
-        word = {s: f'{s}-{angles(s)}' for s in ('A', 'B', 'AB')}
-        word['A:xf'] = re.split(r'[-_]', str(xf))[0] + f'-A-{angles("A:xf")}'
-        for s in slots[:most]:
-            out.append({'kind': 'code', 'cells': [(s, u['id'])], 'files': u['files'], 'lines': sum(lines_of(x) for x in u['code']), 'group': name, 'slot': s,
-                        'word': word[s], 'bundle': u['id'], 'critical': critical, 'framing': framing[s] + (', bound angle' if critical and s in ('B', 'AB') else '')})
-    for k in ('claims', 'page'):
-        us = [(a, b) for a, b in cells if kind(a) == k]
-        if not us: continue
-        srcs = list({id(b): b for _, b in us}.values())
-        out.append({'kind': k, 'cells': [(a, b.get('id')) for a, b in us], 'files': list(dict.fromkeys(x for b in srcs for x in b.get('files', []))),
-                    'lines': 0, 'group': 'all', 'slot': k})
-    taken = {}
-    def uniq(base):
-        taken[base] = taken.get(base, 0) + 1
-        return base if taken[base] == 1 else f'{base}-{taken[base]}'
-    for p in out: p['label'] = uniq(f'find:{p["group"]}:{p.get("word", p["slot"])}')
-    bound = [{'kind': 'bound', 'cells': [(f'topic{i + 1}', None) for i in g['topics']], 'files': [], 'lines': 0,
-              'label': uniq(f'find:bound-{k + 1}:' + '+'.join(f'topic{i + 1}' for i in g['topics']))} for k, g in enumerate(groups)]
-    grouped = {i for g in groups for i in g['topics']}
-    loose = [{'kind': 'topic', 'cells': [(f'topic{i + 1}', None)], 'files': [], 'lines': 0, 'label': uniq(f'find:topic:topic{i + 1}')} for i in range(topics) if i not in grouped]
-    return bound + out + loose
+    framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}'}
+    packing = [{**f, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
+               for f in got['finders']]
+    return packing, got['judges']
+
+
+def finders(*a, **k):
+    """The finders the runner packs, per runner_plan."""
+    return runner_plan(*a, **k)[0]
 
 
 def rate_key(model):
@@ -569,7 +490,7 @@ def off_critical(cfg, packing):
     return sum(1 for p in packing if p['kind'] == 'code' and not p['critical'])
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0):
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, off=0, bundles=1):
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
     off is how many of the nfinders run at finder.effort_off_critical, the rest at finder.effort."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
@@ -589,12 +510,19 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
-    batch = int(v.get('batch') or 3)
-    judges = -(-n // batch) if n else 0  # the fewest judges, every candidate's file shared; one file per candidate is n
+    # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
+    # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
+    # Read as the runner's JUDGE_CANDS reads it: any value Number() makes positive and finite, floored, never under one.
+    bc = v.get('budget_candidates')
+    if isinstance(bc, dict): bc = bc.get(run_on(v), bc.get('default'))  # a map read at the verifier's model, as the runner does
+    try: cap = float(bc or 0)
+    except (TypeError, ValueError): cap = 0
+    by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
+    judges = min(n, max(1, bundles, by_cap)) if n else 0
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v), v['effort'], f'a reflector, then a judge per batch of up to {batch} candidates of one file, each run on its own',
+        ('verifier', run_on(v), v['effort'], 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
@@ -610,12 +538,18 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # spends opening its context and reading its rules, about two fifths of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
-    # The chain is the finders with their runs, the reflector, the judge, then the master's draft, none on an own pull
-    # request; the reflector's minutes are unmeasured and counted as none.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * 0.5) * scale
+    # The chain is the finders with their runs, then the judges, which the runner starts only once the reflector returns,
+    # so the reflector and then the slowest judge overlap no finder, then the master's draft, none on an own pull request.
+    # The reflector is priced as reflector_min, else as one more verifier span: an upper bound until a reflector is
+    # measured.
+    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
+                     + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
-    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another.
-    minutes_high = minutes + min(runs, batch) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
+    # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
+    # hold that many run-shaped ones.
+    most = max(1, math.floor(cap)) if cap > 0 and math.isfinite(cap) else runs  # the cap by_cap reads, as JUDGE_CANDS does
+    minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)

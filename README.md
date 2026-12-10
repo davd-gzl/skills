@@ -293,7 +293,7 @@ Every chat reply takes [`short-form.md`](short-form.md). Its wording won a
 blind comparison, kept in [`archive/chat-register/`](archive/chat-register/):
 several candidate wordings, no rule at all and the caveman plugin each answered
 that plugin's own prompts, and a judge who could not see which was which
-ranked the answers.
+ranked the answers. Its bullets were cut to the core rules since, unmeasured.
 
 [`scripts/reply-check.py`](scripts/reply-check.py) measures a reply or a
 transcript after the fact. It prints the words, the articles per hundred and

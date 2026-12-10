@@ -521,7 +521,9 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
     # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
     # Read as the runner's JUDGE_CANDS reads it: any value Number() makes positive and finite, floored, never under one.
-    try: cap = float(v.get('budget_candidates') or 0)
+    bc = v.get('budget_candidates')
+    if isinstance(bc, dict): bc = bc.get(run_on(v), bc.get('default'))  # a map read at the verifier's model, as the runner does
+    try: cap = float(bc or 0)
     except (TypeError, ValueError): cap = 0
     by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
     judges = min(n, max(1, bundles, by_cap)) if n else 0

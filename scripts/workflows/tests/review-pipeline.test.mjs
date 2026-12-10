@@ -229,13 +229,16 @@ test('no judge starts before the reflector returns; one judge takes a bundle\'s 
   assert.deepEqual(r.result.group_sizes, [7], 'one bundle, pkg/c.go outside the diff joining it: one judge')
   assert.deepEqual(order, ['reflect', 'judge'], 'no judge launches before the reflector returns')
   const p = r.calls.find(c => /^judge/.test(c.opts.label)).prompt
-  assert.match(p, /You are the judge of 7 candidates on pkg\/a\.go, pkg\/b\.go, pkg\/c\.go[\s\S]*: pkg\/a\.go:10 [\s\S]*: pkg\/a\.go:20 [\s\S]*: pkg\/a\.go:40 [\s\S]*: pkg\/b\.go:30 [\s\S]*: pkg\/b\.go:35 [\s\S]*: pkg\/c\.go:5 [\s\S]*: pkg\/c\.go:8 /)
+  assert.match(p, /You are the judge of 7 candidates on pkg\/a\.go, pkg\/b\.go, pkg\/c\.go[\s\S]*: pkg\/a\.go:10\n[\s\S]*: pkg\/a\.go:20\n[\s\S]*: pkg\/a\.go:40\n[\s\S]*: pkg\/b\.go:30\n[\s\S]*: pkg\/b\.go:35\n[\s\S]*: pkg\/c\.go:5\n[\s\S]*: pkg\/c\.go:8\n/)
+  assert.doesNotMatch(p, /\[(A|B|reflect)\]/, 'the judge never learns who raised a candidate')
   assert.match(p, /each gets a check, a run and a verdict of its own, and a run for one never settles another/)
   assert.equal(r.result.confirmed, 7)
-  assert.deepEqual((await go(nargs(), answer)).result.group_sizes, [5, 2], 'five candidates a judge by default, a file never split under the cap')
+  assert.deepEqual((await go(nargs(), answer)).result.group_sizes, [3, 2, 2], 'three candidates a judge by default, a file never split under the cap')
+  const perModel = CFG(); perModel.verifier = { ...perModel.verifier, budget_candidates: { default: 3, 'big-judge': 7 }, model: 'big-judge' }
+  assert.deepEqual((await go(nargs({ stages: perModel }), answer)).result.group_sizes, [7], 'a map reads the cap at the verifier\'s model')
   const stages = CFG(); stages.verifier = { ...stages.verifier, budget_lines: 20 }
   const split = await go(nargs({ stages }), answer)
-  assert.deepEqual(split.result.group_sizes, [3, 4], 'a.go\'s 20 lines fill one judge; b.go starts the next, c.go\'s none ride along')
+  assert.deepEqual(split.result.group_sizes, [3, 2, 2], 'a.go\'s 20 lines fill one judge; b.go starts the next, and c.go\'s, counting no lines, pass the three-candidate cap')
   assert.equal(split.result.confirmed, 7)
   const two = await go(nargs(sizes({ 'a/x.go': 300, 'b/y.go': 300 })), ans({
     'find#1': { candidates: [cand({ file: 'a/x.go' }), cand({ file: 'b/y.go', line: 3 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
@@ -269,7 +272,7 @@ test('candidates the reflector groups as one defect are judged once, the others 
     'judge*': echo('CONFIRMED') }))
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt
-  assert.match(p, /You are the judge of candidate #1 [\s\S]*Candidate #1: pkg\/a\.go:10 \[A \+ B\][\s\S]*Finder's band: Warning\nAlso raised as #2 pkg\/a\.go:30 \[B\]: s/)
+  assert.match(p, /You are the judge of candidate #1 [\s\S]*Candidate #1: pkg\/a\.go:10\n[\s\S]*Finder's band: Warning\nAlso raised as #2 pkg\/a\.go:30: s/)
   assert.doesNotMatch(p, /same-judge/)
   const m = (index, line) => ({ index, file: 'pkg/a.go', line })
   const chained = await go(nargs(), ans({
@@ -389,7 +392,7 @@ test('the reflector reads the union once the finders return: its additions are j
   assert.match(p, /#1 pkg\/a\.go:10 \[A\] Warning: s Mechanism: m\n#2 pkg\/a\.go:20 \[B\] Warning: s Mechanism: m2/)
   assert.match(p, /Last, group the duplicates: candidates above naming the same defect/)
   assert.deepEqual(judges(r), ['judge:a.go+1:3'])
-  assert.match(r.by('judge:a.go+1:3')[0].prompt, /pkg\/z\.go:4 \[reflect\][\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
+  assert.match(r.by('judge:a.go+1:3')[0].prompt, /pkg\/z\.go:4\n[\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
   assert.ok(r.by('judge:a.go+1:3')[0].opts.schema.required.includes('other_bugs'))
   assert.equal(r.result.groups, undefined)
   assert.equal(r.result.confirmed, 3)
@@ -445,10 +448,11 @@ test('analyzer and test-check candidates reach judges like a finder\'s; on light
   const tc = [cand({ line: 20, angle: 'tests', band: 'Missing test', index: 8001, summary: 'uncovered' }), cand({ file: 'pkg/b.go', line: 5, angle: 'tests', index: 8002, summary: 'pins nothing' })]
   const r = await go(nargs({ test_candidates: tc, analyzer_candidates: [cand({ file: 'pkg/z.go', line: 7, angle: '', index: 9001 })] }), ans())
   const j = r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt).join('\n')
-  assert.match(j, /pkg\/z\.go:7 \[analyzer\]/); assert.match(j, /pkg\/a\.go:20 \[tests\]/); assert.match(j, /pkg\/b\.go:5 \[tests\]/)
+  assert.match(j, /pkg\/z\.go:7\n/); assert.match(j, /pkg\/a\.go:20\n/); assert.match(j, /pkg\/b\.go:5\n/)
+  assert.doesNotMatch(j, /\[(analyzer|tests)\]/)
   const light = await go(nargs({ preset: 'light', test_candidates: tc }), ans())
   const jq = light.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt).join('\n')
-  assert.doesNotMatch(jq, /a\.go:20/); assert.match(jq, /b\.go:5 \[tests\]/)
+  assert.doesNotMatch(jq, /a\.go:20/); assert.match(jq, /b\.go:5\n/)
 })
 
 test('only an exact duplicate merges before judging; two mechanisms on one line each get a verdict, counted per line, and each confirmed finding names its finder', async () => {

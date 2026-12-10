@@ -220,7 +220,7 @@ class Stages(unittest.TestCase):
 
     def test_a_reflector_and_a_judge_per_bundle_and_light_keeps_criticals_and_warnings_alone(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 2 + 1, 'seven candidates in one bundle, two judges at five a judge, one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'seven candidates in one bundle, three judges at three a judge, one reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')

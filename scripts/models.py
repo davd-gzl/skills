@@ -95,11 +95,13 @@ def review_models(review, models=None):
 
 def review_workspace(review, root):
     """The review pipeline's config with the consumer's workspace.json review_bundle_lines, a line count or a map from
-    model id to one, as finder.bundle_lines; unchanged where that file or key is missing."""
+    model id to one, as finder.bundle_lines, and review_budget_candidates, a candidate count or such a map, as
+    verifier.budget_candidates; unchanged where that file or key is missing."""
     path = pathlib.Path(root) / 'workspace.json'
-    lines = json.loads(path.read_text()).get('review_bundle_lines') if path.is_file() else None
-    if lines is not None:
-        review.setdefault('finder', {})['bundle_lines'] = lines
+    ws = json.loads(path.read_text()) if path.is_file() else {}
+    for key, stage, name in (('review_bundle_lines', 'finder', 'bundle_lines'), ('review_budget_candidates', 'verifier', 'budget_candidates')):
+        if ws.get(key) is not None:
+            review.setdefault(stage, {})[name] = ws[key]
     return review
 
 

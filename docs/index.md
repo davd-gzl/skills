@@ -161,7 +161,7 @@ and keeps it as a finding or refutes it.
 | `/ws:review <target>` | any change | the standard round |
 | `/ws:review heavy <target>` | code that is complex or unknown | the standard round, run by an orchestrator agent |
 
-[`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) defines each command, and `/ws:review cost`
+[`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) defines each command, and `/ws:review plan`
 prints a round's stages and projected cost for a given diff before
 anything runs.
 

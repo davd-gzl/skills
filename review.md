@@ -231,7 +231,7 @@ it, and so does a pass run after a round per *The critical pass*.
 
 - Answer from the description, its linked issue, the diff and the merge-base reproduction of step 3, and run the check that settles each doubt: the alternative tried where one run shows it.
 - A sound design gets one line in the reply, `Design: sound`, then why in one clause, and the round runs as configured.
-- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. Under `review plan` steps 1 to 3 still run and the case goes ahead of the questions. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`. On the user's own pull request nothing is held: the loop of *Own PR* applies the design the check favours, per `review/own-pr.md`.
+- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`. On the user's own pull request nothing is held: the loop of *Own PR* applies the design the check favours, per `review/own-pr.md`.
 - The user's answer to the talk ends the post a `review ai` carried, per `skills/consent.md`; the round then runs as their word sets it, a design objection they uphold reaching the stages through `--notes`.
 
 ## The run's return
@@ -351,8 +351,8 @@ links of the session's reply, per `skills/reply.md`, never mid-reply.
 ## Modes
 
 A branch, a working diff or a red CI, several targets or `review all`, a round
-measured against findings already known, and `review plan` or a request to
-simplify: read the section of `review/modes.md` the case names, at step 1.
+measured against findings already known, and a request to simplify: read
+the section of `review/modes.md` the case names, at step 1.
 
 ## Own PR
 
@@ -369,8 +369,7 @@ this is where each acts in the round.
 | `light`, `heavy` | *Presets* |
 | `ai` | the session, once the orchestrator returns, on the conditions the command's file names |
 | `all` | *Several targets* in `review/modes.md` |
-| `plan` | *Briefing and simplify* in `review/modes.md` |
+| `plan` | *Cost*: the plan and its projection, nothing run |
 | `branch` | step 10 of *Fix* in `skills/change.md` |
 | `public` | the round directory, per the command's file |
-| `cost` | *Cost*: the plan and its projection, nothing run |
 | `set <stage> <key> <value>` | *A change to the run's shape* in `skills/authoring.md` |

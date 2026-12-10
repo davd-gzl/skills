@@ -497,8 +497,10 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
     # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
     # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
-    cap = v.get('budget_candidates')
-    by_cap = -(-n // int(cap)) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap >= 1 else 1
+    # Read as the runner's JUDGE_CANDS reads it: any value Number() makes positive and finite, floored, never under one.
+    try: cap = float(v.get('budget_candidates') or 0)
+    except (TypeError, ValueError): cap = 0
+    by_cap = -(-n // max(1, math.floor(cap))) if cap > 0 and math.isfinite(cap) else 1
     judges = min(n, max(1, bundles, by_cap)) if n else 0
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
@@ -519,11 +521,15 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # spends opening its context and reading its rules, about two fifths of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
-    # The chain is the finders with their runs, the judge, then the master's draft, none on an own pull request.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15) * 0.5) * scale
+    # The chain is the finders with their runs, then the judges, which the runner starts only once the reflector returns,
+    # so the slowest judge overlaps no finder, then the master's draft, none on an own pull request.
+    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
-    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another.
-    minutes_high = minutes + (-(-runs // judges) if judges else 0) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
+    # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
+    # hold that many run-shaped ones.
+    most = int(cap) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap >= 1 else runs
+    minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)

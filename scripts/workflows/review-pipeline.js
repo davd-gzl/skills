@@ -29,7 +29,8 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, the model of each code bundle's extra finder
+//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each batch's second
+//                   judge, and of each code bundle's extra finder where finder.second is true
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -500,7 +501,7 @@ Under leads, return each place your walk met about code the change does not comp
 ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
-// Each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
+// With finder.second true, each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
 // Every finder runs at finder.effort, the word setup's --effort names.
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
 const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), effort: FINDER_EFFORT(), ...(f.xf && XF ? XF_OPTS : {}) }))

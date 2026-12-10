@@ -172,7 +172,8 @@ class Packing(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
-        self.assertEqual(judges(cap='5'), 5, 'a candidate on each of 24 files, five a judge')
+        self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
+        self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
         self.assertEqual(judges('--critical-path', env={'WORKSPACE_ROOT': str(ws)}), 2, 'the cross-family finder\'s candidates take a judge of their own')
@@ -192,7 +193,7 @@ class Stages(unittest.TestCase):
 
     def test_a_reflector_and_a_judge_per_bundle_and_light_keeps_criticals_and_warnings_alone(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 1, 'seven candidates in one bundle, one judge, one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 2 + 1, 'seven candidates in one bundle, two judges at five a judge, one reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1 + 3, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'Criticals and Warnings alone')

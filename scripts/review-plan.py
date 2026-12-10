@@ -495,8 +495,11 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     runs = n if crit_only else round(n * b.get('run_share', 0.25)); reads = n - runs
     budget = lambda s: f', tools {cfg[s]["tools"]}' if cfg.get(s, {}).get('tools') else ''
     running = min(topics, runs)  # bound finders that hold a run-shaped candidate; a framing finder runs nothing
-    # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split.
-    judges = min(n, max(1, bundles)) if n else 0
+    # One judge a batch, as the runner's batches() cuts them, the bundles passed in already split, and at least the
+    # batches verifier.budget_candidates cuts from n candidates, which the runner's ceiling of one a file never reaches.
+    cap = v.get('budget_candidates')
+    by_cap = -(-n // int(cap)) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap >= 1 else 1
+    judges = min(n, max(1, bundles, by_cap)) if n else 0
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),

@@ -16,7 +16,8 @@ carries on: a design default, a name, a shape, a reading of the request, a
 measurement, a draft, a test, the next step the request needs, a run under the
 spend ceiling in `skills/reply.md`. Take the entry of the user's decision
 record that covers it, the file the `user_decisions` key of the consumer's
-`workspace.json` names, which the consumer loads into each session, else the
+`workspace.json` names, which the consumer loads into each session, an entry
+scoped to named projects covering no question of another, else the
 code's own default, else the option the agent would recommend, and name it,
 an entry by its id, on the `Decided:` line of the reply that finishes. Once
 the steps of Invariant 12 have run, a turn ends on a question to the user only for a word or a hold

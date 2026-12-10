@@ -18,7 +18,8 @@ Samples. A status line: "Gitlink moved, push refused. Rebase onto
 the callback sees the same room either way."
 
 - The first line is the answer, after the `Done:` or `Not done:` line `skills/reply.md` opens a finished request on.
-- One idea, in the fewest lines that settle it. No recap of what was already said. Stop when it lands.
+- Give the conclusion and what waits on the user, and stop. The cause, the steps taken, what was checked and how the work went come only on `+` or when asked.
+- No recap of what was already said.
 - Never announce the reply.
 - A reply longer than one block closes with a `TL;DR:` line, one sentence carrying the finding and the word it waits on, with the status `skills/reply.md` asks for alone under it.
 - A sha, a test name or a figure stays only where the reader uses it.

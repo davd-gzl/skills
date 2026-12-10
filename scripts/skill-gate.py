@@ -277,7 +277,7 @@ COMMANDS = {
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
-    'post': {'ai': set()},
+    'post': {'ai': set(), 'all': set()},
     'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
@@ -339,7 +339,7 @@ WRAPPERS = {'timeout': ({'-s', '--signal', '-k', '--kill-after'}, 1), 'nice': ({
 
 
 SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash'}
-POST_SCRIPTS = {'post', 'post-review.sh', 'post-replies', 'post-fix.sh', 'post-pr-review.py', 'pr-body-apply'}
+POST_SCRIPTS = {'post', 'post-review.sh', 'post-replies', 'post-fix.sh', 'post-pr-review.py', 'pr-body-apply', 'renote'}
 
 
 def _names(cmd):
@@ -519,6 +519,25 @@ def _dry(tokens):
     return any(x in ('--dry-run', '--help', '-h', '--list') for x in tokens)
 
 
+# gh's built-in groups holding a verb this gate waits on: cobra reads their help flag before it runs
+# anything, where an alias or an extension takes its arguments raw. -h is the homepage on repo create
+# and repo edit, so there only --help is.
+GH_HELP_GROUPS = {'pr', 'issue', 'release', 'gist', 'repo', 'api', 'alias', 'cache', 'codespace', 'gpg-key',
+                  'label', 'project', 'run', 'secret', 'ssh-key', 'variable'}
+
+
+def _gh_help(t, r, line):
+    """Whether a gh verb only prints its help: the help flag last, after a token no flag takes as its value, no `--`,
+    and every token, read before any variable is filled, a literal the shell leaves as written: a glob, a brace, a
+    variable or a quote may become a flag taking the help flag as its value, a later `--help=false` cancels it, and
+    xargs, parallel or find -exec on the line append or substitute arguments the gate never sees."""
+    if r[0] not in GH_HELP_GROUPS or re.search(r'\b(?:xargs|parallel)\b|-exec(?:dir)?\b', line):
+        return False
+    flags = ('--help',) if (r[0], r[1]) in {('repo', 'create'), ('repo', 'edit')} else ('--help', '-h')
+    return (t[-1] in flags and '--' not in t and not t[-2].startswith('-')
+            and all(re.fullmatch(r'[A-Za-z0-9_./:%+,=@-]+', x) for x in t))
+
+
 def _git_sub(t):
     """git's subcommand, past -C <dir>, -c <k=v> and other global options."""
     i = 1
@@ -660,18 +679,18 @@ def standing_publish_draft():
         return set()
 
 
-def standing_publish_review():
-    """The repositories where a finished review round's draft goes up unasked, behind the AI marker."""
-    try:
-        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_publish_review', [])}
-    except (OSError, ValueError):
-        return set()
-
-
 def standing_issue_edit():
     """The issues, each `owner/repo#number`, whose body goes up unasked."""
     try:
         return {x.lower() for x in json.loads((root() / 'workspace.json').read_text()).get('standing_issue_edit', [])}
+    except (OSError, ValueError):
+        return set()
+
+
+def standing_issue_close():
+    """The repositories, each `owner/repo`, where an issue a merged pull request fixes closes unasked."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_issue_close', [])}
     except (OSError, ValueError):
         return set()
 
@@ -682,6 +701,21 @@ def _own_draft(repo, number):
     return bool(out) and out.split() == ['open', 'true', own_login()]
 
 
+def _own_open(repo, number):
+    """Whether a pull request is open and the user authored it; a failed read keeps the word."""
+    out = _gh_api(f'repos/{repo}/pulls/{number}', '[.state, .user.login] | map(tostring | ascii_downcase) | @tsv')
+    return bool(out) and out.split() == ['open', own_login()]
+
+
+def _pr_argument(t):
+    """The pull request a gh pr verb acts on: its own first argument, a number or a pull request URL, never a URL
+    some flag's value carries; None where it names none."""
+    r = _gh_verb(t)
+    arg = r[2] if len(r) > 2 and not r[2].startswith('-') else ''
+    m = re.fullmatch(r'(?:https://github\.com/[^/\s]+/[^/\s]+/pull/)?(\d+)', arg)
+    return m.group(1) if m else None
+
+
 def _gh_target(t):
     """The pull request or issue number a gh verb names: its URL, or its first argument that no flag takes."""
     for x in t:
@@ -690,6 +724,17 @@ def _gh_target(t):
             return m.group(1)
     r = _gh_verb(t)
     return next((x for i, x in enumerate(r) if i > 1 and x.isdigit() and not r[i - 1].startswith('-')), None)
+
+
+def _closes_listed_issue(t, cwd, line=''):
+    """Whether a gh line is `gh issue close <number> -R <repo>` alone, the repo one `standing_issue_close` names:
+    no URL, no comment and no reason, so its text goes up through `gh issue comment` and that verb's checks."""
+    repos = _gh_repos(t, cwd, line)
+    r = _gh_verb(t)
+    # gh sends -R host/owner/repo, or any repo under GH_HOST, to another host.
+    flag = [t[i + 1] for i, x in enumerate(t[:-1]) if x in ('-R', '--repo')]
+    return len(flag) == 1 and re.fullmatch(r'[\w.-]+/[\w.-]+', flag[0]) is not None and 'GH_HOST' not in line \
+        and len(r) == 3 and r[2].isdigit() and len(repos) == 1 and repos <= standing_issue_close()
 
 
 def _drafts_only(t, cwd, line=''):
@@ -703,10 +748,22 @@ def _drafts_only(t, cwd, line=''):
 POST_FIX_LINE = re.compile(r'([A-Za-z0-9_./-]+)((?: [A-Za-z0-9_./@:+,=-]+)+)(?: [12]?>&[12]| [12]?>[A-Za-z0-9_./-]+)*')
 
 
+def _post_fix_script():
+    return os.path.realpath(root() / 'scripts' / 'post-fix.sh')
+
+
+def _is_post_fix(typed, cwd):
+    """Whether typed runs the workspace's post-fix.sh from the workspace's scripts/, which it runs its helpers from:
+    never a bare name, which bash looks up on PATH, nor a link to it from another directory."""
+    path = Path(cwd or os.getcwd(), typed)
+    return '/' in typed and os.path.realpath(path) == _post_fix_script() \
+        and os.path.realpath(path.parent) == os.path.dirname(_post_fix_script())
+
+
 def _post_fix_opens_pr(cmd, cwd, repos):
     """Whether cmd is the workspace's post-fix.sh alone, opening only a pull request on one of repos."""
     line = POST_FIX_LINE.fullmatch(cmd.strip())
-    if not line or Path(cwd or os.getcwd(), line.group(1)).resolve() != (root() / 'scripts' / 'post-fix.sh').resolve():
+    if not line or not _is_post_fix(line.group(1), cwd):
         return False
     words = line.group(2).split()
     if '--issue-only' in words:
@@ -723,20 +780,6 @@ def _post_fix_opens_pr(cmd, cwd, repos):
     targets = [next((x for x in b.split(b'\n') if x.startswith(b'Target:')), b'') for b in bodies]
     heads = [re.match(rb'Target:\s*https://github\.com/([^/\s]+/[^/\s]+)/compare/', x) for x in targets]
     return bool(heads) and all(m and norm_repo(m.group(1).decode()) in repos for m in heads)
-
-
-def _sends_finished_round(t, cwd):
-    """Whether post-review.sh sends one draft with `--as-ai` its one flag, to a repository whose standing word covers a round."""
-    args = [x for x in t[1:] if not re.fullmatch(r'\d*>\S*', x)]
-    drafts = [x for x in args if x != '--as-ai']
-    if len(args) != 2 or len(drafts) != 1 or drafts[0].startswith('-'):
-        return False
-    try:
-        title = Path(cwd or os.getcwd(), drafts[0]).read_text().split('\n', 1)[0]
-    except OSError:
-        return False
-    m = re.search(r'\(https://github\.com/([^/\s]+/[^/\s]+)/pull/\d+\)', title)
-    return bool(m) and norm_repo(m.group(1)) in standing_publish_review()
 
 
 def _edits_beyond_body(t):
@@ -762,6 +805,7 @@ def publish_words(cmd, cwd=None):
     list(_segments(cmd, cwd=cwd, collect=read))
     names = _names('\n'.join([cmd] + read))
     for t in _segments(cmd, cwd=cwd):
+        raw = t
         t = [_fill(x, names) if '$' in x and not x.startswith('$(') else x for x in t]
         if len(t) >= 2 and t[0] in ('cd', 'pushd'):
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(t[1].strip('"\'')))
@@ -771,14 +815,13 @@ def publish_words(cmd, cwd=None):
         # standing_publish_draft, waits for no word, per the workspace's *Standing words*.
         if name == 'post-fix.sh' and _post_fix_opens_pr(cmd, cwd, own | standing_publish_draft()):
             continue
-        pos = [x for x in t[1:] if not x.startswith('-')]
+        # The positional arguments, past each flag and the value a value flag takes: post-replies' --head <sha>.
+        pos = [x for i, x in enumerate(t[1:], 1) if not x.startswith('-') and t[i - 1] != '--head']
         # --record-read writes the body's hash into the local draft and exits before any call to GitHub.
         if name == 'post-fix.sh' and '--record-read' in t:
             continue
-        if name == 'post-replies' and len(pos) >= 2 and norm_repo(pos[0]) in standing_publish_draft() \
-                and _own_draft(norm_repo(pos[0]), pos[1]):
-            continue
-        if name == 'post-review.sh' and _sends_finished_round(t, cwd):
+        if name == 'post-replies' and len(pos) >= 2 and (norm_repo(pos[0]) in own or (
+                norm_repo(pos[0]) in standing_publish_draft() and _own_draft(norm_repo(pos[0]), pos[1]))):
             continue
         if name in POST_SCRIPTS - {'pr-body-apply'} and not _dry(t):
             needs.append({'post', 'upload'})
@@ -787,7 +830,7 @@ def publish_words(cmd, cwd=None):
         if t[0] != 'gh':
             continue
         r = _gh_verb(t)
-        if len(r) < 2:
+        if len(r) < 2 or _gh_help(raw, r, '\n'.join([cmd] + read)):
             continue
         verb = (r[0], r[1])
         # Opening, editing, commenting on or readying a pull request on the user's own repository
@@ -829,6 +872,9 @@ def publish_words(cmd, cwd=None):
             # The fork's pull request closes unasked once the upstream one opens, per *Presenting the
             # change* in skills/change.md: a close with no comment on the user's own repository.
             continue
+        elif verb == ('issue', 'close') and _closes_listed_issue(t, cwd, cmd):
+            # An issue a merged pull request fixes closes unasked, per the Automatic list of skills/consent.md.
+            continue
         elif verb in {('pr', 'close'), ('issue', 'close')}:
             needs.append({'close'})
         elif r[1] == 'delete':
@@ -837,9 +883,12 @@ def publish_words(cmd, cwd=None):
             # A sync writes a branch of the user's repository: a push, and with --force a reset,
             # which Invariant 8 never allows.
             needs.append({'\x00never'} if '--force' in t else {'push'})
-        elif verb == ('pr', 'edit') and (_gh_repos(t, cwd, cmd) & strict or _edits_beyond_body(t)):
-            # consent.md lets an open pull request's body go up unasked; a title, a label, a reviewer or a
-            # base on it, and any change where every change takes the word, wait for post.
+        elif verb == ('pr', 'edit') and (_gh_repos(t, cwd, cmd) & strict or _edits_beyond_body(t)
+                                         or not ((n := _pr_argument(t)) and (rs := _gh_repos(t, cwd, cmd))
+                                                 and all(_own_open(r, n) for r in rs))):
+            # consent.md lets the body of the user's own open pull request go up unasked; anyone else's, a closed
+            # one, a title, a label, a reviewer or a base, and any change where every change takes the word, wait
+            # for post.
             needs.append({'post'})
         elif r[0] == 'api':
             method = None
@@ -887,15 +936,24 @@ def publish_words(cmd, cwd=None):
             # An open pull request's own body or title edit goes up unasked, per skills/consent.md.
             keys = {v.split('=', 1)[0] for v in fields}
             repo = norm_repo('/'.join(path.lstrip('/').split('/')[1:3])) if path.lstrip('/').startswith('repos/') else ''
+            candidates = {repo}
             if '{owner}' in path or '{repo}' in path:
                 here_repos = _remote_repos(cwd) if cwd else set()
                 repo = next(iter(here_repos & strict), next(iter(here_repos), ''))
-            if method == 'PATCH' and re.search(r'/pulls/(\d+|\$\{?\w+\}?)/?$', path) and keys and keys <= {'body'} \
-                    and repo not in strict:
+                # gh picks one of the remotes, so the pull request must be the user's own open one on each.
+                candidates = here_repos
+            if method == 'PATCH' and (m := re.search(r'/pulls/(\d+)/?$', path)) and keys and keys <= {'body'} \
+                    and repo not in strict and candidates and all(_own_open(x, m.group(1)) for x in candidates):
                 continue
             if method == 'PUT' and '/contents/' in path:
-                # A file written to a repository's branch is a push: free on a standing repository.
-                if repo in {norm_repo(x) for x in standing_push()}:
+                # A file written to a repository's branch is a push: free on a standing repository, but on its
+                # default branch, where no `branch` field names another, when standing_push_branches lists it.
+                # One plain `branch` field the gate can read, or the write may land on the default branch: a field read
+                # from a file, two of them, or an --input body can each name it.
+                named = [v.split('=', 1)[1] for v in fields if v.startswith('branch=')]
+                branch = named[0] if len(named) == 1 and not named[0].startswith('@') and not has_input else None
+                on_default = repo in standing_push_branches() and (not branch or branch == _default_branch(repo))
+                if repo in {norm_repo(x) for x in standing_push()} and not on_default:
                     continue
                 needs.append({'upload', 'push'})
                 continue
@@ -1065,8 +1123,10 @@ def push_targets(cmd, cwd):
             continue
         deleted = '--delete' in rest or '-d' in rest or any(x.startswith(':') for x in args[1:])
         m = re.search(r'github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$', url)
+        # --all, --branches, --tags and --mirror write branches no refspec names: none the gate can list.
+        every = any(x in ('--all', '--branches', '--tags', '--mirror') for x in rest)
         out.append((None if unsure or not m else norm_repo(f'{m.group(1)}/{m.group(2)}'), forced, deleted,
-                    pushed_branches([fill(x) for x in (args if repo_flag else args[1:])], where)))
+                    None if every else pushed_branches([fill(x) for x in (args if repo_flag else args[1:])], where)))
     for t in _segments(cmd):
         # git subtree push, and a git alias defined on the line, push where the gate cannot read.
         if t[0] == 'git' and _git_sub(t)[0] in ('subtree', 'submodule') and 'push' in t:
@@ -1083,7 +1143,7 @@ def pushed_branches(refspecs, where):
         if dst == 'HEAD':
             dst = subprocess.run(['git', '-C', where, 'symbolic-ref', '-q', '--short', 'HEAD'],
                                  capture_output=True, text=True).stdout.strip()
-        dst = dst[len('refs/heads/'):] if dst.startswith('refs/heads/') else dst
+        dst = re.sub(r'^(refs/)?heads/', '', dst)
         if not dst or dst.startswith('refs/') or re.search(r'[*$`\s]', dst):
             return None
         out.append(dst)
@@ -1098,11 +1158,25 @@ def standing_push():
 
 
 def standing_push_draft():
-    """The standing repositories whose word covers a draft pull request's branch alone: a ready one's waits for push."""
+    """The repositories whose word covers a draft pull request's branch alone: a ready one's waits for push."""
     try:
         return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_push_draft', [])}
     except (OSError, ValueError):
         return set()
+
+
+def standing_push_branches():
+    """The standing repositories whose word covers every branch but the default one."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_push_branches', [])}
+    except (OSError, ValueError):
+        return set()
+
+
+def _default_branch(repo):
+    """The repository's default branch, `main` where GitHub cannot be asked."""
+    out = _gh_api(f'repos/{repo}', '.default_branch')
+    return out.strip() if out and out.strip() else 'main'
 
 
 PR_LOOKUP_TIMEOUT = 5
@@ -1157,20 +1231,23 @@ def refusal(cmd, payload):
     if why := merge_refused(cmd, needs, payload):
         return why
     standing = {norm_repo(x) for x in standing_push()}
-    draft_only, login = standing_push_draft(), own_login()
+    draft_only, branch_only, login = standing_push_draft(), standing_push_branches(), own_login()
     pushes = []
     for r, f, d, branches in push_targets(cmd, payload.get('cwd')):
-        # A draft pull request's branch goes up unasked on a repository the user owns, and a ready one's waits for
-        # push where the standing word covers drafts alone, per the workspace's standing words; no pull request keeps the
-        # standing list's answer.
+        # On a repository standing_push_branches lists, the standing word covers every branch but the default one; a
+        # push whose branch the gate cannot read may be to it.
+        default = (r in standing or r in draft_only) and r in branch_only and (not branches or _default_branch(r) in branches)
+        # A draft pull request's branch goes up unasked on a repository standing_push_draft lists, and a ready one's
+        # waits for push there, per the workspace's standing words; every other push outside standing_push waits for
+        # push. The state on the user's own repository is still read, so `merge` can give push for its merge commit.
         state = None
         if not (f or d) and r and branches and (r in draft_only or (r not in standing and r.split('/')[0] == login)):
             state = head_pr_state(r, branches)
-        if f or d or state == 'ready' or (r not in standing and state != 'draft'):
+        if f or d or state == 'ready' or default or (r not in standing and not (r in draft_only and state == 'draft')):
             # `merge` gives push for the merge commit it resolves onto an open pull request's branch, on the user's own
             # repository, per Invariant 2; nothing else it pushes.
             own_head = bool(state) and r.split('/')[0] == login
-            pushes.append((r, f, d, state == 'ready' and r in standing, own_head))
+            pushes.append((r, f, d, state == 'ready' and r in standing, own_head, default))
     if not needs and not pushes:
         return None
     text = turn_text(payload.get('transcript_path') or '')
@@ -1178,9 +1255,16 @@ def refusal(cmd, payload):
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
     for need in needs:
         if not any(gives(text, w) for w in need):
+            # A post-fix.sh line the standing word would cover but for the script's path: a copy in a worktree, say.
+            line = POST_FIX_LINE.fullmatch(cmd.strip())
+            fixed = line and _post_fix_script() + cmd.strip()[line.end(1):]
+            hint = (f' A pull request a standing word opens goes through {_post_fix_script()} alone, run by that path.'
+                    if fixed and os.path.basename(line.group(1)) == 'post-fix.sh' and _post_fix_opens_pr(
+                        fixed, payload.get('cwd'), (standing_publish() - every_change_repos()) | standing_publish_draft())
+                    else '')
             return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
-                    'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.')
-    for repo, forced, deleted, ready, own_head in pushes:
+                    f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
+    for repo, forced, deleted, ready, own_head, default in pushes:
         if deleted and not gives(text, 'delete'):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'
         if forced and not gives_force(text):
@@ -1189,6 +1273,9 @@ def refusal(cmd, payload):
         if ready and not pushed:
             return (f'a push to {repo}, the head branch of a ready pull request, which waits for push: the standing word '
                     'covers a draft pull request\'s branch alone, per the workspace\'s standing words.')
+        if default and not pushed:
+            return (f'a push to the default branch of {repo}, which waits for push: the standing word covers its other '
+                    'branches alone, per the workspace\'s standing words.')
         if repo not in standing and not pushed:
             return (f'a push to {repo or "a repository it cannot resolve"}, which no standing word covers and this '
                     'turn does not name with push, per skills/consent.md.')

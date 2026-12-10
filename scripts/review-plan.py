@@ -19,7 +19,7 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines, its tests riding with their code, each bundle read by two finders, one on light; claims only on +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector; and a judge a bundle, its candidates in file order, a bundle split where its code files
+runner's label; a reflector, grouping the candidates naming one defect; and a judge a bundle, its candidates in file order, a bundle split where its code files
 pass verifier.budget_lines, and the cross-family finders' tail cut the same way, each count read from the
 runner's own plan_only return. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
@@ -69,7 +69,7 @@ def workspace_root():
     return r.stdout.strip() if r.returncode == 0 else None
 
 # The angles a preset may list, which the projection prices by count: no tests angle, since ./scripts/test-check runs
-# a Go change's own tests in setup. The runner no longer deals angles by name; this list only sizes the estimate.
+# a Go change's own tests in setup, on +coverage. The runner no longer deals angles by name; this list only sizes the estimate.
 ANGLES = ['lines', 'reach', 'removed', 'catalog', 'rollout', 'security', 'page', 'claims', 'craft', 'design']
 # The angles that read changed code alone, for the estimate.
 CODE_ANGLES = ('craft', 'security')
@@ -192,6 +192,14 @@ def run_on(stage):
     return stage.get('model') or SESSION[0]
 
 
+def bundle_cap(finder):
+    """finder.bundle_lines: a line count, or a map from model id to one, read at the finder stage's model, else its
+    default key, as the runner reads it."""
+    v = finder.get('bundle_lines')
+    if isinstance(v, dict): v = v.get(run_on(finder), v.get('default'))
+    return int(v or 400)
+
+
 def parse(v):
     if v in ('true', 'false'): return v == 'true'
     if ',' in v: return [parse(x) for x in v.split(',')]
@@ -246,7 +254,11 @@ def main():
         held = set(cfg.get(stage) or {}) | {x for p in cfg.get('presets', {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
             print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
-        cfg.setdefault(stage, {})[key] = parse(v)
+        val = parse(v)
+        # JSON holds no inf or nan: json.dumps would write a bare Infinity the runner's JSON.parse rejects.
+        if any(isinstance(x, float) and not math.isfinite(x) for x in (val if isinstance(val, list) else [val])):
+            print(f'review-plan: --set {k}={v}: JSON holds no inf or nan; give a finite number', file=sys.stderr); sys.exit(2)
+        cfg.setdefault(stage, {})[key] = val
     # The default config is the skills repository's own, public file: --write saves only to a consumer's copy.
     if write and os.path.realpath(path) == os.path.realpath(os.path.join(HERE, 'workflows', 'review-pipeline.json')):
         sys.exit('review-plan: --write saves to the config --config names, never the skills repository\'s own '
@@ -266,6 +278,7 @@ def main():
               'with no dollar figure; set WORKSPACE_ROOT.\n')
     try:
         models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if root: models.review_workspace(cfg, root)
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
     SESSION[0] = model or 'session'
@@ -354,7 +367,7 @@ def main():
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = sum(1 for p in packing if p.get('slot') == 'A:xf')
-        print(f'\nBundles: {len(bundles)} of at most {int(cfg.get("finder", {}).get("bundle_lines") or 400)} lines of code, {crit} critical, '
+        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} critical, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A critical bundle\'s B finder, or its one finder on light, also takes the bound angle'
               + (f', and one more finder on framing A runs on {xf} over each code bundle, so the round launches under run-local.mjs' if nxf else '') + '.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
@@ -421,6 +434,8 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     args = {'target': 'plan', 'repo': 'plan', 'sha': 'head', 'base_sha': 'base', 'head_worktree': '/plan/head', 'base_worktree': '/plan/base',
             'round_dir': '/plan/round', 'scratch': '/plan/work', 'diff_file': '/plan/diff.md', 'diff_file_blank': '/plan/diff-blank.md',
             'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
+            # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
+            **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
             'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
             'file_kinds': {x: r['kind'] for x, r in rows.items() if r.get('kind')},
             'risk': {t: (risk or {}).get(t) or [x for x, r in rows.items() if r.get('tier') == t] for t in ('hot', 'warm', 'cold')},
@@ -530,13 +545,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
     # The chain is the finders with their runs, then the judges, which the runner starts only once the reflector returns,
-    # so the slowest judge overlaps no finder, then the master's draft, none on an own pull request.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('verifier_min', 15)) * scale
+    # so the reflector and then the slowest judge overlap no finder, then the master's draft, none on an own pull request.
+    # The reflector is priced as reflector_min, else as one more verifier span: an upper bound until a reflector is
+    # measured.
+    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
+                     + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
     # The clock's other half is the suite: the judges run in parallel, each rerunning its batch's checks one after another,
     # and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest judge can
     # hold that many run-shaped ones.
-    most = int(cap) if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap >= 1 else runs
+    most = max(1, math.floor(cap)) if cap > 0 and math.isfinite(cap) else runs  # the cap by_cap reads, as JUDGE_CANDS does
     minutes_high = minutes + min(runs, most) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})

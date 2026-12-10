@@ -151,6 +151,19 @@ class Packing(unittest.TestCase):
         self.assertIn('| 2 | find:root:B-reach+bounds | code | 1 | 24 | 312 | B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 critical, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
+        cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
+        cfg['finder']['bundle_lines'] = {'default': 400, 'small-model': 100}
+        per_model = pathlib.Path(self.tmp.name) / 'per-model.json'; per_model.write_text(json.dumps(cfg))
+        for model, line in (('small-model', 'Bundles: 4 of at most 100 lines'), ('other-model', 'Bundles: 1 of at most 400 lines')):
+            r = plan('--preset', 'standard', '--material', str(m), '--risk', str(risk), '--config', str(per_model), '--model', model)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(line, r.stdout, model)
+        own = pathlib.Path(self.tmp.name) / 'own'; own.mkdir()
+        (own / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'small-model': 100}}))
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'standard', '--material', str(m), '--risk', str(risk), '--model', 'small-model'],
+                           cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(own)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('Bundles: 4 of at most 100 lines', r.stdout, 'workspace.json review_bundle_lines replaces the config')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
         for preset, line in (('standard', '1 critical, 1 cross-family finder. '), ('light', '1 critical, 0 cross-family finders. ')):
@@ -160,7 +173,7 @@ class Packing(unittest.TestCase):
             self.assertIn(line, r.stdout, preset)
             self.assertEqual('runs on other-large over each code bundle, so the round launches under run-local.mjs' in r.stdout, preset == 'standard', preset)
 
-    def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_with_the_cross_family_tail(self):
+    def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_the_cross_family_candidates_included(self):
         # 24 code files of 13 lines, one bundle: the runner's batches() packs files whole up to verifier.budget_lines.
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
         risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
@@ -178,8 +191,8 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
         for crit in ((), ('--critical-path',)):
-            self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 2, f'the cross-family finder\'s candidates take a judge of their own {crit}')
-        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'the cross-family tail is cut by the line budget too')
+            self.assertEqual(judges(*crit, env={'WORKSPACE_ROOT': str(ws)}), 1, f'the cross-family finder\'s candidates join the same judges {crit}')
+        self.assertEqual(judges('--critical-path', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 12, 'and the same line budget')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))

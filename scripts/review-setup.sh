@@ -9,14 +9,15 @@
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
-#       [--critical-path]
+#       [--critical-path] [--coverage]
 #
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
 # unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
 # and prices the plan the same way.
 #
-# args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, and
+# args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
+# workspace.json review_bundle_lines as finder.bundle_lines where the consumer sets it, and
 # the planner's rules are cut from it under args.rules_dir. --delta names a project's review.md: its own sections for
 # the finders, the judges and the master's own draft go to <scratch>/project/<stage>.md, named in args.project_rules,
 # and the `## Review tools` section of projects/<project>/AGENTS.md, the project holding the head's main checkout or
@@ -41,8 +42,9 @@
 # --catalog names the project's catalog: round sections over it lists the sections this diff touches, each with its
 # files and its lines, what breaks there, into args.sections, which the catalog angle checks; with no catalog, or no
 # section touched, args.sections is empty, no catalog angle runs and setup says so.
-# On a Go head ./scripts/test-check runs the change's own tests under the sandbox, its candidates landing in
-# args.test_candidates for the judges the same way; a run that ran nothing is named and the launch goes on.
+# On a Go head, with --coverage alone, ./scripts/test-check runs the change's own tests under the sandbox, its
+# candidates landing in args.test_candidates for the judges the same way; a run that ran nothing is named and the
+# launch goes on. Without it setup runs no test, since a package's tests can take half an hour of CPU.
 # --notes and --blind fill args.notes and args.blind; args.threads says there are none when the forge shows no
 # comment, review or inline comment; a slug holding earlier rounds gets round prior run over it, and the args.js the
 # workflow loads is written last, so the launch is the Workflow call alone.
@@ -54,8 +56,8 @@
 # round directory numbered off the slug's rounds or a change whose rounds sit under another slug, each with its output on stderr; 2,
 # a refusal before or while writing, with its reason on stderr: no workspace found, a scratch under /tmp, an unknown argument or preset,
 # a --group with no --topic, --preset critical with no --topic, a stale round binary, a disk under the judges' floor,
-# no DISK_MB in the runner, an own commit that resolves to nothing, or a prebuilt gno whose GNOROOT is gone or outside
-# the head.
+# no DISK_MB in the runner, an own commit that resolves to nothing, a <scratch>/trees holding what setup did not put
+# there, or a prebuilt gno whose GNOROOT is gone or outside the head.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
@@ -66,7 +68,7 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""
+PRESET=standard; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; COVERAGE=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -90,6 +92,7 @@ while [ $# -gt 0 ]; do
     --gradle-warm) WARM=$2; shift 2;;
     --notes) NOTES=$2; shift 2;;
     --blind) BLIND=1; shift;;
+    --coverage) COVERAGE=1; shift;;
     --critical-path) CRITICAL_PATH=1; PLAN_X+=(--critical-path); shift;;
     --analyzers) ANALYZERS=$(realpath "$2"); shift 2;;
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
@@ -220,7 +223,7 @@ echo ":: head $HEAD_SHA base $BASE_SHA"
 # duplicate past the limit. The title stands in for the symbol the change fixes, which no finder has named yet: its
 # conventional-commit prefix, fix(scope):, is dropped, and so is any word holding a colon, a qualifier such as repo:
 # that would widen the search. Each row names owner/repo#n, which links wherever it is pasted. The queries run in the
-# background, both lists at once, and their rows print after test-check.
+# background, both lists at once, and their rows print after test-check's line.
 exec {related_fd}< <(if [ -n "$REPO" ] && [ -z "$BLIND" ]; then
   git -C "$HEAD_WT" diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$SCRATCH/changed-paths.txt"
   for st in open closed; do
@@ -430,7 +433,7 @@ fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
 CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" NXF="${NXF:-0}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
-import json, os, re, shlex, shutil, sys
+import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
 groups = rest[1:1 + int(rest[0])]
@@ -442,6 +445,7 @@ sys.path.insert(0, os.environ['HERE'])
 import models
 try:
     models.review_models(cfg, models.load(path=os.path.join(os.environ['ROOT'], 'models.json')))
+    models.review_workspace(cfg, os.environ['ROOT'])
 except ValueError as e:
     sys.exit(f'review-setup: {e}')
 risk = json.load(open(f'{S}/risk.json'))
@@ -475,8 +479,19 @@ if xf and not xf.startswith('claude-'):
     import subprocess
     git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
     out = os.path.abspath(f'{S}/trees')
-    shutil.rmtree(out, ignore_errors=True)
+    # A re-run replaces the directory whole, so it may hold only what setup puts there: the bare repository and its
+    # own head and base worktrees. Anything else, another repository's worktree at any depth among them, is named and
+    # kept: the bare repository holds no .git, so every .git below the directory but head's and base's is another's.
     bare = os.path.join(out, 'repo.git')
+    def repo_of(d):
+        r = subprocess.run(['git', '-C', d, 'rev-parse', '--git-common-dir'], capture_output=True, text=True)
+        return os.path.realpath(os.path.join(d, r.stdout.strip())) if r.returncode == 0 else None
+    stray = [e.path for e in os.scandir(out) if e.name not in ('repo.git', 'head', 'base') or repo_of(e.path) != os.path.realpath(bare)] if os.path.isdir(out) else []
+    stray += [d for d, dirs, files in os.walk(out) if '.git' in dirs + files and d not in stray + [os.path.join(out, 'head'), os.path.join(out, 'base')]]
+    if stray:
+        print(f'review-setup: {out} holds what setup did not make, so it is not removed: {", ".join(stray)}; move each elsewhere, then re-run', file=sys.stderr)
+        sys.exit(2)
+    shutil.rmtree(out, ignore_errors=True)
     git('init', '-q', '--bare', bare)
     pack = subprocess.run(['git', '-C', head_wt, 'pack-objects', '-q', '--stdout'], input=git('-C', head_wt, 'rev-list', '--objects', head, base),
                           check=True, capture_output=True).stdout
@@ -547,8 +562,9 @@ if catalog: args['catalog'] = os.path.abspath(catalog)
 args['sections'] = json.load(open(f'{S}/sections.json'))
 if prebuilt: args['prebuilt'] = prebuilt
 if model: args['model'] = model
-# A consumer defining .claude/agents/review-reader.md runs every stage as that agent type, per agent_type in
-# workflows/review-pipeline.js; one that does not keeps the default agent, since an unknown type fails every stage.
+# A consumer defining .claude/agents/review-reader.md, a link to scripts/workflows/review-reader.md here or its own,
+# runs every stage as that agent type, per agent_type in workflows/review-pipeline.js; one that does not keeps the
+# default agent, since an unknown type fails every stage.
 if os.path.isfile(os.path.join(os.environ['ROOT'], '.claude', 'agents', 'review-reader.md')): args['agent_type'] = 'review-reader'
 if topics: args['topics'] = topics
 # Each --group with the topics after it, a bound finder of its own; OWNER names each topic's group, -1 for none.
@@ -580,19 +596,31 @@ bound = f', {len(groups)} of them bound finders, one per topic group' if groups 
 print(f":: shape: the finders the runner packs from the work, the finder table above{bound}; own pull request {own_pr}")
 print(f":: session model {model or 'unnamed, pass --model'}")
 os.makedirs(f'{S}/work', exist_ok=True)
+# The skills commit the round runs, +dirty where the checkout carries edits, which each finder's share records.
+skills = os.path.dirname(os.environ['HERE'])
+rev = subprocess.run(['git', '-C', skills, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
+dirty = subprocess.run(['git', '-C', skills, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()
+if rev: args['skills_sha'] = rev + ('+dirty' if dirty else '')
 json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
-# test-check: on a Go head, the change's own tests run under the sandbox, what they leave uncovered and what they fail
-# to pin, written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges
-# take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache every agent's
-# sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists even where test-check stops before building it.
+# test-check, on a Go head with --coverage alone: the change's own tests run under the sandbox at the head, what they
+# leave uncovered written by it to the round's candidates/tests.json and folded here into args.test_candidates, which
+# the judges take like an analyzer's. The finders carry no tests angle. Under bwrap it also builds the warm Go cache
+# every agent's sandbox reads through toolchain_env's SANDBOX_GOCACHE, which exists whether or not anything built it.
 if [ -f "$HEAD_WT/go.mod" ]; then
+  mkdir -p "$SCRATCH/gocache"
+  if [ -z "$COVERAGE" ]; then echo ":: test-check: not run, the round names no +coverage"; fi
+fi
+if [ -f "$HEAD_WT/go.mod" ] && [ -n "$COVERAGE" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)
-  mkdir -p "$SCRATCH/gocache"
+  # Marks the run's start: a tests.json an earlier setup of this round left is older, and stands in for no run.
+  touch "$SCRATCH/test-check.start"
   tc_rc=0
   tc_out=$(cd / && PATH="${GO_BIN:+$GO_BIN:}$PATH" WORKSPACE_ROOT="$ROOT" SANDBOX_BIN="$SCRATCH/bin" "$HERE/test-check" "$(cd "$HEAD_WT" && pwd -P)" \
     "$(cd "$BASE_WT" && pwd -P)" "$tc_round" --sandbox "$HERE/sandbox-run.sh" --warm "$(cd "$SCRATCH/gocache" && pwd -P)" 2>&1) || tc_rc=$?
+  # A crash, a traceback or a SyntaxError, also exits 1, so a tests.json this run wrote decides what 1 means.
+  [ "$tc_rc" = 1 ] && [ ! "$tc_round/candidates/tests.json" -nt "$SCRATCH/test-check.start" ] && tc_rc='1 with no tests.json from this run'
   case $tc_rc in
     0|1) python3 -I - "$SCRATCH/args.json" "$tc_round/candidates/tests.json" <<'PY'
 import json, sys
@@ -622,7 +650,7 @@ if [ -z "$BLIND" ] && ls "$slug"/*/claims.md >/dev/null 2>&1; then
   fi
 fi
 "$HERE/workflows/args-script.py" "$SCRATCH/args.js" "$SCRATCH/args.json" "${PRIOR[@]}" >/dev/null
-echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch with args {\"args_file\": \"$SCRATCH/args.js\"}; edit args.json and re-run $HERE/workflows/args-script.py only for a change after setup"
+echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors from $slug: pass ${PRIOR[*]} to run-local.mjs}; put a prebuilt tool on PATH under $SCRATCH/bin, then launch per Launch in skills/review.md"
 # A Gradle project's first unit test run downloads its dependencies and builds every module: on one Android project the first
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the

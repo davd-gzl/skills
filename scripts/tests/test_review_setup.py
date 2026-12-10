@@ -87,6 +87,9 @@ class Setup(unittest.TestCase):
             self.assertNotIn(gone, args['stages']); self.assertNotIn(gone, args)
         self.assertNotIn('model_notes', args)
         self.assertEqual(args['topics'], ['A never returns zero'])
+        (self.root / 'workspace.json').write_text(json.dumps({'review_bundle_lines': {'default': 400, 'some-model': 800}}))
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertEqual(json.load(open(self.scratch / 'args.json'))['stages']['finder']['bundle_lines'], {'default': 400, 'some-model': 800})
         diffs = sorted(p.relative_to(args['diff_dir']).as_posix() for p in pathlib.Path(args['diff_dir']).rglob('*.diff'))
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
@@ -128,6 +131,25 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: trees: no finder runs on other-large: light takes none', r.stdout)
         self.assertNotIn('| A, on other-large |', r.stdout)
+
+    def test_a_worktree_setup_did_not_make_in_the_trees_dir_is_refused_and_kept(self):
+        (self.root / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}},
+                                                            'tasks': {'review_cross_family': {'try': ['x']}}}))
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # Another repository's worktree, under a name of its own, under the name of setup's own head, and inside setup's
+        # own base and bare repository.
+        trees = self.scratch / 'trees'
+        for name in ('x', 'head', 'base/agent', 'repo.git/agent'):
+            with self.subTest(worktree=name):
+                shutil.rmtree(trees / name, ignore_errors=True)
+                git(self.head, 'worktree', 'add', '-q', '--detach', str(trees / name), 'HEAD')
+                r = self.setup()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn(f'review-setup: {trees} holds what setup did not make, so it is not removed: {trees / name};', r.stderr)
+                self.assertTrue((trees / name / 'a.go').exists())
+                self.assertIn(str(trees / name), git(self.head, 'worktree', 'list'))
+                git(self.head, 'worktree', 'remove', '--force', str(trees / name))
 
     def test_a_delta_hands_the_finders_the_judges_and_the_master_their_sections_alone(self):
         delta = self.dir / 'delta.md'
@@ -581,11 +603,12 @@ esac
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f'export GNOROOT={root.resolve()}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
 
-    def fake_test_check(self, code, candidates=()):
-        # A test-check that logs its arguments, writes its candidates to the round's candidates/tests.json and exits code.
+    def fake_test_check(self, code, candidates=(), writes=True):
+        # A test-check that logs its arguments, writes its candidates to the round's candidates/tests.json unless writes
+        # is false, as a crash writes nothing, and exits code.
         tc = self.root / 'skills' / 'scripts' / 'test-check'; tc.unlink()
-        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\nmkdir -p "$3/candidates"\n'
-                      f"printf '%s' '{json.dumps({'candidates': list(candidates)})}' > \"$3/candidates/tests.json\"\necho 'its last line'\nexit {code}\n")
+        write = f"printf '%s' '{json.dumps({'candidates': list(candidates)})}' > \"$3/candidates/tests.json\"\n" if writes else ''
+        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\nmkdir -p "$3/candidates"\n{write}echo \'its last line\'\nexit {code}\n')
         tc.chmod(0o755)
 
     def test_a_go_head_runs_test_check_under_the_sandbox_and_its_candidates_reach_the_judges(self):
@@ -596,15 +619,26 @@ esac
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')), 'no go.mod, no test-check')
         self.assertFalse((self.dir / 'tc.args').exists())
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
+        # A Go head runs no test without --coverage, the round's +coverage.
         r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: test-check: not run, the round names no +coverage', r.stdout)
+        self.assertFalse((self.dir / 'tc.args').exists())
+        r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['test_candidates'], [c])
         self.assertIn(':: test-check: 1 candidate over the change\'s own tests go to the judges', r.stdout)
         self.assertIn(f'--sandbox {self.root}/skills/scripts/sandbox-run.sh', (self.dir / 'tc.args').read_text())
         self.fake_test_check(3)
-        r = self.setup()
+        r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: test-check ran nothing, exit 3: its last line', r.stdout)
+        self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
+        # A crash exits 1 and writes nothing, so the tests.json the runs above left is older than it.
+        self.fake_test_check(1, writes=False)
+        r = self.setup('--coverage')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(':: test-check ran nothing, exit 1 with no tests.json from this run: its last line', r.stdout)
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
 
     def test_a_go_head_names_the_sandbox_its_tests_run_in_and_another_head_none(self):
@@ -621,9 +655,13 @@ esac
     def test_a_go_head_s_warm_cache_is_built_by_test_check_and_named_to_every_sandbox_even_where_nothing_built_it(self):
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
         self.fake_test_check(2)
+        warm = self.scratch.resolve() / 'gocache'
+        # With no +coverage nothing builds it, and it exists all the same.
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        warm = self.scratch.resolve() / 'gocache'
+        self.assertTrue(warm.is_dir())
+        r = self.setup('--coverage')
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f'--warm {warm}', (self.dir / 'tc.args').read_text())
         self.assertIn(f'SANDBOX_GOCACHE={warm}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
         # The fake built nothing, and sandbox-run refuses a SANDBOX_GOCACHE that does not exist.

@@ -56,11 +56,17 @@ def first_model(name, models=None):
     return tries[0]['model'] if tries else None
 
 
+# The model tiers a review task may name after its stage, review_finder_light: a consumer may set them ahead of the
+# runner that reads them, and a launch must not fail on them meanwhile.
+TIERS = ('light', 'critical')
+
+
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
     model, review_cross_family the model of each code bundle's extra framing-A finder, as stages.cross_family.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
-    no stage. A stage no task names runs on the session's model, as before."""
+    no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
+    before."""
     models = models or load()
     # A preset lays its own stage keys over the config after this, so a model there would slip past too.
     presets = [(f'{p}.{st}', s) for p, stages in review.get('presets', {}).items() if isinstance(stages, dict)
@@ -80,8 +86,20 @@ def review_models(review, models=None):
             review['cross_family'] = {'model': tries[0]['model'], **{k: tries[0][k] for k in ('harness', 'variants') if tries[0].get(k)}}
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
+        elif stage.rpartition('_')[2] in TIERS and isinstance(review.get(stage.rpartition('_')[0]), dict):
+            continue  # a model tier's task, review_finder_light, which a runner without tiers leaves unread
         else:
             raise ValueError(f'models.json task {name} names no stage of review-pipeline.json')
+    return review
+
+
+def review_workspace(review, root):
+    """The review pipeline's config with the consumer's workspace.json review_bundle_lines, a line count or a map from
+    model id to one, as finder.bundle_lines; unchanged where that file or key is missing."""
+    path = pathlib.Path(root) / 'workspace.json'
+    lines = json.loads(path.read_text()).get('review_bundle_lines') if path.is_file() else None
+    if lines is not None:
+        review.setdefault('finder', {})['bundle_lines'] = lines
     return review
 
 

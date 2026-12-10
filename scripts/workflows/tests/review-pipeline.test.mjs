@@ -76,7 +76,7 @@ test('+claims on the critical preset turns no code finder on; args.disk_retry re
   assert.ok(finds(retry).every(c => !/Disk retry/.test(c.prompt)), 'and keeps every finder\'s cached result')
 })
 
-test('on a critical bundle B also checks the bounds against the catalog, and a cross-family finder on framing A runs that the reflector never waits on; elsewhere framing A reads the catalog', async () => {
+test('on a critical bundle B also checks the bounds against the catalog, and a cross-family finder on framing A runs that the reflector waits on; elsewhere framing A reads the catalog', async () => {
   const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
   const sections = { sections: [{ name: 'VM', files: ['pkg/a.go'], lines: ['a cap one path skips'] }], unmapped: [] }
   const order = []
@@ -89,7 +89,7 @@ test('on a critical bundle B also checks the bounds against the catalog, and a c
   assert.match(b, /each a question to ask of the changed code[\s\S]*under catalog_line:\n  - VM:\n    - a cap one path skips/)
   assert.doesNotMatch(r.by('find:pkg:A-lines+removed')[0].prompt, /a cap one path skips|check its bounds/, 'one catalog reader a bundle')
   assert.doesNotMatch(r.by('find:pkg:mistral-A-lines+removed')[0].prompt, /a cap one path skips/)
-  assert.deepEqual(order, ['reflect', 'xf'])
+  assert.deepEqual(order, ['xf', 'reflect'], 'the reflector waits for every finder, the cross-family one included')
   const offCritical = await go(nargs({ stages }), ans())
   assert.deepEqual(finds(offCritical).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:mistral-A-lines+removed'], 'every code bundle takes the cross-family finder')
   const lightXf = await go(nargs({ stages, preset: 'light' }), ans())
@@ -189,7 +189,7 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
 })
 
 test('a finder reports Criticals and Warnings alone, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
-  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 } }), ans())
+  const r = await go(nargs({ slice_pack: '/s/slices.md', file_lines: { 'pkg/a.go': 25, 'pkg/b.go': 15 }, skills_sha: '2c8b107' }), ans())
   const p = finds(r)[0].prompt
   assert.match(p, /Return Criticals and Warnings alone, likeliest first: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
@@ -201,7 +201,7 @@ test('a finder reports Criticals and Warnings alone, each quoted, and runs nothi
   assert.doesNotMatch(p, /worktree add/)
   assert.match(p, /The slice pack, written once for the round: \/s\/slices\.md/)
   assert.match(p, /The whole change, for context: pkg\/a\.go \(25, code, yours\); pkg\/b\.go \(15, code, yours\)/)
-  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","slot":"A","lines":40\}/)
+  assert.match(p, /plus share, this object copied as given: \{"model":"[^"]+","effort":"[a-z]+","skills":"2c8b107","slot":"A","lines":40\}/, 'the share names the effort and the skills commit the finder ran on')
   assert.deepEqual(finds(r)[0].opts.schema.properties.candidates.items.properties.band.enum, ['Critical', 'Warning'])
 })
 
@@ -260,15 +260,26 @@ test('a judge that settles part of its batch hands the rest to a continuation, a
   assert.equal(judges(stuck).length, 2, 'a continuation that settles nothing is the last')
 })
 
-test('a cross-family finder returning after the reflector has its candidates judged in a tail of their own', async () => {
-  const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
-  const order = []
-  const r = await go(nargs({ stages, critical_path: true }), ans({
-    'find:pkg:mistral-A-lines+removed': async () => { await new Promise(res => setTimeout(res, 30)); order.push('xf'); return { candidates: [cand({ line: 7, mechanism: 'late' })], unfinished: [] } },
-    reflect: () => { order.push('reflect'); return { other_bugs: [] } },
+
+test('candidates the reflector groups as one defect are judged once, the others absorbed into the lowest number at the highest band', async () => {
+  const r = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10, band: 'Nit' })], unfinished: [] },
+    'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded', catalog_line: 'a cap one path skips' })], unfinished: [] },
+    reflect: { other_bugs: [], groups: [[{ index: 2, file: 'pkg/a.go', line: 30 }, { index: 1, file: 'pkg/a.go', line: 10 }]] },
     'judge*': echo('CONFIRMED') }))
-  assert.deepEqual(order, ['reflect', 'xf'], 'the reflector never waits on the cross-family finder')
-  assert.equal(r.result.confirmed, 1, 'its candidate still reaches a judge')
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
+  const p = r.by('judge:a.go:A-lines+removed')[0].prompt
+  assert.match(p, /You are the judge of candidate #1 [\s\S]*Candidate #1: pkg\/a\.go:10 \[A \+ B\][\s\S]*Finder's band: Warning\nAlso raised as #2 pkg\/a\.go:30 \[B\]: s/)
+  assert.doesNotMatch(p, /same-judge/)
+  const m = (index, line) => ({ index, file: 'pkg/a.go', line })
+  const chained = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ line: 30, mechanism: 'o' }), cand({ line: 40, mechanism: 'p' })], unfinished: [] },
+    reflect: { other_bugs: [], groups: [[m(2, 20), m(3, 30)], [m(1, 10), m(2, 20)], [m(4, 99)], [m(4, 40)]] },
+    'judge*': echo('CONFIRMED') }))
+  const q = chained.by('judge:a.go:A-lines+removed')[0].prompt
+  assert.match(q, /You are the judge of 2 candidates on pkg\/a\.go[\s\S]*Candidate #1: [^\n]*\n[\s\S]*Also raised as #2 [\s\S]*Also raised as #3 [\s\S]*Candidate #4: pkg\/a\.go:40/, 'groups sharing #2 join; a member listed at another line and a group of one fold nothing')
+  assert.ok(r.logs.some(l => /reflect: 1 candidate folded into another naming the same defect/.test(l)), r.logs.join('\n'))
+  assert.equal(r.result.confirmed, 1)
 })
 
 test('a cross-family finder returning after the reflector still leaves its unread file on thin', async () => {
@@ -279,21 +290,19 @@ test('a cross-family finder returning after the reflector still leaves its unrea
   assert.deepEqual(r.result.thin.filter(c => /no run of A:xf read it/.test(c.why)).map(c => c.files), [['pkg/b.go']])
 })
 
-test('under run-local\'s slots the cross-family finders hold none, so the reflector never waits on them', async () => {
-  // Five bundles of one 300-line file, three finders each; four slots, as run-local.mjs serves parallel().
+test('under run-local\'s slots the cross-family finders hold none, so the session\'s finders never queue behind them', async () => {
+  // Five bundles of one 300-line file, three finders each; one slot, as run-local.mjs serves parallel().
   const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
   const file_lines = Object.fromEntries('abcde'.split('').map(d => [`${d}/x.go`, 300]))
-  const order = []
-  let release
-  const held = new Promise(res => { release = res; setTimeout(res, 200) })
+  let own = 0, release
+  const held = new Promise(res => { release = res })
   await run(nargs({ stages, file_lines }), (p, o) => {
-    if (/^find:/.test(o.label) && o.model) return held.then(() => { order.push('xf'); return { candidates: [], unfinished: [], dropped: [SETTLED] } })
-    if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
-    if (nameOf(o) === 'reflect') { order.push('reflect'); release(); return { other_bugs: [] } }
+    if (/^find:/.test(o.label) && o.model) return held.then(() => ({ candidates: [], unfinished: [], dropped: [SETTLED] }))
+    if (/^find:/.test(o.label)) { if (++own === 10) release(); return { candidates: [], unfinished: [], dropped: [SETTLED] } }
+    if (nameOf(o) === 'reflect') return { other_bugs: [] }
     return { verdicts: [] }
-  }, SRC, {}, 4)
-  assert.equal(order[0], 'reflect')
-  assert.equal(order.length, 6, 'five cross-family finders, each released by the reflector')
+  }, SRC, {}, 1)
+  assert.equal(own, 10, 'all ten of the session\'s finders ran while every cross-family finder still held its own slot')
 })
 
 test('the cross-family finders run at most four at once, and no more than run-local\'s --slots', async () => {
@@ -378,7 +387,7 @@ test('the reflector reads the union once the finders return: its additions are j
   const p = r.by('reflect')[0].prompt
   assert.match(p, /You are the reflector of this round: do \*Reflect\* in your skill and nothing else/)
   assert.match(p, /#1 pkg\/a\.go:10 \[A\] Warning: s Mechanism: m\n#2 pkg\/a\.go:20 \[B\] Warning: s Mechanism: m2/)
-  assert.doesNotMatch(p, /group/)
+  assert.match(p, /Last, group the duplicates: candidates above naming the same defect/)
   assert.deepEqual(judges(r), ['judge:a.go+1:3'])
   assert.match(r.by('judge:a.go+1:3')[0].prompt, /pkg\/z\.go:4 \[reflect\][\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
   assert.ok(r.by('judge:a.go+1:3')[0].opts.schema.required.includes('other_bugs'))
@@ -400,6 +409,15 @@ test('finders_only stops once the finders return: their candidates by finder, th
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 0)
   assert.deepEqual(r.result.candidates.map(c => [c.line, c.by]), [[10, 'find:pkg:A-lines+removed'], [30, 'find:pkg:B-reach']])
   assert.deepEqual(r.result.thin.map(c => c.unit), ['A'])
+})
+
+test('judge_from launches no finder: the saved results go to the reflector and the judges, and a job with none saved reads as died', async () => {
+  const r = await go(nargs({ judge_from: { 1: { candidates: [cand({ line: 10 })], unfinished: [] } } }), ans({ 'judge*': echo('CONFIRMED') }))
+  assert.equal(finds(r).length, 0)
+  assert.equal(r.by('reflect').length, 1)
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
+  assert.ok(r.result.thin.some(c => /find:pkg:B-reach.* died/.test(c.why)), JSON.stringify(r.result.thin))
+  assert.match(r.result.shape, /finders taken from a past run's saved results, none started/, 'the round says its finds came from a past run')
 })
 
 test('a judge\'s other real bug on a line no candidate holds goes to one more judge', async () => {
@@ -439,7 +457,7 @@ test('only an exact duplicate merges before judging; two mechanisms on one line 
   const two = await go(nargs(), ans({ 'find#1': { candidates: [cand({ band: 'Critical', mechanism: 'a zero ttl never expires' })], unfinished: [] },
     'find#2': { candidates: [cand({ mechanism: 'an honest write is refused' })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
   assert.deepEqual(judges(two), ['judge:a.go:2'], 'two finders\' candidates on one line share one judge')
-  assert.deepEqual(two.result.judges_per_line, { 'pkg/a.go:10': 2 })
+  assert.deepEqual(two.result.candidates_per_line, { 'pkg/a.go:10': 2 })
   assert.deepEqual(two.result.confirmed_by.map(v => [v.index, v.by]), [[1, 'find:pkg:A-lines+removed'], [2, 'find:pkg:B-reach']])
 })
 
@@ -504,6 +522,13 @@ test('a re-review round hands each finder the earlier fixes on its files, and th
     ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
   assert.match(finds(r)[0].prompt, /pkg\/a\.go:10: abc1234 in 1-r, the cap/)
   assert.match(r.by('judge:a.go:A-lines+removed')[0].prompt, /1-r: go test -run TestCap \.\/pkg/)
+})
+
+test('finder.bundle_lines as a map takes the finder model\'s count, else its default', async () => {
+  const stages = CFG(); stages.finder.bundle_lines = { default: 400, small: 40 }
+  const cut = model => go(nargs({ plan_only: true, model, stages, file_lines: { 'p/a.go': 30, 'q/b.go': 30 } }), ans()).then(r => r.result.bundles.map(u => u.code_lines))
+  assert.deepEqual(await cut('small'), [30, 30])
+  assert.deepEqual(await cut('big'), [60])
 })
 
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {

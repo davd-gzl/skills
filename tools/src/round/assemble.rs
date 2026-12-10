@@ -35,6 +35,8 @@ struct Candidate {
     summary: String,
     verify_by: String,
     band: String,
+    /// The model of the finder that raised it, from its file's `share`; a merged line's joined.
+    found_by: String,
 }
 
 /// One row a finder settled without a judge.
@@ -98,6 +100,8 @@ pub struct Row {
     /// Why a judge's CONFIRMED reads PLAUSIBLE, or its REFUTED UNVERIFIED, here; empty where it was
     /// not downgraded.
     pub downgraded: String,
+    /// The model of each finder that raised the finding, empty where none recorded one.
+    pub found_by: String,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -167,6 +171,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
     let mut loose: Vec<Candidate> = Vec::new();
     let mut dropped = Vec::new();
     for (_, value) in files {
+        let model = value.get("share").map(finder_of).unwrap_or_default();
         for c in listed(value, "candidates") {
             let cand = Candidate {
                 index: c.get("index").and_then(Value::as_u64).map(|n| n as usize),
@@ -176,6 +181,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
                 summary: text(c, "summary"),
                 verify_by: text(c, "verify_by"),
                 band: text(c, "band"),
+                found_by: model.clone(),
             };
             if cand.file.is_empty() {
                 continue;
@@ -227,6 +233,36 @@ fn merge_into(prev: &mut Candidate, next: &Candidate) {
     if band_rank(&next.band) < band_rank(&prev.band) {
         prev.band = next.band.clone();
     }
+    prev.found_by = join_models(&prev.found_by, &next.found_by);
+}
+
+/// A finder as its share records it: the model, then its effort and the skills commit where the share carries them,
+/// `model-a at high on skills 2c8b107`. No ", " inside, since `join_models` splits on it.
+fn finder_of(share: &Value) -> String {
+    let mut out = text(share, "model");
+    if out.is_empty() {
+        return out;
+    }
+    let effort = text(share, "effort");
+    if !effort.is_empty() {
+        out.push_str(&format!(" at {effort}"));
+    }
+    let skills = text(share, "skills");
+    if !skills.is_empty() {
+        out.push_str(&format!(" on skills {skills}"));
+    }
+    out
+}
+
+/// Two `found_by` lists as one, each model once, in the order first seen.
+fn join_models(a: &str, b: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for m in a.split(", ").chain(b.split(", ")) {
+        if !m.is_empty() && !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out.join(", ")
 }
 
 /// A band's place in the posting order; an unknown band posts last.
@@ -235,6 +271,31 @@ fn band_rank(band: &str) -> usize {
         .iter()
         .position(|b| *b == band)
         .unwrap_or(BAND_ORDER.len())
+}
+
+/// The reflector's groups of candidates naming one defect, each a list of `file:line`, from any
+/// verdicts file carrying `groups`, groups sharing a member joined as the runner joins them: the
+/// runner judges a group once, so its other members join the judged row.
+fn groups(files: &[(String, Value)]) -> Vec<Vec<(String, usize)>> {
+    let mut out: Vec<Vec<(String, usize)>> = Vec::new();
+    let listed = files
+        .iter()
+        .flat_map(|(_, v)| v.get("groups").and_then(Value::as_array).cloned().unwrap_or_default());
+    for g in listed {
+        let Some(g) = g.as_array() else { continue };
+        let mut merged: Vec<(String, usize)> = g.iter().map(|m| (text(m, "file"), number(m, "line"))).collect();
+        out.retain(|o| {
+            let touches = o.iter().any(|m| merged.contains(m));
+            if touches {
+                merged.extend(o.iter().cloned());
+            }
+            !touches
+        });
+        merged.sort();
+        merged.dedup();
+        out.push(merged);
+    }
+    out
 }
 
 /// The verdicts of every file, a later one on an index replacing the earlier.
@@ -410,20 +471,24 @@ fn taken_at(taken: &[bool], c: &Candidate, cands: &[Candidate]) -> bool {
 
 /// Every row of the table: a row per verdict, its Check the one the judge ran, else the one the
 /// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED for a
-/// Nit or a Suggestion and PLAUSIBLE with its check still to run for anything above. Numbered by
-/// the verdict's index where the runner gave one, the rest after the highest.
+/// Nit or a Suggestion and PLAUSIBLE with its check still to run for anything above, except one
+/// grouped with a judged candidate, which joins that row's angle. Numbered by the verdict's index
+/// where the runner gave one, the rest after the highest.
 fn rows(
     verdicts: &[Verdict],
     cands: &[Candidate],
     dropped: &[Dropped],
+    groups: &[Vec<(String, usize)>],
     tiers: &HashMap<String, String>,
 ) -> Vec<Row> {
     let mut taken = vec![false; cands.len()];
+    let mut row_of = vec![None; cands.len()];
     let mut out = Vec::new();
     for v in verdicts {
         let joined = join_candidate(v, cands, &taken);
         if let Some(i) = joined {
             taken[i] = true;
+            row_of[i] = Some(out.len());
         }
         let cand = joined.map(|i| &cands[i]);
         // The check the judge says it ran, before the one the finder proposed: a judge that could
@@ -472,11 +537,24 @@ fn rows(
             } else {
                 String::new()
             },
+            found_by: cand.map(|c| c.found_by.clone()).unwrap_or_default(),
         });
     }
     for (i, c) in cands.iter().enumerate() {
         let settled = dropped.iter().any(|d| d.file == c.file && d.line == c.line);
         if taken[i] || settled {
+            continue;
+        }
+        let at = |f: &String, l: &usize| *f == c.file && *l == c.line;
+        let judged = groups
+            .iter()
+            .filter(|g| g.iter().any(|(f, l)| at(f, l)))
+            .flatten()
+            .find_map(|(f, l)| (0..cands.len()).find(|&j| taken[j] && cands[j].file == *f && cands[j].line == *l))
+            .and_then(|j| row_of[j]);
+        if let Some(r) = judged {
+            out[r].angle = format!("{} + {} at {}:{}", out[r].angle, c.angle, c.file, c.line);
+            out[r].found_by = join_models(&out[r].found_by, &c.found_by);
             continue;
         }
         let small = c.band == "Nit" || c.band == "Suggestion";
@@ -502,6 +580,7 @@ fn rows(
             base: None,
             held: String::new(),
             downgraded: String::new(),
+            found_by: c.found_by.clone(),
         });
     }
     number_rows(&mut out);
@@ -530,6 +609,7 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
             line: v.line,
             check: v.verify_by.clone(),
             observed: "not used: the verdict's evidence lacks how: or where:, so it was rejected; judge it again".to_string(),
+            found_by: String::new(),
             artifact: String::new(),
             tier: tiers.get(&v.file).cloned().unwrap_or_default(),
             angle: v.angle.clone(),
@@ -912,6 +992,9 @@ fn claims_md(
             out.push_str(&format!("{}\n\n", sentence(&r.tldr)));
         }
         out.push_str(&format!("- Check: {}\n", cell(&r.check)));
+        if !r.found_by.is_empty() {
+            out.push_str(&format!("- Found by: {}\n", r.found_by));
+        }
         let label = if r.state == "REFUTED" { "Refuted by" } else { "Observed" };
         out.push_str(&format!("- {label}: {}\n", cell(&r.observed)));
         if !r.artifact.is_empty() {
@@ -1259,12 +1342,53 @@ fn read_tiers(path: &str) -> Result<HashMap<String, String>, String> {
     Ok(out)
 }
 
+/// The pull request's head now, `--pr <owner/repo>#<n>`, read from the forge.
+fn pr_head(pr: &str) -> Result<String, String> {
+    let (repo, number) = pr.rsplit_once('#').ok_or(format!("--pr {pr}: not <owner/repo>#<n>"))?;
+    let out = super::command("gh", &["pr", "view", number, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"])?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// `Err((1, why))` when the pull request `--pr` names sits on a head other than `--sha`, the one
+/// the round reviewed: another push landed mid-round, and the findings describe code the head no
+/// longer holds. `Err((2, why))` for a bad call: `--pr` without `--sha`, or not `<owner/repo>#<n>`.
+/// A round with no `--pr`, on a branch or a red CI, is not checked; a forge that does not answer
+/// is a warning, so an offline run still assembles.
+fn same_head(opts: &HashMap<String, String>, read_head: impl Fn(&str) -> Result<String, String>) -> Result<(), (i32, String)> {
+    let Some(pr) = opts.get("pr") else { return Ok(()) };
+    let sha = opts.get("sha").ok_or((2, "--pr needs --sha, the head the round reviewed".to_string()))?;
+    match pr.rsplit_once('#') {
+        Some((repo, n)) if repo.contains('/') && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {}
+        _ => return Err((2, format!("--pr {pr}: not <owner/repo>#<n>"))),
+    }
+    match read_head(pr) {
+        Ok(head) if !sha.is_empty() && head.starts_with(sha.as_str()) => Ok(()),
+        Ok(head) => Err((1, format!("{pr} moved: the round reviewed {sha}, the pull request's head is {head}; nothing assembled"))),
+        Err(why) => {
+            eprintln!("warning: {pr}: head not read, so not compared with {sha}: {why}");
+            Ok(())
+        }
+    }
+}
+
 /// The command: reads the round directory, writes `claims.md` and `findings.md` beside its
 /// inputs, prints the counts, and exits 1 when an anchor misses at the head, when `--evidence yes`
 /// rejected a verdict, or, under `--own-pr yes`, while a row is still PLAUSIBLE or UNVERIFIED.
+/// It exits 1 before writing anything when `--pr`'s head is not `--sha`, and 2 on a bad call.
 /// A candidate or a verdict carrying `disclosure` true writes nothing and exits 3: the round goes
 /// to the user before any draft, per Invariant 6.
 pub fn assemble_cmd(args: &[String]) -> i32 {
+    let opts = match options(args) {
+        Ok(opts) => opts,
+        Err(why) => {
+            eprintln!("{why}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    if let Err((code, why)) = same_head(&opts, pr_head) {
+        eprintln!("{why}");
+        return code;
+    }
     match run(args) {
         Ok(out) if !out.disclosed.is_empty() => {
             for path in &out.disclosed {
@@ -1452,7 +1576,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         strip_local_paths(&mut cands, &mut verdicts, &mut dropped, repo);
         strip_local_paths(&mut [], &mut unused, &mut [], repo);
     }
-    let mut rows = rows(&verdicts, &cands, &dropped, &tiers);
+    let mut rows = rows(&verdicts, &cands, &dropped, &groups(&verdict_files), &tiers);
     rows.extend(orphans(&unused, &verdicts, &cands, &tiers));
     number_rows(&mut rows);
     if evidence {
@@ -1542,6 +1666,36 @@ mod tests {
         assert_eq!(got[0].state, "CONFIRMED");
     }
 
+    #[test]
+    fn a_candidate_grouped_with_a_judged_one_joins_its_row_and_no_other() {
+        let cands = vec![("c/a.json".to_string(), serde_json::json!({"candidates": [
+            {"file": "pkg/a.go", "line": 10, "angle": "A", "summary": "cap skipped", "band": "Warning"},
+            {"file": "pkg/a.go", "line": 30, "angle": "B", "summary": "the same cap, reworded", "band": "Warning"},
+            {"file": "pkg/a.go", "line": 40, "angle": "B", "summary": "another defect", "band": "Warning"}
+        ]}))];
+        let verdict_files = vec![
+            ("v/g1.json".to_string(), serde_json::json!({"verdicts": [
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10}
+            ]})),
+            ("v/reflect.json".to_string(), serde_json::json!({"other_bugs": [], "groups": [[
+                {"index": 1, "file": "pkg/a.go", "line": 10}, {"index": 2, "file": "pkg/a.go", "line": 30}
+            ]]})),
+        ];
+        let (cands, dropped) = candidates(&cands);
+        let got = rows(&verdicts(&verdict_files), &cands, &dropped, &groups(&verdict_files), &HashMap::new());
+        let shape: Vec<(usize, &str, &str)> = got.iter().map(|r| (r.line, r.state.as_str(), r.angle.as_str())).collect();
+        assert_eq!(shape, vec![(10, "CONFIRMED", "A + B at pkg/a.go:30"), (40, "PLAUSIBLE", "B")]);
+    }
+
+    #[test]
+    fn groups_sharing_a_member_join_so_a_chained_member_reaches_the_judged_row() {
+        let m = |line: usize| serde_json::json!({"file": "pkg/a.go", "line": line});
+        let files = vec![("v/reflect.json".to_string(), serde_json::json!({"groups": [[m(20), m(30)], [m(10), m(20)], [m(40)]]}))];
+        let got = groups(&files);
+        let lines: Vec<Vec<usize>> = got.iter().map(|g| g.iter().map(|(_, l)| *l).collect()).collect();
+        assert_eq!(lines, vec![vec![10, 20, 30], vec![40]]);
+    }
+
     /// A round directory with two finders' candidates, one reflector drop and two verifiers'
     /// verdicts, over a head worktree of two files.
     fn fixture(name: &str) -> (PathBuf, PathBuf) {
@@ -1598,11 +1752,50 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_request_pushed_past_the_reviewed_head_stops_the_round() {
+        let opts = |list: &[(&str, &str)]| list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+        let at = |head: &'static str| move |_: &str| Ok::<_, String>(head.to_string());
+        let reviewed = opts(&[("pr", "o/r#7"), ("sha", "abc123")]);
+        assert_eq!(same_head(&reviewed, at("abc123def")), Ok(()));
+        let (code, why) = same_head(&reviewed, at("fed987cba")).unwrap_err();
+        assert_eq!(code, 1);
+        assert!(why.contains("abc123") && why.contains("fed987cba"), "{why}");
+        assert_eq!(same_head(&reviewed, |_: &str| Err("offline".to_string())), Ok(()));
+        assert_eq!(same_head(&opts(&[("sha", "abc123")]), at("fed987cba")), Ok(()), "no pull request, no check");
+        assert_eq!(same_head(&opts(&[("pr", "o/r#7")]), at("abc123")).unwrap_err().0, 2, "no --sha is a bad call");
+        for bad in ["7", "o/r#", "o/r#x", "r#7"] {
+            assert_eq!(same_head(&opts(&[("pr", bad), ("sha", "abc123")]), at("abc123")).unwrap_err().0, 2, "{bad}");
+        }
+    }
+
+    #[test]
     fn the_head_worktree_and_a_scratch_worktree_leave_every_cell() {
         assert_eq!(strip_local("grep -n Foo /w/head/pkg/a.go: 12", "/w/head/"), "grep -n Foo pkg/a.go: 12");
         assert_eq!(strip_local("cd /w/head && go test ./pkg", "/w/head"), "cd . && go test ./pkg");
         assert_eq!(strip_local("go test /tmp/claude/x/judge-3/pkg/... and /tmp/claude/x/find-b1-lines/pkg/a.go", "/w/head"), "go test pkg/... and pkg/a.go");
         assert_eq!(strip_local("pkg/a.go:10 holds", "/w/head"), "pkg/a.go:10 holds");
+    }
+
+    #[test]
+    fn each_finding_names_the_model_of_every_finder_that_raised_it() {
+        let (round, _) = fixture("found-by");
+        fs::write(
+            round.join("candidates/find-8.json"),
+            r#"{"share": {"model": "model-b", "effort": "high", "skills": "2c8b107"}, "candidates": [{"file": "pkg/b.go", "line": 4, "angle": "B", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            round.join("candidates/find-9.json"),
+            r#"{"share": {"model": "model-a"}, "candidates": [{"file": "pkg/a.go", "line": 10, "angle": "A", "summary": "zero ttl never expires", "verify_by": "go test ./pkg -run TestTTL", "band": "Warning"}, {"file": "pkg/b.go", "line": 4, "angle": "A", "summary": "unchecked error", "verify_by": "grep -n 'err' pkg/b.go", "band": "Nit"}]}"#,
+        )
+        .unwrap();
+        let (_, claims, _) = run_on(&round, &[]);
+        assert!(claims.contains("- Check: go test ./pkg -run TestTTL \\| mutate TTL to 0\n- Found by: model-a\n"), "{claims}");
+        assert!(
+            claims.contains("- Found by: model-b at high on skills 2c8b107, model-a\n"),
+            "a line two finders raised names both, each with the effort and skills commit its share carries: {claims}"
+        );
+        assert!(!claims.contains("- Found by: \n"), "a finding no finder recorded a model for prints no line: {claims}");
     }
 
     #[test]
@@ -1643,7 +1836,7 @@ mod tests {
 
     #[test]
     fn a_candidate_copied_beside_its_finder_keeps_one_check() {
-        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into() };
+        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into(), found_by: "m1".into() };
         let b = a.clone();
         merge_into(&mut a, &b);
         assert_eq!(a.verify_by, "go test");
@@ -2139,6 +2332,7 @@ mod tests {
             base,
             held: String::new(),
             downgraded: String::new(),
+            found_by: String::new(),
         };
         let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
         let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));

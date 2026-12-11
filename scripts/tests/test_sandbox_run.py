@@ -356,6 +356,92 @@ class Root(unittest.TestCase):
         self.assertEqual(r.stdout, 'ok\n', r.stderr)
         self.assertTrue((ws / '.worktrees' / 'sandbox').is_dir())
 
+    def workspace(self):
+        ws = self.d / 'ws'; (ws / 'scripts').mkdir(parents=True)
+        (ws / 'scripts' / 'sandbox-run.sh').symlink_to(SCRIPT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        # The run's own key: the tree, outside any checkout, and no HEAD.
+        return ws, tree, ws / '.worktrees' / 'sandbox' / 'gocache', hashlib.sha256(f'{tree}\n'.encode()).hexdigest()[:40]
+
+    def stub(self, name, body):
+        d = self.d / 'bin'; d.mkdir(exist_ok=True)
+        (d / name).write_text('#!/bin/sh\n' + body); (d / name).chmod(0o755)
+        return f'{d}:{os.environ["PATH"]}'
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_a_run_whose_cache_lost_its_search_bit_runs_again(self):
+        ws, tree, cache, key = self.workspace()
+        own = cache / key; own.mkdir(parents=True); own.chmod(0o600)
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, SANDBOX_MIN_FREE_GB='0')
+        self.assertEqual((r.returncode, r.stdout), (0, 'ok\n'), r.stderr)
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_a_renamed_cache_a_killed_run_left_goes_on_the_next_run(self):
+        ws, tree, cache, _ = self.workspace()
+        left = cache / '.trash.abc123'; (left / 'ro').mkdir(parents=True); (left / 'ro').chmod(0o500)
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, SANDBOX_MIN_FREE_GB='0')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertFalse(left.exists())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_the_low_disk_sweep_counts_what_it_renamed_as_freed_and_stops_at_the_floor(self):
+        ws, tree, cache, key = self.workspace()
+        # 8 KiB under a 1 GiB floor, whatever is removed: only the KiB the sweep counts can stop it.
+        old, older = cache / 'old', cache / 'older'
+        for c, h in ((older, 3), (old, 2)):
+            c.mkdir(parents=True); (c / 'obj').write_bytes(b'x' * 16384); os.utime(c, (time.time() - h * 3600,) * 2)
+        path = self.stub('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "stub 0 0 1048568 0% /"\n')
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, SANDBOX_MIN_FREE_GB='1')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertEqual(sorted(p.name for p in cache.iterdir() if p.name != key), ['old'])
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_trash_awaiting_deletion_counts_as_freed_before_any_cache_is_renamed(self):
+        ws, tree, cache, _ = self.workspace()
+        left = cache / '.trash.left'; left.mkdir(parents=True); (left / 'obj').write_bytes(b'x' * 16384)
+        idle = cache / 'idle'; idle.mkdir(); os.utime(idle, (time.time() - 2 * 3600,) * 2)
+        path = self.stub('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "stub 0 0 1048568 0% /"\n')
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, SANDBOX_MIN_FREE_GB='1')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertTrue(idle.is_dir())
+        self.assertFalse(left.exists())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_a_tmpfs_under_the_floor_sweeps_nothing(self):
+        ws, tree, cache, _ = self.workspace()
+        idle = cache / 'idle'; idle.mkdir(parents=True); os.utime(idle, (time.time() - 2 * 3600,) * 2)
+        self.stub('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "stub 0 0 0 0% /"\n')
+        path = self.stub('stat', '[ "$1" = -f ] && { echo tmpfs; exit 0; }\nexec /usr/bin/stat "$@"\n')
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, SANDBOX_MIN_FREE_GB='1')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertTrue(idle.is_dir())
+
+    def test_docker_cache_volumes_go_three_days_after_their_last_use_and_never_the_runs_own(self):
+        ws, tree, _, own = self.workspace()
+        stale, fresh, unmarked = 'a' * 40, 'b' * 40, 'c' * 40
+        # The marks sit in the user's cache, shared by every workspace on the engine. An old mark whose name is
+        # no 40-hex key, and a volume named like a cache but too short, are never anyone's to remove.
+        xdg = self.d / 'xdg'; used = xdg / 'sandbox-run' / 'docker-used'; used.mkdir(parents=True)
+        for k, days in ((stale, 4), (fresh, 1), (own, 5), ('dead', 4)):
+            (used / k).touch(); os.utime(used / k, (time.time() - days * 86400,) * 2)
+        log = self.d / 'docker.log'
+        # A machine with no bwrap, and a rootless engine holding five cache-named volumes and nothing else.
+        self.stub('uname', 'echo aarch64\n')
+        path = self.stub('docker', f'echo "$*" >> {log}\ncase "$1 $2" in\n'
+                         '  "info --format") echo "[name=rootless]";;\n'
+                         f'  "volume ls") for k in {stale} {fresh} {own} {unmarked} dead; do echo sandbox-gocache-$k; done;;\n'
+                         '  "run "*) echo ok;;\nesac\n')
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, XDG_CACHE_HOME=str(xdg))
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertEqual([l for l in log.read_text().splitlines() if l.startswith('volume rm')], [f'volume rm sandbox-gocache-{stale}'])
+        self.assertEqual(sorted(p.name for p in used.iterdir()), sorted([fresh, own, unmarked, 'dead']))
+        # A cache home it cannot write skips the sweep, and the command still runs.
+        log.unlink(); ro = self.d / 'ro'; ro.mkdir(); ro.chmod(0o500)
+        self.addCleanup(ro.chmod, 0o700)
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, XDG_CACHE_HOME=str(ro))
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertFalse([l for l in log.read_text().splitlines() if l.startswith('volume')])
+
     @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
     def test_a_cache_marked_in_the_future_counts_as_unused(self):
         # The sandbox owns its cache's mtime: a run can set it a century ahead, past every -mmin test.

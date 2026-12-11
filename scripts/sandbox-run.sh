@@ -177,13 +177,20 @@ done
 # While the disk holding <cache dir> has less than SANDBOX_MIN_FREE_GB GiB free, every other cache there
 # marked over an hour ago goes, oldest first: a day of new heads fills the disk before any cache reaches
 # three days. A cache a running bwrap holds, under the shared lock run_bwrap takes on it, stays whatever
-# its age. A value that is no whole number of at most six digits skips the sweep with a message.
+# its age. A value that is no whole number of at most six digits skips the sweep with a message, and so
+# does a tmpfs, a cage's fresh mount, whose size says nothing of the disk. A cache goes by a rename to a
+# .trash. name, deleted once the lock is released, so the KiB it held count as freed from then.
 sweep_low_disk() {
-  local dir=$1 keep=$2 gb=${SANDBOX_MIN_FREE_GB:-20} low old
+  local dir=$1 keep=$2 gb=${SANDBOX_MIN_FREE_GB:-20} low old size freed=0
   case $gb in *[!0-9]*|???????*) echo "sandbox-run: SANDBOX_MIN_FREE_GB is not a whole number of at most six digits" >&2; return 0;; esac
+  [ "$(stat -f -c %T "$dir" 2>/dev/null)" = tmpfs ] && return 0
   low=$(( 10#$gb * 1024 * 1024 ))
-  # df -Pk counts free space in KiB, as low does. Read before the find, so a disk with room lists nothing.
-  short() { [ "$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $4}')" -lt "$low" ] 2>/dev/null; }
+  # df -Pk counts free space in KiB, as low and du -sk do. Read before the find, so a disk with room lists nothing.
+  short() { local f; f=$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $4}'); [ -n "$f" ] && [ $(( f + freed )) -lt "$low" ]; }
+  # Trash a killed run left, or another run is still deleting, is as good as freed too.
+  for old in "$dir"/.trash.*; do
+    if [ -d "$old" ] && [ ! -L "$old" ]; then size=$(du -sk "$old" 2>/dev/null | cut -f1) || true; freed=$(( freed + ${size:-0} )); fi
+  done
   short || return 0
   while IFS= read -r -d '' old; do
     short || return 0
@@ -191,14 +198,17 @@ sweep_low_disk() {
     # Its age read again under its own lock, which narrows the window for a seed renamed onto the
     # path since find listed it. One marked in the future is the three-day sweep's, which runs first.
     chmod u+rwx "$old" 2>/dev/null || true
-    flock -n -x "$old" sh -c '[ -n "$(find "$1" -maxdepth 0 -type d -mmin +60)" ] || exit 0
-      chmod -R u+rwx "$1"; rm -rf "$1"' _ "$old" 2>/dev/null || true
-  done < <(find -P "$dir" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -mmin +60 -printf '%T@ %f\0' 2>/dev/null | sort -zn)
+    size=$(flock -n -x "$old" sh -c '[ -n "$(find "$1" -maxdepth 0 -type d -mmin +60)" ] || exit 0
+      s=$(du -sk "$1" 2>/dev/null | cut -f1) && mv -T "$1" "$(mktemp -u "${1%/*}/.trash.XXXXXX")" && echo "$s"' _ "$old" 2>/dev/null) || true
+    freed=$(( freed + ${size:-0} ))
+  done < <(find -P "$dir" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" ! -name '.trash.*' -mmin +60 -printf '%T@ %f\0' 2>/dev/null | sort -zn)
 }
 
 run_bwrap() {
   local args d m e gomod fd lock held seed rc=0
   mkdir -p "$state/gocache"
+  # u+rwx first, never through a link: a test that took its own cache's search bit away would fail the cd below.
+  if [ -d "$state/gocache/$key" ] && [ ! -L "$state/gocache/$key" ]; then chmod u+rwx "$state/gocache/$key" 2>/dev/null || true; fi
   # The key's cache is bound writable, so a link planted there would hand the sandbox whatever it leads to,
   # the home for one: a path that is a link, or that resolves anywhere but where it sits, is refused.
   if [ -L "$state/gocache/$key" ] || { [ -e "$state/gocache/$key" ] &&
@@ -220,13 +230,17 @@ run_bwrap() {
   # included: a review head's next round stays warm, a finished one's gigabytes go. -P: a cache that
   # is a link leads the sweep nowhere. One a running bwrap holds stays, as in sweep_low_disk. One
   # marked in the future, which the sandbox can do to its own cache, counts as unused.
-  find -P "$state/gocache" -mindepth 1 -maxdepth 1 -type d ! -name "$key" \( -mmin +4320 -o -newermt now \) -exec chmod u+rwx {} \; \
-    -exec flock -n -x {} sh -c 'chmod -R u+rwx "$1"; rm -rf "$1"' _ {} \; 2>/dev/null || true
+  find -P "$state/gocache" -mindepth 1 -maxdepth 1 -type d ! -name "$key" ! -name '.trash.*' \( -mmin +4320 -o -newermt now \) \
+    -exec chmod u+rwx {} \; -exec flock -n -x {} sh -c 'mv -T "$1" "$(mktemp -u "${1%/*}/.trash.XXXXXX")"' _ {} \; 2>/dev/null || true
   sweep_low_disk "$state/gocache" "$key"
   # The touch keeps a cache's mtime at its last use, which both sweeps read.
   mkdir -p "$state/gocache/$key"
   touch "$state/gocache/$key"
   exec {lock}>&-
+  # What the sweeps renamed goes with no lock held, so another run starts while it is deleted.
+  for d in "$state/gocache"/.trash.*; do
+    if [ -d "$d" ] && [ ! -L "$d" ]; then chmod -R u+rwx "$d" 2>/dev/null || true; rm -rf "$d" 2>/dev/null || true; fi
+  done
   # The keyring calls refused: the sandbox shares the caller's uid and so the caller's keyrings.
   "$self/keyring-filter.py" > "$tmp/keyring.bpf"
   args=(--unshare-all --die-with-parent --new-session --clearenv
@@ -270,7 +284,30 @@ run_bwrap() {
 }
 
 run_docker() {
-  local ver image base args m e mod=$cwd
+  local ver image base args m e lock k mod=$cwd used=${XDG_CACHE_HOME:-$HOME/.cache}/sandbox-run/docker-used
+  # Each sandbox-gocache-<key> volume's last use is a file named <key> here, in the user's home, where no
+  # container reaches and which every workspace on the user's rootless engine shares. A volume with no
+  # mark gets one now; one whose mark is three days old goes unless a container holds it, which rm refuses.
+  # This run's mark is fresh before the sweep, so its own volume stays. A run that finds another sweeping
+  # skips the sweep rather than wait on the engine, and a home it cannot write skips it too.
+  if mkdir -p "$used" 2>/dev/null && touch "$used/$key" "$used.lock" 2>/dev/null; then
+    exec {lock}> "$used.lock"
+    if flock -n "$lock"; then
+      while IFS= read -r k; do
+        k=${k#sandbox-gocache-}
+        [[ $k =~ ^[0-9a-f]{40}$ ]] && [ ! -e "$used/$k" ] && touch "$used/$k"
+      done < <(docker volume ls -q --filter name=sandbox-gocache- 2>/dev/null || true)
+      while IFS= read -r k; do
+        [[ $k =~ ^[0-9a-f]{40}$ ]] || continue
+        # Its age read again: a run that marked it since find listed it keeps it.
+        [ -n "$(find "$used/$k" -maxdepth 0 -mmin +4320 2>/dev/null)" ] || continue
+        if docker volume rm "sandbox-gocache-$k" >/dev/null 2>&1 || ! docker volume inspect "sandbox-gocache-$k" >/dev/null 2>&1; then
+          rm -f "$used/$k"
+        fi
+      done < <(find "$used" -mindepth 1 -maxdepth 1 -type f -mmin +4320 -printf '%f\n')
+    fi
+    exec {lock}>&-
+  fi
   # The module the command runs in is the one whose dependencies and Go it needs, a nested go.mod
   # included, found by walking up from it, since the agent's container may hold no Go to ask.
   while [ ! -f "$mod/go.mod" ] && [ "$mod" != "$tree" ]; do mod=$(dirname "$mod"); done

@@ -217,7 +217,7 @@ class Packing(unittest.TestCase):
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(empty), **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
-            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 2
+            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
@@ -275,9 +275,9 @@ class Stages(unittest.TestCase):
 
     def test_a_reflector_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'seven candidates in one bundle, three judges at three a judge, one grouper and one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'seven candidates in one bundle, three judges at three a judge, and one reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'one judge a bundle')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
@@ -292,7 +292,7 @@ class Stages(unittest.TestCase):
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
         crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
-        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 2, 4 + 2 + 2), 'a second judge on each critical batch, beside the grouper and the reflector')
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 1 + 2), 'a second judge on each critical batch, beside the reflector')
         self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
         (lo, hi), (clo, chi) = plain[4], crit[4]
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')

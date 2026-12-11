@@ -228,6 +228,13 @@ class WeakClaims(unittest.TestCase):
     def test_a_row_with_no_band_still_gates(self):
         out = bare(self.INLINE, "### 2 ·  · PLAUSIBLE · `a.go:1`\n")
         self.assertEqual(out.returncode, 1, out.stdout)
+    def test_a_related_bullet_posts_only_where_disclosure_in_review_lists_the_repository(self):
+        claims = self.CLAIMS.replace('PLAUSIBLE · `a.go:40`', 'REFUTED · `a.go:40`')
+        draft = "## Body\n\nOne point.\n\n- Related: at the merge base `a.go:40` signs twice.\n\n" + self.INLINE
+        for ws, code in (('{"disclosure_in_review": ["o/r"]}', 0), ('{"disclosure_in_review": ["o/other"]}', 1)):
+            d = pathlib.Path(tempfile.mkdtemp()); (d / 'workspace.json').write_text(ws)
+            out = bare(draft, claims, WORKSPACE_ROOT=str(d))
+            self.assertEqual(out.returncode, code, ws + out.stderr)
 
 class PublicScrub(unittest.TestCase):
     """Text bound for a public repository carrying a private name sends nothing and names the word."""

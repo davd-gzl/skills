@@ -161,9 +161,14 @@ DRAFT_STATUS=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Status:/{print; exit}' "$DRA
 # a line or two off. Of rows equally near, one CONFIRMED clears it. The Body's references are its
 # blob links, its diff links and every <file>:<line>, a bare file name matching a path's last part
 # where one path alone ends in it. A critical pass's rows, in critical-<n>/claims.md, count as the
-# round's own, since its kept findings go into this draft.
+# round's own, since its kept findings go into this draft. On a repository the workspace's
+# workspace.json lists under disclosure_in_review, a Related bullet of the Body is left out: it carries
+# the disclosure, per skills/review.md, whose finding a judge may have refuted at the head it fixes.
+IN_REVIEW=""
+[ -z "$ROOT" ] || IN_REVIEW=$(python3 -I -c 'import json, sys; l = json.load(open(sys.argv[1])).get("disclosure_in_review"); print("yes" if isinstance(l, list) and sys.argv[2] in l else "")' \
+  "$ROOT/workspace.json" "$REPO" 2>/dev/null) || IN_REVIEW=""
 if [ "$LIST" = 0 ] && [ -f "$DIR/claims.md" ]; then
-  why=$(BANDS="$BANDS" ONLY="$ONLY" python3 -I - "$DRAFT" "$DIR/claims.md" "$DIR"/critical-*/claims.md 2>&1 <<'PY'
+  why=$(BANDS="$BANDS" ONLY="$ONLY" IN_REVIEW="$IN_REVIEW" python3 -I - "$DRAFT" "$DIR/claims.md" "$DIR"/critical-*/claims.md 2>&1 <<'PY'
 import hashlib, os, re, sys
 # A section --band or --only holds back is never sent, so it is never checked.
 bands, only = ({x.strip() for x in os.environ[k].split(',') if x.strip()} for k in ('BANDS', 'ONLY'))
@@ -184,7 +189,7 @@ for line in open(sys.argv[1], errors='replace').read().split('\n'):
         anchor = m and f'{m[1]}:{m[2]}' + (f'-{m[3]}' if m[3] else '')
         if m and sent(anchor, line):
             refs.append((f'## {anchor}', m[1], int(m[2]), int(m[3] or m[2])))
-    elif in_body:
+    elif in_body and not (os.environ['IN_REVIEW'] and re.match(r'[-*]\s+(\*\*)?Related( \(follow-up\))?( [a-z]+)?:', line)):
         body.append(line)
 body = '\n'.join(body)
 refs += [(f"the Body's {m[0]}", m[1], int(m[2]), int(m[3] or m[2]))
@@ -288,10 +293,7 @@ NC=${#C_PATH[@]}
 # record flags one anywhere, a critical pass's included, or whose disclosure.json, the master's copy of the runner's
 # return, lists one, posts nothing. A record that does not parse cannot be cleared. A repository the workspace's
 # workspace.json lists under disclosure_in_review is itself the private tree a disclosure goes to, so there the lock
-# reads the records for parsing alone; a workspace.json that cannot be read lists nothing.
-IN_REVIEW=""
-[ -z "$ROOT" ] || IN_REVIEW=$(python3 -I -c 'import json, sys; l = json.load(open(sys.argv[1])).get("disclosure_in_review"); print("yes" if isinstance(l, list) and sys.argv[2] in l else "")' \
-  "$ROOT/workspace.json" "$REPO" 2>/dev/null) || IN_REVIEW=""
+# reads the records for parsing alone, IN_REVIEW above; a workspace.json that cannot be read lists nothing.
 shopt -s nullglob
 RECORDS=("$DIR"/candidates/*.json "$DIR"/verdicts/*.json "$DIR"/critical-*/candidates/*.json "$DIR"/critical-*/verdicts/*.json)
 CANDIDATES=("$DIR"/candidates/*.json)

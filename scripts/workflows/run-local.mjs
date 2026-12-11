@@ -117,8 +117,8 @@ permission.external_directory = { ...asMap(permission.external_directory),
 const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
 // A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
 const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
-// stages.cross_family is there only on setup's --second-judge, whose judge reads every batch, so its harness starts
-// whenever the stage names a model.
+// stages.cross_family is there only on setup's --second-judge, whose finder twins run on every round, so its harness
+// starts whenever the stage names a model.
 // A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
 const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
   .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)

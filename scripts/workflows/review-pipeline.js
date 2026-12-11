@@ -29,8 +29,8 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each batch's second
-//                   judge, and of each code bundle's extra finder where finder.second is true
+//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each finder's twin
+//                   and of each critical batch's second judge
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -253,7 +253,8 @@ function cutBundles() {
   })
 }
 const BUNDLES = cutBundles()
-// A change holding no code, docs, config or tests alone, is one bundle labelled other: one finder, at most at high.
+// A change holding no code, docs, config or tests alone, is one bundle labelled other: one finder, and its twin where
+// stages.cross_family names a model, at most at high.
 const NO_CODE = BUNDLES.every(u => !u.code.length)
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const OTHER_CAP = 'high'
@@ -261,9 +262,10 @@ const capped = e => NO_CODE && EFFORTS.indexOf(e) > EFFORTS.indexOf(OTHER_CAP) ?
 const FINDER_EFFORT = () => capped(stageOpts('finder').effort)
 
 // The slots of a bundle, per Sizing in skills/review.md: one finder of the session's model on both framings, the
-// config's finder.second being false; where a config sets it true, two, one on each framing, and on every code bundle
-// one more on framing A on the review_cross_family model; on a critical bundle the B or AB finder also carries the
-// bounds; never more than finder.max_per_bundle, five.
+// config's finder.second being false; where a config sets it true, two, one on each framing; on a critical bundle the
+// B or AB finder also carries the bounds; where stages.cross_family names a model, each of these has a twin on it, the
+// same framing and the same job, so that model runs as many finders as the session's; never more than
+// finder.max_per_bundle, five.
 const FRAMING = {
   A: 'What the change does wrong: each changed function\'s result, its error paths, its boundary values, and what the removed code used to guarantee. Before reporting, open the callers and callees of each changed function. Read the diff top to bottom.',
   B: 'Who the change reaches: callers outside the diff, the invariants the changed code must keep, persisted state, concurrency, mechanisms that cross files. Read your files in reverse order, starting from the callers in the slice pack.',
@@ -279,14 +281,23 @@ const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
 const XF_OPTS = { model: XF, harness: XF_HARNESS || undefined, variants: XF_VARIANTS || undefined }
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
-const ALL_SLOTS = TWO ? ['A', 'B', 'xf'] : ['AB']
-const slotsOf = u => (u.code.length ? ALL_SLOTS : ['AB']).filter(s => s !== 'xf' || XF).slice(0, MAX_PER_BUNDLE)
+const OWN_SLOTS = TWO ? ['A', 'B'] : ['AB']
+const slotName = f => f.xf ? `${f.slot}:xf` : f.slot || f.kind
+// The session's slots first, then their twins, so a cap cuts a twin before a finder of the session's; the bundle
+// keeps the slots cut, for the log and the plan.
+const slotsOf = u => {
+  const own = u.code.length ? OWN_SLOTS : ['AB']
+  const all = [...own.map(slot => ({ slot, xf: false })), ...(XF ? own.map(slot => ({ slot, xf: true })) : [])]
+  u.cut = all.slice(MAX_PER_BUNDLE).map(slotName)
+  if (u.cut.length) log(`bundle ${u.id}: finder.max_per_bundle ${MAX_PER_BUNDLE} cuts ${u.cut.join(', ')}`)
+  return all.slice(0, MAX_PER_BUNDLE)
+}
 // The finder that checks a critical bundle's bounds: B, or the one finder on light.
 const checksBounds = (u, slot) => u.critical && (slot === 'B' || slot === 'AB')
-// The catalog's reader, one per bundle: the bound checker on a critical bundle, else framing A.
+// The catalog's reader, one per bundle and its twin: the bound checker on a critical bundle, else framing A.
 const readsCatalog = f => f.kind === 'code' && (f.bounds || (['A', 'AB'].includes(f.slot) && !f.bundle.critical))
 // The craft angle, per review-finder/craft.md: only where the scope lists it, full's, and the diff adds lines.
-const walksCraft = f => f.kind === 'code' && !f.xf && Array.isArray(FCFG.angles) && FCFG.angles.includes('craft') && HAS('craft')
+const walksCraft = f => f.kind === 'code' && Array.isArray(FCFG.angles) && FCFG.angles.includes('craft') && HAS('craft')
 // The kind sets who shares a finder: claims reads the head and the description, so it has a finder of its own, only
 // where the user names +claims; page reads the head. Every other finder reads the blanked copy.
 const AUTHOR_POINTS = Array.isArray(A.author_points) ? A.author_points.filter(Boolean) : []
@@ -309,23 +320,22 @@ const bundleName = u => groupName(u.code)
 const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.some(a => a !== 'claims' && a !== 'page')
 // A change of docs alone whose scope names claims gets the claims finder alone, its one agent.
 const CLAIMS_ALONE = NO_CODE && DIFF_FILES.every(isDoc) && Array.isArray(FCFG.angles) && FCFG.angles.includes('claims') && (CLAIM_FILES.length > 0 || AUTHOR_POINTS.length > 0)
-const PACKED = BUNDLES.filter(() => CODE_ON && !CLAIMS_ALONE).flatMap(u => slotsOf(u).map(slot => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf: slot === 'xf', bounds: checksBounds(u, slot),
-  framing: `${FRAMING[slot === 'xf' ? 'A' : slot]}${checksBounds(u, slot) ? ` ${BOUND_JOB}` : ''}`,
-  cells: [{ angle: slot === 'xf' ? 'A' : slot, files: u.files }], lines: u.code_lines })))
+const PACKED = BUNDLES.filter(() => CODE_ON && !CLAIMS_ALONE).flatMap(u => slotsOf(u).map(({ slot, xf }) => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf, bounds: checksBounds(u, slot),
+  framing: `${FRAMING[slot]}${checksBounds(u, slot) ? ` ${BOUND_JOB}` : ''}`,
+  cells: [{ angle: slot, files: u.files }], lines: u.code_lines })))
 if (ALLOWED('claims') && (CLAIM_FILES.length || AUTHOR_POINTS.length)) PACKED.push({ kind: 'claims', group: 'all', cells: [{ angle: 'claims', files: CLAIM_FILES.length ? CLAIM_FILES : DIFF_FILES }], lines: 0 })
 else if (AUTHOR_POINTS.length) log(`claims: the user named no +claims, so the ${AUTHOR_POINTS.length} point${AUTHOR_POINTS.length === 1 ? '' : 's'} the author weighed reach no finder`)
 if (PAGE && !CLAIMS_ALONE) PACKED.push({ kind: 'page', group: 'all', cells: [{ angle: 'page', files: DIFF_FILES.filter(f => /\.(md|mdx|html?|css|tsx?|jsx?)$/.test(f)) }], lines: 0 })
 const filesOf = f => [...new Set(f.cells.flatMap(u => u.files || []))]
-const slotName = f => f.slot === 'xf' ? 'A:xf' : f.slot || f.kind
 // A label lists the angles the finder walks: lines and removed on A, reach on B, bounds where it checks them, catalog
 // where its files sit in a touched section, the cross-family model's name first: A-lines+removed+catalog, B-reach+bounds, mistral-A-lines+removed.
-const SLOT_ANGLES = { A: ['lines', 'removed'], B: ['reach'], AB: ['lines', 'removed', 'reach'], xf: ['lines', 'removed'] }
+const SLOT_ANGLES = { A: ['lines', 'removed'], B: ['reach'], AB: ['lines', 'removed', 'reach'] }
 const slotWord = f => {
   if (!SLOT_ANGLES[f.slot]) return f.kind
   const files = filesOf(f)
   const cat = readsCatalog(f) && ALLOWED('catalog') && SECTIONS.some(s => (s.files || []).some(x => files.includes(x)))
   const angles = [...SLOT_ANGLES[f.slot], ...(f.bounds ? ['bounds'] : []), ...(cat ? ['catalog'] : []), ...(walksCraft(f) ? ['craft'] : [])].join('+')
-  return f.slot === 'xf' ? `${String(XF).split(/[-_]/)[0]}-A-${angles}` : `${f.slot}-${angles}`
+  return f.xf ? `${String(XF).split(/[-_]/)[0]}-${f.slot}-${angles}` : `${f.slot}-${angles}`
 }
 for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotWord(f)}`) }
 // The record each finder saves beside its candidates, copied as given: the model it ran on, its effort and the skills
@@ -359,7 +369,7 @@ const FINDERS = [...BOUND_JOBS.map(boundFinder), ...PACKED, ...LOOSE_TOPICS.map(
   .filter(f => !ONLY || ONLY.includes(f.label))
 for (const l of ONLY || []) if (!FINDERS.some(f => f.label === l)) log(`only_finders: ${l} names no finder of this round`)
 const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
-const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code').length > 1 ? 'pair' : 'single'
+const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code' && !f.xf).length > 1 ? 'pair' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
 log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${BUNDLE_LINES} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
 
@@ -495,7 +505,7 @@ function finderPrompt(f) {
     : ''
   const others = f.bundle ? FINDERS.filter(x => x.bundle === f.bundle && x !== f).length : 0
   return `${common('finder', { who: `find-${f.job}`, words })}
-You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another finder reads' : `${others} other finders read`} these files with another framing: walk them whole for your own.` : ''} What you are handed:
+You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another finder reads' : `${others} other finders read`} these files: walk them whole on your own framing.` : ''} What you are handed:
 ${handed}
 Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
@@ -504,7 +514,7 @@ Under leads, return each place your walk met about code the change does not comp
 ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
-// With finder.second true, each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
+// Each finder's twin runs on the cross-family model; where that run fails its cells go to the round note unfinished.
 // Every finder runs at finder.effort, the word setup's --effort names.
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
 const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), effort: FINDER_EFFORT(), ...(f.xf && XF ? XF_OPTS : {}) }))
@@ -550,14 +560,14 @@ const THIN = []
 const WALKS = []
 const covers = (paths, p) => paths.some(w => w === p || w.endsWith(`/${p}`))
 // A bundle's code file that no run of a framing read, nor named unfinished, is an unread cell; a framing with any run
-// that returned no walked list is skipped, since what that run read is unknown. It runs before the reflector and again
-// once every finder has returned, for the cross-family finders the reflector never waits on; a framing is read once.
+// that returned no walked list is skipped, since what that run read is unknown. It runs once every finder, each twin
+// included, has returned; a framing is read once.
 const UNREAD_DONE = new Set()
 function unreadCells() {
-  for (const key of new Set(WALKS.map(w => `${w.f.bundle.id}:${w.f.slot}`))) {
+  for (const key of new Set(WALKS.map(w => `${w.f.bundle.id}:${slotName(w.f)}`))) {
     if (UNREAD_DONE.has(key)) continue
     UNREAD_DONE.add(key)
-    const runs = WALKS.filter(w => `${w.f.bundle.id}:${w.f.slot}` === key)
+    const runs = WALKS.filter(w => `${w.f.bundle.id}:${slotName(w.f)}` === key)
     if (runs.some(w => !w.walked)) continue
     const f = runs[0].f
     const unread = f.bundle.code.filter(p => !runs.some(w => covers(w.walked, p) || covers(w.named, p)))
@@ -583,8 +593,8 @@ function collect(finders, results) {
     // The cross-family finder runs only under run-local.mjs: under the Workflow tool agent() sends its model to the
     // Claude API, which refuses it, so the cell names the model and the error rather than reading as framing A dying.
     if (!r && f.xf) {
-      const why = `the cross-family finder on ${XF} returned nothing after its retry${f.error ? `, ${f.error}` : ''}, so bundle ${f.bundle.id} ran without its extra finder`
-      log(`${f.label}: ${why}`); THIN.push(thinCell({ angle: `A:xf on ${XF}`, files: f.bundle.files }, why)); return
+      const why = `the cross-family finder on ${XF} returned nothing after its retry${f.error ? `, ${f.error}` : ''}, so bundle ${f.bundle.id} ran without that twin`
+      log(`${f.label}: ${why}`); THIN.push(thinCell({ angle: `${slotName(f)} on ${XF}`, files: f.bundle.files }, why)); return
     }
     if (!r) { log(`${f.label} died; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`); THIN.push(...f.cells.map(u => thinCell(u, `${f.label} died`))); return }
     for (const l of Array.isArray(r.leads) ? r.leads : []) if (isLead(l)) THIN.push(leadCell(l, `a lead ${f.label} returned`))
@@ -686,12 +696,12 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
 // A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model, which setup keeps
-// only on --second-judge, a second judge on it judges every batch of a change with code beside the first, blind to its
-// verdicts. A verdict
+// only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first, and
+// every batch of a pass under the critical preset, blind to its verdicts. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const XF_JUDGES = !!XF && !NO_CODE
+const SECOND_ON = critical => !!XF && !NO_CODE && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/, ${A.round_dir}/fixes/ or ${A.round_dir}/tests/judge-* but the ones you write, and build each artifact as ${A.round_dir}/tests/second-judge-<index>-<slug>.<ext>, never judge-<index>-<slug>, which stays the first judge's.`
@@ -711,7 +721,7 @@ async function judgeGroup(cs, tag) {
   const own = cs.critical && VCFG.effort_critical ? { effort: VCFG.effort_critical } : {}
   // The second judge and each settling judge run after the first, one at a time: under run-local.mjs a batch holds one
   // of --slots, and a second CLI started inside it would run past that bound.
-  const second = XF_JUDGES ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN) : null
+  const second = SECOND_ON(cs.critical) ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN) : null
   const got = await judgeOnce(cs, `judge-${tag}`, label, own)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   for (let k = 1; left.length && !DISK_LOW; k++) {
@@ -815,17 +825,18 @@ const batches = cs => {
 // args.plan_only: cut the bundles, pack the finders and count the judges' batches, then stop, launching no agent.
 // scripts/review-plan.py prices a round from this return rather than mirroring the runner. The judges are counted at
 // the ceiling, a candidate on every changed code file, cut by batches() as a real round's are; the cross-family
-// finders' candidates join the same union, on the same files. A critical batch counts its second judge too where a
-// cross-family finder runs; a third judge per disagreement is not counted, its rate unmeasured.
+// finders' candidates join the same union, on the same files. A critical batch counts its second judge too where
+// stages.cross_family names a model; a third judge per disagreement is not counted, its rate unmeasured.
 if (A.plan_only === true) {
   const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
   const cut = batches(ceiling(BUNDLES.flatMap(u => u.code)))
   // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
   const critCut = cut.filter(b => b.critical).length
-  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: XF_JUDGES })),
+  const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
+  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
-      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), bounds: !!f.bounds } : {}) })),
-    judges: cut.length * (XF_JUDGES ? 2 : 1), critical_judges: critCut, second_judges: XF_JUDGES ? cut.length : 0,
+      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}) })),
+    judges: cut.length + secondCut, critical_judges: critCut, second_judges: secondCut,
     table: FINDERS.map(ROW).join('\n') }
 }
 // The grouper's groups, a member kept only where its file and line are its number's, and groups sharing a member

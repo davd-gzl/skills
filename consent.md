@@ -107,6 +107,14 @@ commits.
 Automatic, on the user's standing instruction, beside the automatic bullets
 the workspace `AGENTS.md` adds:
 
+- On a repository `standing_all` in `workspace.json` names, every action on
+  its pull requests, issues and labels, a merge, a close, a delete, an edit
+  and the ready-marking included, where the Invariant 1 list in *Invariant
+  exceptions* in the workspace `AGENTS.md` names it, each `gh` call naming
+  its repository with `-R owner/repo` before any other flag. The reply names each
+  merge into the default branch with its sha. The repository itself, its
+  settings and visibility, an issue's transfer, a `gh api` call, a forced
+  push and what Invariants 4 and 6 keep still wait.
 - Writing a measurement into `claims.md`, an overview or `tests/`, in the turn
   it was measured, corrections included. Nothing under
   `projects/<repo>/reviews/` reaches anyone.
@@ -133,7 +141,7 @@ the workspace `AGENTS.md` adds:
   for `post`, outside what the Invariant 3 list in *Invariant exceptions* in
   the workspace `AGENTS.md` covers, a new issue waits as the issue paragraph
   above says, and a merge, a close, a delete and the ready-marking that ends
-  the draft wait too.
+  the draft wait too, but on a repository `standing_all` names.
 - Reposting the user's own inline notes on their own pull request, on `post`,
   in the command after the push it follows:
   `./scripts/renote <owner/repo> <pr> --worktree <path>` reposts each on the
@@ -178,7 +186,8 @@ the workspace `AGENTS.md` adds:
   *Standing words* in the workspace `AGENTS.md` for that one merge. A
   condition that file names failing holds what has not yet gone and goes to
   the user, save the push and the pull request that file's `fix_push_repos`
-  bullet lets past its one hold; the merge still waits for `merge`.
+  bullet lets past its one hold; the merge still waits for `merge`, but on a
+  repository `standing_all` names.
 - A `post` covers the push hosting what its draft links: the push first, then
   the publish, the text shown in the reply that named them. A `push` posts
   nothing that waits for `post`, a new pull request no standing word opens

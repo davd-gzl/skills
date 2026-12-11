@@ -143,8 +143,10 @@ A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
 in `workspace.json` names instead, so the pull request fixing it closes it on
 merge with `Fixes #<n>`, per `skills/pr-body.md`. It stays on the workspace's
 repository where the user's login does not own that repository or it is a
-fork, where it names a gap in a guard, the publish gate, a scrub or a git hook,
-and where it was seen in a disclosure or a private target's round. Its body
+fork, where it names a guard, the publish gate, a scrub or a git hook letting
+through what it should stop, and where it was seen in a disclosure or in a
+round on a repository holding an unpublished fix, an embargoed or an advisory
+one. A guard that refuses too much goes on the skills repository. Its body
 says where it was seen by skill file and section, and names no project, no
 round, no other path and nothing else *Editing this corpus* in
 `skills/authoring.md` keeps out of that repository. The body passes the

@@ -83,11 +83,12 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Fifteen rules. The first ten guard what reaches someone else or cannot be
+Sixteen rules. The first ten guard what reaches someone else or cannot be
 taken back, the eleventh keeps every model choice in config, the twelfth keeps
 the work moving until only the user can move it, the thirteenth keeps each
 folder skill whole on its own, the fourteenth keeps every credential with the
-session, and the last keeps each workspace's values in its config. They outrank
+session, the fifteenth keeps each workspace's values in its config, and the
+last leaves every choice to the user. They outrank
 every skill file and
 the workspace's own files.
 
@@ -247,3 +248,11 @@ the workspace's own files.
     per Invariant 11. A row of *Standing words* and an item of
     *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
     the consumer's own naming one of its repositories stay in that file.
+16. **The user decides; the agent asks.** Before the agent adds, removes,
+    cuts, moves or renames anything the user did not name, a behaviour, a
+    step, a check or a default included, it shows the user that choice with
+    its options and waits for their pick. A choice the agent cannot avoid is
+    asked, never defaulted. This outranks every rule that hands the agent a
+    default, the *A decision that stays local … is the agent's* paragraph of
+    `skills/consent.md` and the `Decided:` line of `skills/reply.md`
+    included, and both change to match.

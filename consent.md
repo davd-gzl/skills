@@ -12,15 +12,15 @@ check this before it happens? Yes means draft it, name its word, wait. No means
 do it and report it after.
 
 A decision that stays local and can be redone is the agent's, and the work
-carries on: a design default, a name, a shape, a reading of the request, a
-measurement, a draft, a test, the next step the request needs, a run under the
-spend ceiling in `skills/reply.md`. Take the code's own default, else the option
-the agent would recommend, and name it on the `Decided:` line of the reply that
-finishes. Once the steps of Invariant 12 have run, a turn ends on a question to
-the user only for a word or a hold any rule keeps for the user, an unsure read,
-a disclosure and a second objection among them; a permission the harness asks
-or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
-sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
+carries on: a measurement, a draft, a test, the next step the request needs, a
+run under the spend ceiling in `skills/reply.md`. A design default, a name, a
+shape and a reading of the request the user did not settle are the user's, per
+Invariant 16 of `skills/core.md`: shown with their options, the agent's pick
+first, and waited on. Once the steps of Invariant 12 have run, a turn ends on
+a question to the user only for a word or a hold any rule keeps for the user,
+an unsure read, a disclosure and a second objection among them; a permission
+the harness asks or a refusal it, a gate or a hook leaves standing; a ceiling
+a rule or the task sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
 pick costs more than redoing the work; a step that already failed the same
 way on the same input; or a fix loop filling holes in one wide feature,
 where each review finds another hole of the same kind the last round's fixes

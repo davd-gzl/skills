@@ -390,6 +390,12 @@ if branch and branch not in ('main', 'master'):
         try: first = open(os.path.join(r, 'claims.md')).readline()
         except OSError: continue
         if named.match(first): slugs.setdefault(os.path.realpath(os.path.dirname(r)), set()).add(os.path.basename(r))
+# A round directory made before setup, as review-start.sh makes it, or a re-run over one, is found above as this
+# change's; it is no earlier round, so it neither counts its slug as holding the change's rounds nor in the numbering.
+if own:
+    name = os.path.basename(round_dir.rstrip('/'))
+    slugs.get(own, set()).discard(name)
+    if not slugs.get(own): slugs.pop(own, None)
 others = sorted(s for s in slugs if s != own)
 # A change whose rounds already sit in two slugs takes its next round in either; refusing each in favour of the
 # other would refuse every round. Only a slug holding none of its rounds is refused.
@@ -404,11 +410,7 @@ elif others:
     sys.exit(1)
 if own:
     # The next round is numbered after the highest, so a round dir numbered from 1 beside earlier ones stops here.
-    # A re-run over a round directory that already exists finds that round too, which is no earlier one.
     num = lambda r: int(r.split('-', 1)[0])
-    name = os.path.basename(round_dir.rstrip('/'))
-    slugs.get(own, set()).discard(name)
-    if not slugs.get(own): slugs.pop(own, None)
     top = max(map(num, slugs.get(own, ())), default=0)
     if not re.fullmatch(r'\d+-[0-9a-f]{7,40}', name) or num(name) != top + 1:
         print(f'review-setup: {os.path.relpath(own)} holds rounds up to {top}, so this round is {top + 1}-<head sha>, not {name}', file=sys.stderr)

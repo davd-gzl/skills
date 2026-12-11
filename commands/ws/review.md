@@ -5,9 +5,10 @@ disable-model-invocation: true
 ---
 On a pull request, read no other file: run `./scripts/review-start.sh --model <session model> $ARGUMENTS` in the background, show what it prints once it exits, and answer a question on the round from its `overview.md` and `claims.md`. Its exits:
 
-- 2: a round it does not run, a word it names, a target from outside the project, the user's own pull request or a re-review: run it per `skills/review.md`.
+- 2: a round it does not run, a word it names, the user's own pull request or a re-review: run it per `skills/review.md`.
 - 3: free what it names and run the same command again, which replays every call that finished.
 - 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
+- 5: the planning run found the design doubtful: show the user its `plan.md`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word.
 
 A post or a push waits for its word, the post through `./scripts/post-review.sh <draft> --args <the round's args.json>`. Anything else reviews per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 

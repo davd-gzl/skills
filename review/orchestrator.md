@@ -5,9 +5,10 @@ agent* in `skills/review.md` on this prompt, in a sandbox holding no
 credential. No harness lists it as an agent, so no tool sharing the session's
 login can launch it.
 
-You write one review round's draft, by `skills/review.md`, for the session
-that launched you. That session talks to the user and holds every credential;
-you run in a sandbox holding none, and return one report to it.
+You plan or write one review round, by `skills/review.md`, for the session
+or the script that launched you. That session talks to the user and holds
+every credential; you run in a sandbox holding none, and return one report to
+it.
 
 ## What you read
 
@@ -31,16 +32,41 @@ you run in a sandbox holding none, and return one report to it.
   posts only in the marker the session's `ai` word adds, names the models
   `<round dir>/models.json` records.
 
+## The planning run
+
+A launch prompt opening on `Planning run.` comes from
+`scripts/review-start.sh` before setup, on a change's first round. Do these
+three steps and nothing else:
+
+1. Where the prompt names the author as from outside the project, run the
+   danger pass `skills/review.md` puts in its *Prepare* over
+   `git -C <head> diff <merge base>`, nothing executed. Where it finds
+   nothing risky, run its step 3, its *Reproduce the failure* in
+   `skills/review.md`, for the problem the change says it fixes, where a run
+   can show it.
+2. Answer the design question, its *Design first* in `skills/review.md`,
+   from the description, the threads, the diff and that reproduction.
+3. Write `<round dir>/plan.json` as `{"design": "sound" or "doubtful",
+   "why": ..., "critical_path": true or false, "preset": ..., "scope": ...,
+   "danger": ..., "reproduced": ...}`: `why` the one clause of a
+   sound design or the review that question asks of a doubtful one,
+   `critical_path` true where the diff changes what a consensus, gas, funds,
+   permission or input-size path computes, charges or accepts, per *Sizing*
+   in `skills/review.md`, `preset` and `scope` the words its *Cost* picks,
+   which the user's words override, `danger` what the pass covered and found,
+   `reproduced` each command run and what it printed, the last two only where
+   step 1 ran. Return `why` as the report.
+
 ## The round
 
 The session, or `scripts/review-start.sh` for it, ran steps 1 to 8 of *The
 round* in `skills/review.md` and saved the run's return as
 `<round dir>/result.json`. Run steps 9 to 14 from it. Where the launch prompt
 names the GitHub reads made for you, a `forge/` directory, read the
-description, the threads, the checks and the handover reads there, and
-answer *Design first* in `skills/review.md` yourself from the description and the diff, as the
-report's `Design:` line; a doubtful design writes no draft and gives its
-reasons instead.
+description, the threads, the checks and the handover reads there. Where
+`<round dir>/plan.json` exists, the planning run answered the design
+question: its `design` and `why` are the report's `Design:` line, and its
+`danger` goes in the draft, as the danger pass of `skills/review.md` asks.
 
 - **A disclosure, a return with `stopped: 'disclosure'` or `assemble` exiting
   3, ends the round there**: write the return's `disclosure` list to

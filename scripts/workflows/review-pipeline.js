@@ -77,12 +77,12 @@ const SAVE = (dir, name, what) => `Before returning, write ${what || 'the same o
 // The scope, args.scope, lays its entry under args.stages.scope_stages over each stage's, then a preset, args.preset,
 // lays its entry under args.stages.presets: the angles, the bands kept, the calls. No agent counts any of them: the
 // runner applies each, per Presets in skills/review.md.
-const SCOPE_ENTRY = (A.scope && A.stages && A.stages.scope_stages && A.stages.scope_stages[A.scope]) || {}
-if (Object.keys(SCOPE_ENTRY).length || (A.preset && A.stages && A.stages.presets && A.stages.presets[A.preset])) {
+const OVERLAYS = A.stages ? [(A.stages.scope_stages || {})[A.scope], (A.stages.presets || {})[A.preset]].filter(Boolean) : []
+if (OVERLAYS.length) {
   // A stage's entry merges over the stage. An angle the master
   // added to the finder stage at launch, +claims, joins the preset's list rather than giving way to it.
   const added = (A.stages.finder && A.stages.finder.angles) || []
-  for (const entry of [SCOPE_ENTRY, (A.stages.presets || {})[A.preset] || {}])
+  for (const entry of OVERLAYS)
     for (const [k, v] of Object.entries(entry)) A.stages[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(A.stages[k] || {}), ...v } : v
   if (added.length && A.stages.finder && Array.isArray(A.stages.finder.angles)) A.stages.finder.angles = [...new Set([...A.stages.finder.angles, ...added])]
 }
@@ -544,7 +544,7 @@ const DISCLOSED = []
 const OTHER_BUGS = []
 // The thin cells the round returns, written to thin.json for the next round of the change: each cell a finder left
 // unfinished, a dead finder's cells, a bound no run covered, a shallow finder's cells, and each lead a finder
-// returned; no second wave runs, per the size of a round in skills/review.md. Section none where no section owns the file.
+// returned that the reflector neither settled nor raised; no second wave runs, per the size of a round in skills/review.md. Section none where no section owns the file.
 const THIN = []
 // What each code finder read, its walked list, null where it returned none, and the files its unfinished list names.
 const WALKS = []
@@ -572,7 +572,9 @@ const thinCell = (u, why) => {
   const s = sectionOfFile(files[0])
   return { section: s ? sectionName(s) : 'none', unit: u.topic || u.angle, files, why }
 }
-const leadCell = (l, why) => { const s = sectionOfFile(l.file); return { section: s ? sectionName(s) : 'none', unit: l.question, files: [l.file], why } }
+// Each lead cell in the order it came, so the reflector names it L<n>, and a lead it settles or raises leaves THIN.
+const LEADS = []
+const leadCell = (l, why) => { const s = sectionOfFile(l.file); const c = { section: s ? sectionName(s) : 'none', unit: l.question, files: [l.file], why }; LEADS.push(c); return c }
 function collect(finders, results) {
   const fresh = []
   finders.forEach((f, i) => {
@@ -643,7 +645,7 @@ ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
-Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and ${VCFG.other_bugs === false ? 'summary alone, running nothing for it' : 'the check that shows it'}, an empty list where none.`
+Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
 }
 // The verdict line where a judge reports the disk floor.
 const saidOf = v => v.tried || v.evidence
@@ -918,7 +920,10 @@ if (A.finders_only === true) return unjudged('finders_only')
 const REFLECT = { type: 'object', properties: {
   other_bugs: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'integer' }, summary: { type: 'string' },
     check: { type: 'string', description: 'the check that settles it' }, mechanism: { type: 'string', description: 'how the defect works, in one sentence' },
-    catalog_line: { type: 'string', description: 'the catalog line it answers, word for word; empty when none' } }, required: ['file', 'line', 'summary', 'check'] } },
+    catalog_line: { type: 'string', description: 'the catalog line it answers, word for word; empty when none' },
+    lead: { type: 'string', description: 'the L number of the lead it raises; empty when none' } }, required: ['file', 'line', 'summary', 'check'] } },
+  settled: { type: 'array', description: 'each lead read as nothing', items: { type: 'object', properties: { lead: { type: 'string', description: 'its L number' },
+    why: { type: 'string', description: 'the line that settles it, quoted with its file and line' } }, required: ['lead', 'why'] } },
   groups: { type: 'array', description: 'candidates naming the same defect, each a list of them as listed', items: { type: 'array', items: { type: 'object', properties: { index: { type: 'integer' }, file: { type: 'string' }, line: { type: 'integer' } }, required: ['index', 'file', 'line'] } } } }, required: ['other_bugs'] }
 unreadCells()
 const listed = cands.map(c =>`#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.band}: ${c.summary}${c.mechanism ? ` Mechanism: ${c.mechanism}` : ''}`).join('\n')
@@ -926,10 +931,19 @@ const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).
 const REFLECTED = await agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it; one you read as nothing stays out. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Last, group the duplicates: candidates above naming the same defect, whatever their wording or finder, go together under groups, each member its number, file and line as listed; candidates differing in what breaks or where stay apart, since a group is judged once. Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
-const ADDED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Last, group the duplicates: candidates above naming the same defect, whatever their wording or finder, go together under groups, each member its number, file and line as listed; candidates differing in what breaks or where stay apart, since a group is judged once. Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
+// The entries that become candidates: one with no file or a line that is no integer reaches no judge.
+const RAISED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+const ADDED = RAISED
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
+// A lead the reflector raised is a candidate now, and one it settled is answered: neither stays thin.
+const leadOf = id => LEADS[Number(String(id || '').replace(/^L/i, '')) - 1]
+const SETTLED_LEADS = ((REFLECTED && REFLECTED.settled) || []).map(s => s && [leadOf(s.lead), s]).filter(x => x && x[0])
+const LEADS_SETTLED = SETTLED_LEADS.map(([c, s]) => ({ ...c, settled: String(s.why || '') }))
+const LEADS_DONE = new Set([...SETTLED_LEADS.map(([c]) => c), ...RAISED.map(b => leadOf(b.lead)).filter(Boolean)])
+for (let i = THIN.length - 1; i >= 0; i--) if (LEADS_DONE.has(THIN[i])) THIN.splice(i, 1)
+if (LEADS_DONE.size) log(`reflect: ${LEADS_DONE.size} lead${LEADS_DONE.size === 1 ? '' : 's'} settled or raised, off thin`)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
 const live = fold((REFLECTED && REFLECTED.groups) || [])
 const folded = cands.length - live.length
@@ -939,9 +953,8 @@ if (A.skip_judges === true) return unjudged('skip_judges')
 await parallel(batches(live).map(b => () => judgeGroup(b, `g${++G}`)))
 log(`judges: ${live.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
-// those report stays on the result for the master, and no third wave runs. verifier.other_bugs false, the lean
-// scope's, runs no such wave: the result still lists every one under other_bugs.
-const OTHER = VCFG.other_bugs === false ? [] : OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && !LINES.has(keyOf(b)))
+// those report stays on the result for the master, and no third wave runs.
+const OTHER = OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && !LINES.has(keyOf(b)))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reach', band: 'Warning', summary: b.summary, failure_scenario: b.summary,
     verify_by: `${b.check || 'the check that shows it at the head and the merge base'}; reported by ${b.by}`, fix_kind: 'code', run: false, finder: `other:${b.by}` })).filter(Boolean)
 if (OTHER.length) {
@@ -981,6 +994,7 @@ const RESULT = { target: A.target, sha: A.sha, shape_name: SHAPE_NAME, bundles: 
   confirmed: kept.filter(v => v.state === 'CONFIRMED').length, plausible: kept.filter(v => v.state === 'PLAUSIBLE').length, unverified: kept.filter(v => v.state === 'UNVERIFIED').length,
   assemble: ASSEMBLE, shape: SHAPE, ...(PARENT_ROUND ? { parent_round: PARENT_ROUND, critical_pass: A.critical_pass || 1 } : {}),
   ...(THIN.length ? { thin: THIN } : {}),
+  ...(LEADS_SETTLED.length ? { leads_settled: LEADS_SETTLED } : {}),
   ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
   ...(OTHER_BUGS.length ? { other_bugs: OTHER_BUGS } : {}),
   ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length || SECOND_JUDGES.unjudged.length ? { second_judges: SECOND_JUDGES } : {}),

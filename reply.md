@@ -42,7 +42,7 @@ All good
 
 ## The closing block
 
-- `Left:` names what is not done or not checked, one line; `Decided:` above it names each default the agent took.
+- `Left:` names what is not done or not checked, one line; `Decided:` above it names each choice the user picked and each pick a night run took for the user's review.
 - Anything held back, a finding left out or a step skipped, is explained unasked: what it is, why it is held, and whether a rule or the agent chose that.
 - A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked through the question tool or offered as a reply button, since its word is typed and a button sends prose.
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.

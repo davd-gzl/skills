@@ -57,9 +57,8 @@ class Packing(unittest.TestCase):
         self.assertIn('craft', self.shipped('heavy', 'full')['finder']['angles'])
         self.assertEqual(self.shipped('critical', 'full')['finder']['angles'], [], 'the critical preset keeps its own empty list')
         lean, normal = self.shipped('standard', 'lean'), self.shipped('standard')
-        self.assertEqual((lean['finder']['serious_only'], lean['verifier']['other_bugs']), (True, False))
-        self.assertEqual((normal['finder']['serious_only'], normal['verifier']['other_bugs']), (False, True))
-        self.assertNotIn('catalog', lean['finder']['angles'])
+        self.assertEqual((lean['finder']['serious_only'], normal['finder']['serious_only']), (True, False))
+        self.assertEqual(lean['finder']['angles'], normal['finder']['angles'])
         r = plan('--preset', 'standard', '--scope', 'wide')
         self.assertNotEqual(r.returncode, 0); self.assertIn("no scope 'wide'", r.stderr + r.stdout)
 

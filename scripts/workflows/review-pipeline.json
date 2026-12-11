@@ -30,6 +30,7 @@
     "lines",
     "reach",
     "removed",
+    "catalog",
     "rollout"
    ],
    "normal": [
@@ -53,7 +54,6 @@
  },
  "verifier": {
   "effort": "high",
-  "other_bugs": true,
   "effort_critical": "high",
   "budget_lines": null,
   "budget_candidates": 3,
@@ -103,9 +103,6 @@
   "lean": {
    "finder": {
     "serious_only": true
-   },
-   "verifier": {
-    "other_bugs": false
    }
   }
  },

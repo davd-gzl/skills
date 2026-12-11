@@ -101,14 +101,10 @@ test('the scope picks the angles: full adds craft to each code finder and a clai
   assert.match(full.by('find:pkg:AB-lines+removed+reach+craft')[0].prompt, /The craft angle too, per craft\.md[\s\S]*Criticals and Warnings, likeliest first, then each Nit/)
 })
 
-test('lean keeps Criticals and Warnings alone and judges no other bug a judge reports, which normal does', async () => {
-  const other = p => ({ ...echo('CONFIRMED')(p), other_bugs: [{ file: 'pkg/b.go', line: 3, summary: 'other', check: 'go test ./pkg' }] })
-  const round = scope => go(nargs({ stages: SHIPPED(scope), scope }), ans({ 'find#1': { candidates: [cand()], unfinished: [], dropped: [] }, 'judge*': other }))
-  const lean = await round('lean'), normal = await round('normal')
-  assert.match(finds(lean)[0].prompt, /Criticals and Warnings alone/)
-  assert.ok(lean.calls.some(c => /^judge/.test(c.opts.label) && /summary alone, running nothing for it/.test(c.prompt)))
-  assert.ok(!judges(lean).some(l => /other/.test(l)), 'no wave over the other bugs on lean')
-  assert.ok(judges(normal).some(l => /other/.test(l)), 'normal judges them')
+test('the lean scope, laid over the stages from args.scope, keeps Criticals and Warnings alone; normal keeps the Nits a finder meets', async () => {
+  const round = scope => go(nargs({ stages: SHIPPED(scope), scope }), ans())
+  assert.match(finds(await round('lean'))[0].prompt, /Criticals and Warnings alone/)
+  assert.match(finds(await round('normal'))[0].prompt, /then each Nit your walk met/)
 })
 
 test('past the cap the code splits by directory, merged in path order up to 400 lines, tests riding with their code; one directory over the cap splits by file', async () => {
@@ -184,6 +180,19 @@ test('a code file a finder never read goes to the reflector as unread', async ()
   assert.doesNotMatch(p, /no run of B read it/, 'a file named unfinished is not reported again')
   const none = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED] } }))
   assert.doesNotMatch(none.by('reflect')[0].prompt, /no run of A read it/, 'a finder with no walked list leaves its reading unknown')
+})
+const lead = (file, question) => ({ file, line: 1, question })
+test('a lead the reflector settles or raises leaves thin, the settled one on the result with its line; one it leaves stays thin', async () => {
+  const r = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED], leads: [lead('pkg/a.go', 'qa'), lead('pkg/b.go', 'qb'), lead('pkg/c.go', 'qc')] },
+    reflect: { other_bugs: [{ file: 'pkg/b.go', line: 1, summary: 'n', check: 'go test ./pkg', lead: 'L2' }], settled: [{ lead: 'L1', why: 'pkg/a.go:1 `if x`' }] } }))
+  assert.match(r.by('reflect')[0].prompt, /- L1, qa: pkg\/a\.go, a lead/)
+  assert.deepEqual(r.result.thin.map(t => t.unit), ['qc'])
+  assert.deepEqual(r.result.leads_settled.map(t => [t.unit, t.settled]), [['qa', 'pkg/a.go:1 `if x`']])
+})
+for (const bad of [{ line: '1' }, { file: '' }]) test(`a lead raised in an entry carrying ${JSON.stringify(bad)}, which reaches no judge, stays thin`, async () => {
+  const r = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED], leads: [lead('pkg/a.go', 'qa'), lead('pkg/b.go', 'qb')] },
+    reflect: { other_bugs: [{ file: 'pkg/b.go', line: 1, summary: 'n', check: 'c', lead: 'L2', ...bad }] } }))
+  assert.ok(r.result.thin.map(t => t.unit).includes('qb'), 'lead L2 vanished: off thin and judged by no one')
 })
 
 test('a cross-family finder that returns nothing after its retry leaves a thin cell naming its model, its error and its bundle', async () => {
@@ -466,7 +475,7 @@ test('a finder that dies runs once more; what one leaves unfinished and its lead
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:B-reach'])
   const p = r.by('reflect')[0].prompt
   assert.match(p, /- A: pkg\/b\.go, budget/)
-  assert.match(p, /- Does c keep the cap\?: pkg\/c\.go, a lead find:pkg:A-lines\+removed returned/)
+  assert.match(p, /- L1, Does c keep the cap\?: pkg\/c\.go, a lead find:pkg:A-lines\+removed returned/)
   assert.match(p, /each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs/)
 })
 

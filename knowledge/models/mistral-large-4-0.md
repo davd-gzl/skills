@@ -88,7 +88,10 @@ Read first; a measurement in `scripts/workflows/review-pipeline.json` outranks e
 - Preview Surge AI blind human coding eval on a 1-5 scale 3.74, second of five, behind Claude Opus 5 at 4.22. Source: [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4).
 - Preview multimodal: Dense 200 visual grounding 42%, against 41% for GPT-6-Astra. Source: [Introducing Mistral Large 4](https://mistral.ai/news/mistral-large-4).
 
-Changes: the review runner runs the second family as one extra finder on
-each code bundle, per *Sizing* in `skills/review.md`, and never as a judge,
-since it confirmed 5 of the 10 findings the Claude judges refuted, on one run
-each. Re-measure when a new second-family model is set.
+Changes: the review runner runs the second family only on the `mistral` word,
+setup's `--second-judge`, as a second judge on each batch of a change with
+code, per *Judging* in `skills/review.md`, and as a finder only where a config
+sets `finder.second` true. Since it confirmed 5 of the 10 findings the Claude
+judges refuted, on one run each, its verdict replaces none of the first
+judge's, and a disagreement goes to a third judge on the first judge's model.
+Re-measure when a new second-family model is set.

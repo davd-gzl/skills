@@ -51,7 +51,11 @@ A word given with a request holds until the user types something else. A
 notification of work the request started ends nothing, and neither does a
 question asked while that work still runs, `why so long` or `all good?`, giving
 no task of its own: the request's word still covers the work it named, and
-nothing the question adds. A second objection still stops the work, per
+nothing the question adds. The `ai` of `review ai` holds longer: it covers
+the post of each round it starts, `review ai all` included, whatever the user
+types meanwhile, until they say not to post it, or type another `review` of
+that target or `review all` without `ai`. That post carries the AI marker, a
+plain `post` of it included. A second objection still stops the work, per
 Invariant 9.
 
 **Every comment, review and pull request text, and every issue but one on a

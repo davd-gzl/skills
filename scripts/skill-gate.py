@@ -20,6 +20,7 @@ Lives in the skills repository as scripts/skill-gate.py; a workspace mounting it
 wires its hooks to skills/scripts/skill-gate.py, or keeps a shim at scripts/skill-gate.py.
 """
 
+import datetime
 import json
 import os
 import re
@@ -142,8 +143,8 @@ COMMAND_ARGS = re.compile(r'<command-args>(.*?)</command-args>', re.S)
 COMMAND_TAGS = re.compile(r'(?:\s*<command-(message|name|args)>.*?</command-\1>)+\s*', re.S)
 
 
-def turn_text(transcript):
-    """The user's typed text this turn, or None when the transcript cannot be read."""
+def _rows(transcript):
+    """The transcript's rows and their raw lines, or None when it cannot be read."""
     try:
         lines = open(transcript, encoding='utf-8', errors='replace').read().split('\n')
     except (OSError, TypeError):
@@ -160,12 +161,32 @@ def turn_text(transcript):
         if isinstance(row, dict):
             rows.append(row)
             raws.append(line)
-    starts = []
-    for i, e in enumerate(rows):
-        if e.get('type') == 'user' and not e.get('isMeta') and not e.get('isCompactSummary'):
-            typed = _said(e)
-            if typed is not None:
-                starts.append((i, typed))
+    return rows, raws
+
+
+def _start(e):
+    """What the user typed to open a turn at this row, or None where the row opens none."""
+    if e.get('type') == 'user' and not e.get('isMeta') and not e.get('isCompactSummary'):
+        return _said(e)
+    return None
+
+
+def _queued(e):
+    """What the user typed while a turn ran, queued at this row, or None."""
+    a = e.get('attachment') or {}
+    if e.get('type') == 'attachment' and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human':
+        queued = str(a.get('prompt', '')).replace(COMMAND, '')
+        return COMMAND + ' '.join(queued.split()) if queued.startswith('/') else queued
+    return None
+
+
+def turn_text(transcript):
+    """The user's typed text this turn, or None when the transcript cannot be read."""
+    read = _rows(transcript)
+    if read is None:
+        return None
+    rows, raws = read
+    starts = [(i, typed) for i, e in enumerate(rows) if (typed := _start(e)) is not None]
     if not starts:
         return ''
     # A turn the API killed never finished: a retry typed after it resumes that turn, so the
@@ -179,13 +200,155 @@ def turn_text(transcript):
     for n, (start, first) in enumerate(starts[k:], k):
         end = starts[n + 1][0] if n + 1 < len(starts) else len(rows)
         parts.append(first)
-        for e in rows[start + 1:end]:
-            a = e.get('attachment') or {}
-            if e.get('type') == 'attachment' and a.get('type') == 'queued_command' \
-                    and (a.get('origin') or {}).get('kind') == 'human':
-                queued = str(a.get('prompt', '')).replace(COMMAND, '')
-                parts.append(COMMAND + ' '.join(queued.split()) if queued.startswith('/') else queued)
+        parts += [q for e in rows[start + 1:end] if (q := _queued(e)) is not None]
     return '\n'.join(parts)
+
+
+# A review the user started with `/ws:review ai <target>` posts its round's draft whatever the user types since, until
+# a later `/ws:review` of that target without `ai`, per skills/commands/ws/review.md. A post-review.sh call needs
+# `post`, or DRAFT plus the draft's path, which the session gives for a draft of such a target's latest round.
+DRAFT = '\x1edraft:'
+NO_MARKER = '\x1eno-marker'  # beside a post-review.sh call that lacks --as-ai, which an `ai` word refuses
+POST_REVIEW_VALUES = {'--args', '--band', '--only', '--preface', '--words', '--link', '--event'}
+# Read as review-start.sh reads a target, so every review it runs is seen: a URL anywhere in the word, or the short form.
+REVIEW_TARGET = re.compile(r'(?i)github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)|^([\w.-]+)/([\w.-]+)#(\d+)$')
+# Read as post-review.sh reads line 1, the last link on it.
+DRAFT_TARGET = re.compile(r'^# .*\[#[0-9]+\]\(https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)\)')
+
+
+def _target(word):
+    """`owner/repo#n`, lowercased, from a pull request's URL or its short form, else ''."""
+    m = REVIEW_TARGET.search(word)
+    return f'{(m[1] or m[4]).lower()}/{(m[2] or m[5]).lower()}#{m[3] or m[6]}' if m else ''
+
+
+def _stamp(e):
+    """A row's time in seconds since the epoch, 0 where it carries none."""
+    try:
+        return datetime.datetime.fromisoformat(str(e.get('timestamp'))).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _review_words(words):
+    """The leading flags of a review's words, lowercased, and the target the first other word names, else ''."""
+    led = []
+    for w in words:
+        if w.lower() not in FLAGS['review']:
+            break
+        led.append(w.lower())
+    return led, _target(words[len(led)].strip('\'"')) if len(words) > len(led) else ''
+
+
+def _review_start_targets(cmd):
+    """The targets a command runs `review-start.sh [--model <m>] <flags with ai> <target>` on, a round it starts: no
+    --help, no `plan`, and the target its last word, as the script reads it. A line only naming the script holds none."""
+    found = []
+    for part in re.split(r'&&|\|\||[;|\n]', _strip_heredocs(cmd).replace('\\\n', ' ')):
+        try:
+            t = shlex.split(part)
+        except ValueError:
+            continue
+        t = t[1:] if t[:1] and t[0] in SHELLS else t
+        if not t or os.path.basename(t[0]) != 'review-start.sh':
+            continue
+        words = t[1:]
+        while words[:1] in (['--model'], ['--past-ceiling'], ['--design-heard']):
+            words = words[2:] if words[0] == '--model' else words[1:]
+        led, target = _review_words(words)
+        if 'ai' in led and 'plan' not in led and target and len(words) == len(led) + 1:
+            found.append(target)
+    return found
+
+
+def _refused_calls(rows):
+    """The ids of tool calls whose result came back as an error, a call the user rejected included."""
+    return {b.get('tool_use_id') for e in rows if e.get('type') == 'user'
+            for b in ((e.get('message') or {}).get('content') if isinstance((e.get('message') or {}).get('content'), list)
+                      else []) if isinstance(b, dict) and b.get('type') == 'tool_result' and b.get('is_error')}
+
+
+def review_ai_targets(transcript):
+    """Each target a `/ws:review` the user typed this session names: the time of that review where the last one carried
+    `ai`, else None. `ai` holds the target alone, the first word past the flags; a review without it ends the word for
+    every word that reads as a target, a condition after the target included. `review ai all` holds each target the
+    session then starts a round on with `ai`, from that call's time, a call that failed or was rejected aside; a `review
+    all` without `ai` ends every word."""
+    rows = (_rows(transcript) or [[]])[0]
+    held, every, refused = {}, None, _refused_calls(rows)
+    for e in rows:
+        if e.get('isSidechain'):
+            continue
+        typed = _start(e)
+        for line in (typed if typed is not None else _queued(e) or '').splitlines():
+            name, *args = line[len(COMMAND):].split() if line.startswith(COMMAND) else ['']
+            if _command(name.lower()) != 'review':
+                continue
+            led, target = _review_words(args)
+            if 'ai' not in led:
+                held.update(dict.fromkeys(held if 'all' in led else filter(None, map(_target, args))))
+                every = None if 'all' in led else every
+            elif target:
+                held[target] = _stamp(e)
+            elif 'all' in led:
+                every = _stamp(e)
+        content = (e.get('message') or {}).get('content')
+        if every is not None and e.get('type') == 'assistant' and isinstance(content, list):
+            for b in content:
+                if isinstance(b, dict) and b.get('type') == 'tool_use' and b.get('name') == 'Bash' \
+                        and b.get('id') not in refused:
+                    held.update(dict.fromkeys(_review_start_targets(str((b.get('input') or {}).get('command', ''))),
+                                              _stamp(e)))
+    return held
+
+
+def _post_review_draft(t, cwd):
+    """The absolute path of the draft a post-review.sh call names, or ''."""
+    for i, x in enumerate(t[1:], 1):
+        if not x.startswith('-') and t[i - 1] not in POST_REVIEW_VALUES:
+            return os.path.normpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(x)))
+    return ''
+
+
+def _round_draft(draft):
+    """The `owner/repo#n` line 1 links and the draft's time, for the workspace's
+    `projects/<repo>/reviews/<slug>/<n>-<sha>/comment_<model>.md` of the target's latest round where no draft beside it
+    is posted yet, else None: the word covers one post, and a head takes one review."""
+    draft = os.path.realpath(draft)
+    here = os.path.dirname(draft)
+    n = re.match(r'(\d+)-', os.path.basename(here))
+    try:
+        parts = Path(draft).relative_to(root().resolve() / 'projects').parts
+    except ValueError:
+        return None
+    if not (n and len(parts) == 5 and parts[1] == 'reviews' and re.fullmatch(r'comment_.+\.md', parts[4])):
+        return None
+    try:
+        rounds = [int(m[1]) for d in os.listdir(os.path.dirname(here)) if (m := re.match(r'(\d+)-', d))]
+        posted = any(re.search(r'(?m)^Posted:', Path(here, f).read_text(encoding='utf-8', errors='replace'))
+                     for f in os.listdir(here) if re.fullmatch(r'comment_.+\.md', f))
+        with open(draft, encoding='utf-8', errors='replace') as f:
+            m = DRAFT_TARGET.match(f.readline())
+        when = os.path.getmtime(draft)
+    except OSError:
+        return None
+    if posted or not m or int(n[1]) != max(rounds):
+        return None
+    return f'{m[1].lower()}/{m[2].lower()}#{m[3]}', when
+
+
+def held_drafts(needs, transcript):
+    """The DRAFT words the session gives: a draft of the latest round of a target whose last review carried `ai`,
+    written after that review was typed."""
+    drafts = {w for n in needs for w in n if w.startswith(DRAFT)}
+    if len(drafts) != 1:
+        return set()  # one post a call: two drafts on one line both read as unposted
+    targets, held = review_ai_targets(transcript), set()
+    for w in drafts:
+        found = _round_draft(w[len(DRAFT):])
+        if found and targets.get(found[0]) is not None and found[1] >= targets[found[0]]:
+            held.add(w)
+    return held
 
 
 RETRY = re.compile(r'(?i)^\s*(try again|retry)\W*$')
@@ -277,8 +440,8 @@ COMMANDS = {
 FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
-    'post': {'ai': set(), 'all': set()},
-    'review': {'ai': {'post'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
+    'post': {'ai': {'ai'}, 'all': set()},
+    'review': {'ai': {'post', 'ai'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
                                                 'all', 'plan', 'branch', 'public'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
@@ -868,7 +1031,9 @@ def publish_words(cmd, cwd=None):
                 norm_repo(pos[0]) in standing_publish_draft() and _own_draft(norm_repo(pos[0]), pos[1]))):
             continue
         if name in POST_SCRIPTS - {'pr-body-apply'} and not _dry(t):
-            needs.append({'post', 'upload'})
+            draft = name == 'post-review.sh' and _post_review_draft(t, cwd)
+            needs.append({'post', 'upload'} | ({DRAFT + draft} if draft else set())
+                         | ({NO_MARKER} if name == 'post-review.sh' and '--as-ai' not in t else set()))
         # pr-body-apply needs no word: it refuses a pull request the signed-in account
         # did not author, and a revised body on the user's own one is a standing word.
         if t[0] != 'gh':
@@ -1300,12 +1465,22 @@ def refusal(cmd, payload):
     text = turn_text(payload.get('transcript_path') or '')
     if text is None:
         return 'the transcript is unreadable, so the word this command waits for cannot be confirmed.'
+    words = command_words(text)
+    held = held_drafts(needs, payload.get('transcript_path') or '')
+    posting = [w for w in (command_words(x) for x in text.splitlines() if x.startswith(COMMAND)) if 'post' in w]
+    marked = bool(posting) and all('ai' in w for w in posting)
     for need in needs:
-        if not any(gives(text, w) for w in need):
+        if not need & (words | held):
             hint = (f' A standing word opens a pull request only through {_post_fix_script()} <dir> --pr-only alone on its '
                     'line, run by that path: no cd, &&, ; or pipe.' if _post_fix_alone_opens_pr(cmd, payload.get('cwd')) else '')
-            return (f'a publish waiting for its word, {" or ".join(sorted(need))}, which this turn does not carry, '
+            named = ' or '.join(sorted(w for w in need if not w.startswith('\x1e')))
+            return (f'a publish waiting for its word, {named}, which this turn does not carry, '
                     f'per Invariants 1 and 2 of skills/core.md. Show the draft and name the word.{hint}')
+        # `ai` posts the review behind the AI marker: a draft of a target whose last review carried `ai`, or any draft
+        # where every command of the turn that gives post carries `ai`, goes up with --as-ai.
+        if NO_MARKER in need and (marked or need & held):
+            return ('a review posted under ai without --as-ai, which drops the AI marker that ai asks for, per '
+                    '*Posting* in skills/review-comment.md. Add --as-ai.')
     for repo, forced, deleted, ready, own_head, default in pushes:
         if deleted and not gives(text, 'delete'):
             return 'a branch delete, which waits for its word, delete, per Invariant 1 of skills/core.md.'

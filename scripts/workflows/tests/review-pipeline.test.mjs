@@ -529,6 +529,13 @@ test('a judge still on the disk floor at args.disk_retry is asked once at each l
   assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
 })
 
+test('a floor answer the runner marks live asks no higher Disk retry level, so a judge new to the resume runs once', async () => {
+  const low = () => ({ verdicts: [{ index: 1, state: 'PLAUSIBLE', band: 'Warning', file: 'pkg/a.go', line: 10, tldr: 't', details: 'd', how: 'read', where: 'head only', tried: 'disk: 200 MB free', repro_path: '', base_behaves_the_same: false }], other_bugs: [], [Symbol.for('run-local.live')]: true })
+  const r = await go(nargs({ disk_retry: 2 }), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': low }))
+  assert.deepEqual(r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => level(c.prompt)), [0])
+  assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
+})
+
 test('a disclosure stops the round with its findings flagged', async () => {
   const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ disclosure: true })], unfinished: [] } }))
   assert.equal(r.result.stopped, 'disclosure')

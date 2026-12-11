@@ -644,6 +644,8 @@ Return one verdict per candidate, carrying its number, and under other_bugs ever
 // The verdict line where a judge reports the disk floor.
 const saidOf = v => v.tried || v.evidence
 const saysDiskLow = r => ((r && r.verdicts) || []).some(v => diskLow(saidOf(v)))
+// Set by run-local.mjs on an answer it ran rather than replayed from its cache.
+const LIVE = Symbol.for('run-local.live')
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
   const why = e => String((e && e.message) || e).slice(0, 120)
   const ask = retry => {
@@ -652,9 +654,10 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
       .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
   }
   // First without a Disk retry line, then each level up to args.disk_retry while the answer names the floor. Under
-  // run-local.mjs --cache a resume replays every answer the stopped run got, so only the judge it stopped runs again.
+  // run-local.mjs --cache a resume replays every answer the stopped run got, so only the judge it stopped runs again;
+  // a floor answer run-local marks live is the disk now, so no higher level is asked.
   let r = await ask(0)
-  for (let retry = 1; retry <= (Number(A.disk_retry) || 0) && saysDiskLow(r); retry++) {
+  for (let retry = 1; retry <= (Number(A.disk_retry) || 0) && saysDiskLow(r) && !r[LIVE]; retry++) {
     const next = await ask(retry)
     // A retry that fails twice keeps the disk answer that raised it, so the floor still stops the round.
     if (!next) break

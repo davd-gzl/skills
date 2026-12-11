@@ -44,6 +44,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { named } from './cli/view.mjs'
 
 const HERE = path.dirname(fs.realpathSync(new URL(import.meta.url).pathname))
 // The workspace, as ./scripts/workspace-root above this file prints it for process.argv[1]; with none the run refuses.
@@ -132,6 +133,9 @@ const login = p => fs.existsSync(home(p)) ? ['--file', `${home(p)}:${p}`] : []
 const OUT = [A.scratch, path.dirname(ROUND)].filter(Boolean).map(d => path.resolve(d))
 const under = (d, p) => p === d || p.startsWith(d + path.sep)
 const inOut = d => OUT.some(o => under(o, d))
+// The paths args names outside the workspace, read-only: setup's scratch, holding the diffs, the slice pack and the
+// risk table, sits above args.scratch, so neither list above shows it when it sits outside the workspace.
+const NAMED = named({ A, ROOT, under, inOut, shown: DIRS }).filter(p => !under(ROOT, p))
 
 const variantFor = (effort, variants = VARIANTS) => {
   if (!variants.length || !effort) return ''
@@ -155,7 +159,8 @@ function run(h, args, input, label) {
   const env = cli.env(label)
   if (!cli.sandboxed) return spawnGroup(cli.bin, args, ROOT, env, input)
   const box = cli.box ? cli.box()
-    : [...[ROOT, ...DIRS.filter(d => !inOut(d))].flatMap(d => ['--tmp', d]), ...OUT.flatMap(d => ['--rw', d]), ...cli.shown()]
+    : [...[ROOT, ...DIRS.filter(d => !inOut(d))].flatMap(d => ['--tmp', d]), ...OUT.flatMap(d => ['--rw', d]),
+      ...NAMED.flatMap(p => ['--ro', p]), ...cli.shown()]
   return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input)
 }
 

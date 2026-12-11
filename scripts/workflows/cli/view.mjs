@@ -7,12 +7,35 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// The private-names list stays out, under any key: it names exactly what a stage must not learn.
+// Every file args names at any depth, relative to the workspace or not, under the workspace or in setup's scratch,
+// the directory above args.scratch that holds the diffs, the slice pack and the risk table; and the rules and the
+// diffs directories, never another directory, which would open whole. Paths relative to the target, the changed
+// files, the material and the risk table, are skipped: resolved here they would name the workspace's own file of that
+// name. What `shown` holds already is left out.
+const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
+const DIR_KEYS = new Set(['rules_dir', 'diff_dir'])
+export function named({ A, ROOT, under, inOut, shown }) {
+  const paths = (v, k) => typeof v === 'string' ? (v && !/\s/.test(v) && v.length < 1024 ? [[v, k]] : [])
+    : Array.isArray(v) ? v.flatMap(x => paths(x, k)) : v && typeof v === 'object'
+      ? Object.entries(v).filter(([kk]) => !TARGET_RELATIVE.has(kk)).flatMap(([kk, x]) => paths(x, kk)) : []
+  // Setup names the stages' scratch <setup scratch>/work; any other args.scratch opens no directory above it.
+  const setup = A.scratch && path.basename(A.scratch) === 'work' ? path.dirname(path.resolve(A.scratch)) : ''
+  const bases = [ROOT, ...(setup ? [setup] : [])]
+  const list = A.private_names ? path.resolve(ROOT, A.private_names) : ''
+  return [...new Set(paths(A).map(([v, k]) => [path.resolve(ROOT, v), k])
+    .filter(([p, k]) => bases.some(b => under(b, p) && p !== b) && fs.existsSync(p) && (fs.statSync(p).isFile() || DIR_KEYS.has(k)))
+    .map(([p]) => p))]
+    .filter(p => !inOut(p) && !shown.some(t => under(t, p)) && !(list && under(p, list)))
+}
+
 export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // The allow list such a stage sees: each tree's repository, writable and vanishing like the tree, so a stage's own
-  // worktree or index write works; the paths args names under the workspace, read-only; and the tools a stage runs.
+  // worktree or index write works; the paths args names under the workspace or in setup's scratch, read-only; and the
+  // tools a stage runs.
   const gitDir = d => { try { return path.resolve(d, execFileSync('git', ['-C', d, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim()) } catch { return null } }
   // Only the head and base trees carry a repository; the blanked copy, the scratch and the round directory are plain
-  // directories inside the workspace's own repository.
+  // directories, inside the workspace's own repository or outside any.
   const REPOS = [...new Set([A.head_worktree, A.base_worktree].filter(Boolean).map(d => gitDir(path.resolve(d))).filter(Boolean))]
   // A stage reads every object the repository holds, another private branch's or a merged fix's not yet public included,
   // so it holds the target's head and merge base alone: no remote, no ref past either, no object neither reaches.
@@ -36,17 +59,7 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
     }
   }
   const TREES = [...new Set([...DIRS.filter(d => !inOut(d)), ...REPOS])]
-  // The private-names list stays out: it names exactly what a stage must not learn.
-  // Every file args names at any depth, the diffs included, relative to the workspace or not, and the rules
-  // directory; never another directory, which would open whole. Paths relative to the target, the changed files, the
-  // material and the risk table, are skipped: resolved here they would name the workspace's own file of that name.
-  const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
-  const paths = (v, k) => typeof v === 'string' ? (v && !/\s/.test(v) && v.length < 1024 ? [[v, k]] : [])
-    : Array.isArray(v) ? v.flatMap(x => paths(x, k)) : v && typeof v === 'object'
-      ? Object.entries(v).filter(([kk]) => !TARGET_RELATIVE.has(kk)).flatMap(([kk, x]) => paths(x, kk)) : []
-  const NAMED = [...new Set(paths(A).map(([v, k]) => [path.resolve(ROOT, v), k])
-    .filter(([p, k]) => under(ROOT, p) && p !== ROOT && fs.existsSync(p) && (fs.statSync(p).isFile() || k === 'rules_dir')).map(([p]) => p))]
-    .filter(p => !inOut(p) && !TREES.some(t => under(t, p)))
+  const NAMED = named({ A, ROOT, under, inOut, shown: TREES })
   // The scripts a stage runs, never the workspace's whole scripts/, whose own scripts may name private repositories: a
   // link there into skills/ shows as the file it points at, and skills/ itself, which holds them, is shown whole; the
   // toolchains the round's PATH names, never the others built beside them.

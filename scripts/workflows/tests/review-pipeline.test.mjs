@@ -671,7 +671,7 @@ test('finder.bundle_lines as a map takes the finder model\'s count, else its def
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
-  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false }])
+  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false, cut: [] }])
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)
@@ -735,6 +735,7 @@ test('plan_only counts a twin for each finder and a second judge for each critic
   const cut = await go(nargs({ plan_only: true, stages: capped }), ans())
   assert.deepEqual(cut.result.finders.map(f => f.slot), ['A', 'B', 'A:xf'])
   assert.ok(cut.logs.some(l => l === 'bundle 1: finder.max_per_bundle 3 cuts B:xf'), cut.logs.join('\n'))
+  assert.deepEqual(cut.result.bundles[0].cut, ['B:xf'])
 })
 
 test('a stage\'s own harness and variants reach its agents and never the cross-family finder or the second judge', async () => {

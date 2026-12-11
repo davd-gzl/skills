@@ -194,8 +194,8 @@ def run_on(stage):
 
 
 def is_xf(finder):
-    """A finder the runner packed as a twin on the cross-family model, its slot A:xf, B:xf or AB:xf."""
-    return str(finder.get('slot') or '').endswith(':xf')
+    """A finder the runner packed as a twin on the cross-family model."""
+    return bool(finder.get('xf'))
 
 
 def bundle_cap(finder):
@@ -389,12 +389,16 @@ def main():
     if bundles:
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
-        nxf = sum(1 for p in packing if is_xf(p))
+        nxf = len(xfs)
+        sj = xf and any(p.get('second_judge') for p in packing)
+        cut = ', '.join(f'{s} on bundle {b}' for b, p in bundles.items() for s in p.get('cut') or [])
         print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} hot, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A hot bundle\'s finder also takes the bound angle'
               + (f', each finder over a bundle has a twin on {xf}' if nxf else '')
-              + (f', {xf} judges each hot batch a second time' if xf and any(p.get('second_judge') for p in packing) else '')
-              + (', so the round launches under run-local.mjs' if xf and (nxf or any(p.get('second_judge') for p in packing)) else '') + '.')
+              + (f', {xf} judges each hot batch a second time' if sj else '')
+              + (', so the round launches under run-local.mjs' if nxf or sj else '') + '.')
+        if cut:
+            print(f'Cut: finder.max_per_bundle cuts {cut}.')
     if topic_texts: print('\nTopics: ' + '; '.join(f'{i}. {t}' for i, t in enumerate(topic_texts, 1)))
     print('\n| Stage | Rules read before anything else |')
     print('| --- | --- |')
@@ -485,12 +489,11 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     if not got.get('plan_only'):
         sys.exit(f'review-plan: the runner stopped before its plan: {json.dumps(got)[:300]}')
     xf = (cfg.get('cross_family') or {}).get('model')
-    framing = {'A': 'A', 'B': 'B', 'AB': 'A then B'}
-    framing.update({f'{s}:xf': f'{f}, on {xf}' for s, f in list(framing.items())})
+    framing = {'A': 'A', 'B': 'B', 'AB': 'A then B', 'A:xf': f'A, on {xf}', 'B:xf': f'B, on {xf}', 'AB:xf': f'A then B, on {xf}'}
     # Each code finder carries its bundle's map row: its zones, its label, its effort and whether a second judge follows.
     bundles = {b['id']: b for b in got.get('bundles', [])}
     # The bundle's label goes under tag, since a finder's own label is its name.
-    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge')}
+    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut')}
     # Every finder runs at the one effort the runner names on its bundles, a claims or page finder included.
     effort = next((b.get('effort') for b in bundles.values()), None)
     packing = [{**f, **row(f), 'effort': row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
@@ -574,11 +577,10 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     firsts = max(planned, by_cap)
     # A second judge reads every critical batch on --second-judge, the runner's second_judges, and every batch where the
     # runner counts one for each, the critical preset's pass.
-    every = bool(seconds) and seconds >= planned
-    seconds = firsts if every else crit if seconds else 0
+    seconds = firsts if seconds >= planned else crit if seconds else 0
     judges = min(n, firsts) + min(n, seconds) if n else 0
     share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
-    reread = 1.0 if every else share  # the share of the candidates a second judge reads again
+    reread = min(1.0, seconds / firsts)  # the share of the candidates a second judge reads again
     ec = v.get('effort_critical') or v['effort']
     j1, c1 = min(n, firsts), min(n, firsts, crit)
     v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
@@ -598,7 +600,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # reads those critical candidates once more.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
     first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
-    second = jo * reread if seconds else 0
+    second = jo * reread
     per = [round(nf * fo(f['effort']) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)
     eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))
@@ -623,7 +625,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # second judge's with the runs of the critical batches it reads again.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
     cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)
-          + (max(1, runs) * (1 + reread if seconds else 1) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
+          + (max(1, runs) * (1 + reread) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
           + running * b.get('finder_run_ctx', 1000000))
     cw = round(cr * b.get('cache_write_share', 0.035))
     return rows, agents, out, eq, (minutes, minutes_high), round(cr), cw

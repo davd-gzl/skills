@@ -282,12 +282,14 @@ const XF_OPTS = { model: XF, harness: XF_HARNESS || undefined, variants: XF_VARI
 const TWO = FCFG.second !== false
 const MAX_PER_BUNDLE = Number(FCFG.max_per_bundle) || 5
 const OWN_SLOTS = TWO ? ['A', 'B'] : ['AB']
-// The session's slots first, then their twins, so a cap cuts a twin before a finder of the session's, and the log
-// names each twin it cut.
+const slotName = f => f.xf ? `${f.slot}:xf` : f.slot || f.kind
+// The session's slots first, then their twins, so a cap cuts a twin before a finder of the session's; the bundle
+// keeps the slots cut, for the log and the plan.
 const slotsOf = u => {
   const own = u.code.length ? OWN_SLOTS : ['AB']
-  const all = [...own.map(slot => ({ slot })), ...(XF ? own.map(slot => ({ slot, xf: true })) : [])]
-  if (all.length > MAX_PER_BUNDLE) log(`bundle ${u.id}: finder.max_per_bundle ${MAX_PER_BUNDLE} cuts ${all.slice(MAX_PER_BUNDLE).map(s => `${s.slot}${s.xf ? ':xf' : ''}`).join(', ')}`)
+  const all = [...own.map(slot => ({ slot, xf: false })), ...(XF ? own.map(slot => ({ slot, xf: true })) : [])]
+  u.cut = all.slice(MAX_PER_BUNDLE).map(slotName)
+  if (u.cut.length) log(`bundle ${u.id}: finder.max_per_bundle ${MAX_PER_BUNDLE} cuts ${u.cut.join(', ')}`)
   return all.slice(0, MAX_PER_BUNDLE)
 }
 // The finder that checks a critical bundle's bounds: B, or the one finder on light.
@@ -318,14 +320,13 @@ const bundleName = u => groupName(u.code)
 const CODE_ON = !Array.isArray(FCFG.angles) || FCFG.angles.some(a => a !== 'claims' && a !== 'page')
 // A change of docs alone whose scope names claims gets the claims finder alone, its one agent.
 const CLAIMS_ALONE = NO_CODE && DIFF_FILES.every(isDoc) && Array.isArray(FCFG.angles) && FCFG.angles.includes('claims') && (CLAIM_FILES.length > 0 || AUTHOR_POINTS.length > 0)
-const PACKED = BUNDLES.filter(() => CODE_ON && !CLAIMS_ALONE).flatMap(u => slotsOf(u).map(({ slot, xf }) => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf: !!xf, bounds: checksBounds(u, slot),
+const PACKED = BUNDLES.filter(() => CODE_ON && !CLAIMS_ALONE).flatMap(u => slotsOf(u).map(({ slot, xf }) => ({ kind: 'code', slot, bundle: u, group: bundleName(u), xf, bounds: checksBounds(u, slot),
   framing: `${FRAMING[slot]}${checksBounds(u, slot) ? ` ${BOUND_JOB}` : ''}`,
   cells: [{ angle: slot, files: u.files }], lines: u.code_lines })))
 if (ALLOWED('claims') && (CLAIM_FILES.length || AUTHOR_POINTS.length)) PACKED.push({ kind: 'claims', group: 'all', cells: [{ angle: 'claims', files: CLAIM_FILES.length ? CLAIM_FILES : DIFF_FILES }], lines: 0 })
 else if (AUTHOR_POINTS.length) log(`claims: the user named no +claims, so the ${AUTHOR_POINTS.length} point${AUTHOR_POINTS.length === 1 ? '' : 's'} the author weighed reach no finder`)
 if (PAGE && !CLAIMS_ALONE) PACKED.push({ kind: 'page', group: 'all', cells: [{ angle: 'page', files: DIFF_FILES.filter(f => /\.(md|mdx|html?|css|tsx?|jsx?)$/.test(f)) }], lines: 0 })
 const filesOf = f => [...new Set(f.cells.flatMap(u => u.files || []))]
-const slotName = f => f.xf ? `${f.slot}:xf` : f.slot || f.kind
 // A label lists the angles the finder walks: lines and removed on A, reach on B, bounds where it checks them, catalog
 // where its files sit in a touched section, the cross-family model's name first: A-lines+removed+catalog, B-reach+bounds, mistral-A-lines+removed.
 const SLOT_ANGLES = { A: ['lines', 'removed'], B: ['reach'], AB: ['lines', 'removed', 'reach'] }
@@ -695,13 +696,12 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
 // A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model, which setup keeps
-// only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first,
-// every batch of the critical preset's pass being critical, blind to its verdicts. A verdict
+// only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first, and
+// every batch of a pass under the critical preset, blind to its verdicts. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const XF_JUDGES = !!XF && !NO_CODE
-const SECOND_ON = critical => XF_JUDGES && (!!critical || A.preset === 'critical')
+const SECOND_ON = critical => !!XF && !NO_CODE && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = `You judge blind: read no file under ${A.round_dir}/verdicts/, ${A.round_dir}/fixes/ or ${A.round_dir}/tests/judge-* but the ones you write, and build each artifact as ${A.round_dir}/tests/second-judge-<index>-<slug>.<ext>, never judge-<index>-<slug>, which stays the first judge's.`
@@ -833,9 +833,9 @@ if (A.plan_only === true) {
   // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
-  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical) })),
+  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
-      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), bounds: !!f.bounds } : {}) })),
+      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}) })),
     judges: cut.length + secondCut, critical_judges: critCut, second_judges: secondCut,
     table: FINDERS.map(ROW).join('\n') }
 }

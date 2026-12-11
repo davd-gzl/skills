@@ -490,6 +490,7 @@ plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
 # The cross-family finders the plan packed: a twin of each finder of the session's model, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')
+XF_CUT=$(printf '%s\n' "$plan_out" | sed -n 's/^Cut: \(.*\)\.$/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
 printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
 # The risk table: the finder table above is the runner's packing.
@@ -511,7 +512,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -596,15 +597,10 @@ if (xf and not xf.startswith('claude-')) or any(off_claude(s) for s in stages_ru
         git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
         args[f'{name}_worktree'] = os.path.join(out, name)
     nxf = int(os.environ.get('NXF') or 0)
-    # The twins, from the preset's finder knobs the plan cut the slots by: a code bundle's own finders, one where
-    # finder.second is false and two otherwise, and finder.max_per_bundle cutting the twins past it, before no bundle.
-    fk = {**(cfg.get('finder') or {}), **((cfg.get('presets', {}).get(preset) or {}).get('finder') or {})}
-    most = int(fk.get('max_per_bundle') or 5)
-    own = 1 if fk.get('second') is False else 2
-    cap = f', finder.max_per_bundle {most} leaving a twin to the first {most - own} of each code bundle\'s {own} finders' if own < most < 2 * own else ''
-    runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, a twin of each finder over a bundle{cap}, so launch under run-local.mjs' if nxf
-            else f'no finder runs on {xf}: finder.max_per_bundle {most} leaves no slot for a twin' if most <= own
-            else f'no finder runs on {xf}: this round packs no finder over a bundle') \
+    cut = os.environ.get('XF_CUT') or ''  # the twins finder.max_per_bundle cut, as the plan's Cut line names them
+    runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, a twin of each finder over a bundle'
+            + (f', {cut}' if cut else '') + ', so launch under run-local.mjs' if nxf
+            else f'no finder runs on {xf}: ' + (cut or 'this round packs no finder over a bundle')) \
         if xf and not xf.startswith('claude-') else 'a stage runs off claude'
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review

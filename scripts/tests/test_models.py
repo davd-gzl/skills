@@ -54,6 +54,11 @@ class Models(unittest.TestCase):
         tasks = {'review_finder_light': {'try': ['a']}, 'review_finder_critical': {'try': ['a']}}
         self.assertEqual(models.review_models({'finder': {}}, {**CFG, 'tasks': tasks}), {'finder': {}})
 
+    def test_workspace_json_sets_the_judges_candidate_cap_and_target(self):
+        (self.tmp / 'workspace.json').write_text(json.dumps({'review_budget_candidates_critical': 5, 'review_budget_candidates_target': 3}))
+        verifier = models.review_workspace({'verifier': {'budget_candidates_critical': 2}}, self.tmp)['verifier']
+        self.assertEqual((verifier['budget_candidates_critical'], verifier['budget_candidates_target']), (5, 3))
+
     def test_no_models_json_is_every_step_on_the_session_model(self):
         cfg = models.load(path=self.tmp / 'absent.json')
         self.assertEqual((models.first_model('build', cfg), models.review_models({'finder': {}}, cfg)), (None, {'finder': {}}))

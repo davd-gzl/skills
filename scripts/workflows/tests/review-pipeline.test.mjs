@@ -750,3 +750,23 @@ test('verifier.budget_candidates splits one file\'s candidates in line order; a 
   const hot = await go(nargs({ stages, ...HOT }), ans({ 'find#1': five, 'judge*': echo('CONFIRMED') }))
   assert.equal(batchLines(hot).length, 5)
 })
+
+test('verifier.budget_candidates_target closes a batch before a file past it, a file staying whole up to the cap', async () => {
+  // One candidate on a.go, three on b.go, four on c.go: the cap of 5 packs a.go with b.go, a target of 3 closes before
+  // b.go, and c.go's four stay in one batch under the cap.
+  const on = (file, n) => [...Array(n).keys()].map(i => cand({ file, line: i + 1, summary: `${file}${i}` }))
+  const files = { candidates: [...on('pkg/a.go', 1), ...on('pkg/b.go', 3), ...on('pkg/c.go', 4)], unfinished: [] }
+  const stages = CFG(); stages.verifier = { ...stages.verifier, budget_candidates: 5 }
+  const capped = await go(nargs({ stages }), ans({ 'find#1': files, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(capped.result.group_sizes, [4, 4])
+  stages.verifier.budget_candidates_target = 3
+  const aimed = await go(nargs({ stages }), ans({ 'find#1': files, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(aimed.result.group_sizes, [1, 3, 4])
+  // A file past the cap still fills it, its tail left for the next file, target or none.
+  const six = await go(nargs({ stages }), ans({ 'find#1': { candidates: on('pkg/c.go', 6), unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(six.result.group_sizes, [5, 1])
+  // A critical bundle aims at the target under its own cap.
+  stages.verifier.budget_candidates_critical = 5
+  const hot = await go(nargs({ stages, ...HOT }), ans({ 'find#1': files, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(hot.result.group_sizes, [1, 3, 4])
+})

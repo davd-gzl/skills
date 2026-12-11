@@ -207,20 +207,44 @@ class Packing(unittest.TestCase):
         risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
         (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
+        # An empty workspace unless a call names one, so a consumer's workspace.json, met by walking up from a skills
+        # checkout it mounts, moves no count below, as plan() keeps it.
+        empty = pathlib.Path(self.tmp.name) / 'empty'; empty.mkdir()
         def judges(*a, env=None, cap='0'):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--candidates', '30',
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
-                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(empty), **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
+        self.assertEqual(judges('--set', 'verifier.budget_candidates_target=3', cap='5'), 10, '30 candidates, three a judge under the cap of five')
+        clock = lambda *a: subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--candidates', '30',
+                                           '--suite-min', '5', '--set', 'verifier.budget_candidates=5', *a], cwd=ROOT, capture_output=True, text=True,
+                                          env={**os.environ, 'WORKSPACE_ROOT': str(empty)}).stdout
+        high = lambda out: re.search(r'to ~(\d+) min wall clock', out).group(1)
+        self.assertEqual(high(clock('--set', 'verifier.budget_candidates_target=3')), high(clock()), 'one judge still reruns a whole file up to the cap')
         self.assertEqual(judges('--set', 'verifier.budget_lines=26'), 12, 'two files of 13 lines a judge')
         self.assertEqual(judges('--set', 'verifier.budget_lines=1'), 24, 'a file is never split')
         self.assertEqual(judges('--set', 'finder.effort=xhigh', env={'WORKSPACE_ROOT': str(ws)}), 1, 'without --second-judge, no second judge at any effort')
         self.assertEqual(judges('--second-judge', env={'WORKSPACE_ROOT': str(ws)}), 2, 'on --second-judge a batch takes a second judge on the cross-family model')
         self.assertEqual(judges('--second-judge', '--set', 'verifier.budget_lines=26', env={'WORKSPACE_ROOT': str(ws)}), 24, 'twelve batches, each judged twice')
+
+    def test_a_set_the_workspace_replaces_is_said_once(self):
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        ws = pathlib.Path(self.tmp.name) / 'ws5'; ws.mkdir()
+        (ws / 'workspace.json').write_text(json.dumps({'review_budget_candidates': 5}))
+        run = lambda *a: subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--candidates', '30', *a],
+                                        cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
+        r = run('--set', 'verifier.budget_candidates=4', '--set', 'verifier.budget_candidates=3')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        said = [l for l in r.stdout.splitlines() if l.startswith('verifier.budget_candidates:')]
+        self.assertEqual(len(said), 1, 'a key --set names twice is said once')
+        self.assertIn(f'{ws / "workspace.json"} replaces the --set 3 with 5', said[0])
+        r = run('--set', 'verifier.budget_candidates=5')
+        self.assertNotIn('replaces the --set', r.stdout, 'a workspace value equal to the --set is no replacement')
 
     def test_compare_prices_a_preset_as_its_own_plan_does_and_the_floor_shows_on_one_bundle(self):
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))

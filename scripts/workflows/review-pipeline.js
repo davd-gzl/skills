@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finder on skills/review-finder/SKILL.md, framings A then B and the catalog, craft on the full scope; bound finders on the critical preset; claims and page each in its own, on the full scope or where the user names +claims' },
-    { title: 'Verify', detail: 'once every finder returns, the reflector turns leads into candidates, answers the completeness question, the catalog lines no candidate covers included, and groups the candidates naming one defect; then judges on skills/review-judge/SKILL.md take the union one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'once every finder returns, the reflector turns leads into candidates, answers the completeness question, the catalog lines no candidate covers included, and groups the candidates naming one defect; then judges on skills/review-judge/SKILL.md take the union one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates, a batch closing before a file that would take it past verifier.budget_candidates_target where set; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -771,7 +771,8 @@ async function judgeGroup(cs, tag) {
 // A batch also closes at verifier.budget_candidates, a file holding more split in line order, since a judge runs each
 // candidate on its own. A critical bundle's batches close at verifier.budget_lines_critical and
 // budget_candidates_critical, each following its general key while null, so the code that matters most gets judges
-// holding less.
+// holding less. verifier.budget_candidates_target, where set, closes a batch before a file that would take it past
+// that count, so more judges run at once, while a file's own candidates stay together up to the cap.
 const VCFG = (A.stages && A.stages.verifier) || {}
 // The unscaled count, so the importance word changes how finely the finders read and never how much one judge holds.
 const JUDGE_LINES = Number(VCFG.budget_lines) || BASE_LINES
@@ -779,6 +780,7 @@ const JUDGE_LINES = Number(VCFG.budget_lines) || BASE_LINES
 // A number, or a map from model id to one read at the verifier's model, else its default key, as finder.bundle_lines.
 const capOf = x => { const n = Number(x && typeof x === 'object' ? (x[RUNS_ON('verifier')] ?? x.default) : x); return n > 0 ? Math.max(1, Math.floor(n)) : null }
 const JUDGE_CANDS = capOf(VCFG.budget_candidates) || Infinity
+const JUDGE_TARGET = capOf(VCFG.budget_candidates_target) || Infinity
 const budgetOf = u => u && u.critical
   ? { maxLines: Number(VCFG.budget_lines_critical) || JUDGE_LINES, maxCands: capOf(VCFG.budget_candidates_critical) || JUDGE_CANDS }
   : { maxLines: JUDGE_LINES, maxCands: JUDGE_CANDS }
@@ -794,13 +796,13 @@ const batches = cs => {
   }
   const out = []
   for (const [u, group] of byBundle) {
-    const { maxLines, maxCands } = budgetOf(u)
+    const { maxLines, maxCands } = budgetOf(u), fill = Math.min(JUDGE_TARGET, maxCands)
     let cur = [], lines = 0
     // Each batch knows whether its bundle is critical, which sets its judges' effort and its second judge.
     const close = () => { if (cur.length) out.push(Object.assign(cur, { critical: !!(u && u.critical) })); cur = []; lines = 0 }
     for (const file of [...new Set(group.map(c => String(c.file)))]) {
       const here = group.filter(c => String(c.file) === file), n = isCode(file) ? linesOfFile(file) : 0
-      if (cur.length && (lines + n > maxLines || cur.length + here.length > maxCands)) close()
+      if (cur.length && (lines + n > maxLines || cur.length + here.length > fill)) close()
       for (let i = 0; i < here.length; i += maxCands) {
         if (i) close()
         cur.push(...here.slice(i, i + maxCands))

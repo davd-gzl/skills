@@ -345,7 +345,8 @@ from it is measured here before it is trusted.
   in its argument and each new file `git add -N`'d so the diff shows it; a harness
   without `/simplify` hands the same cleanup to a fresh agent. Save the state
   before it and revert an edit no finding names, as step 9 of *Fix* in
-  `skills/change.md` does. A change that ran step 9 takes no second pass.
+  `skills/change.md` does. A change that ran step 9 takes no second pass, and
+  a hotfix's one fresh read stands for it, per the hotfix form in that file.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
   `consent.md` and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns, so a rough rule lands and a later pass fixes it, and blocks only a

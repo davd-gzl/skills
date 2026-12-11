@@ -135,6 +135,7 @@ class PublishWords(GateCase):
         post = './scripts/post-review.sh r/comment_m.md --as-ai'
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)
         self.assertEqual(self.hook(post, prompt='/ws:review heavy ai o/r#5')[0], 0, 'a preset before it keeps it')
+        self.assertEqual(self.hook(post, prompt='/ws:review full xhigh mistral ai o/r#5')[0], 0, 'and so do the launch words')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
@@ -162,6 +163,49 @@ class PublishWords(GateCase):
         for beside in ('ai quick', 'quick ai'):
             self.assertEqual(self.hook(merge, prompt=f'/ws:fix {beside} me/r#4')[0], 2, f'{beside} merges nothing')
 
+    def test_with_merges_left_out_every_merge_route_still_needs_the_merge_word(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
+        curl = 'curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge'
+        rest = 'gh api -X PUT "repos/o/r/pulls/5/merge?merge_method=squash"'
+        for cmd in (curl, rest):
+            for prompt in ('look', '/ws:post'):
+                rc, err = self.hook(cmd, prompt=prompt)
+                self.assertEqual(rc, 2, f'{cmd} under {prompt}')
+                self.assertIn('word, merge,', err)
+            self.assertEqual(self.hook(cmd, prompt='/ws:merge o/r#5')[0], 0, f'{cmd} on the user\'s merge')
+        rc, err = self.hook('gh api graphql -f query="$(cat q.graphql)"', prompt='/ws:post')
+        self.assertEqual(rc, 2, 'a query the gate cannot read may be a merge')
+        self.assertIn('word, merge,', err)
+
+    def test_a_curl_wget_or_httpie_call_to_github_needs_the_word_its_line_names(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
+        api = 'https://api.github.com/repos/o/r'
+        for cmd, word in ((f'curl -X POST {api}/issues/5/comments -d x', '/ws:post'), (f'curl {api}/issues', '/ws:post'),
+                          (f'wget --post-data=x {api}/issues', '/ws:post'), (f'http POST {api}/issues title=x', '/ws:post'),
+                          (f'echo x | https {api}/forks', '/ws:post'), (f'/usr/bin/curl {api}/issues', '/ws:post'),
+                          (f'set -e\ncurl -X POST {api}/issues -d x', '/ws:post'),
+                          (f'if curl -X POST {api}/issues -d x; then :; fi', '/ws:post'),
+                          (f'echo 5 | xargs -I{{}} curl -X POST {api}/issues/{{}}/comments -d x', '/ws:post'),
+                          (f'bash -c "curl -X POST {api}/issues -d x"', '/ws:post'),
+                          ('curl -X POST HTTPS://API.GITHUB.COM/repos/o/r/issues -d x', '/ws:post'),
+                          (f'timeout 30 curl -X PUT {api}/pulls/5/merge', '/ws:merge o/r#5'),
+                          (f'curl -u x:$(gh auth token) -X DELETE {api}/git/refs/heads/x', '/ws:delete o/r'),
+                          (f'curl -XDELETE {api}/git/refs/heads/x', '/ws:delete o/r'),
+                          (f'curl -X PATCH {api}/issues/5 -d "{{\\"state\\":\\"closed\\"}}"', '/ws:close o/r#5'),
+                          (f'http PATCH {api}/issues/5 state=closed', '/ws:close o/r#5')):
+            self.assertEqual(self.hook(cmd, prompt='look')[0], 2, f'{cmd} with no word')
+            self.assertEqual(self.hook(cmd, prompt=word)[0], 0, f'{cmd} under {word}')
+        self.assertEqual(self.hook(f'curl -X DELETE {api}/git/refs/heads/x', prompt='/ws:post')[0], 2, 'a DELETE is no post')
+        for cmd in ('curl -X POST https://example.com/hook -d x', f'echo {api}/issues', f'git log --grep curl {api}',
+                    'git commit -m "gate: (curl, wget) to api.github.com need a word" x.py',
+                    "rg -n '(curl|wget).*api.github.com' scripts/",
+                    f'cat > notes.md <<EOF\n| call | url |\n| curl | {api}/issues |\nEOF'):
+            self.assertEqual(self.hook(cmd, prompt='look')[0], 0, f'{cmd} calls no GitHub API')
+        for cmd in ('curl -d @q.json https://api.github.com/graphql', 'curl -d `cat q.json` https://api.github.com/graphql'):
+            rc, err = self.hook(cmd, prompt='/ws:post')
+            self.assertEqual(rc, 2, f'{cmd}: a GraphQL body may hold a merge')
+            self.assertIn('word, merge,', err)
+
     def test_merges_false_refuses_every_merge_but_the_users_own(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}, 'merges': False}))
         self.enterContext(mock.patch.object(gate, '_gh_api', lambda path, jq: 'false\n'))
@@ -179,6 +223,9 @@ class PublishWords(GateCase):
         for cmd, prompt in ((pinned, '/ws:merge me/r#5'), (pinned, '/ws:push merge'),
                             ('gh api -X PUT repos/me/r/pulls/5/merge', '/ws:merge me/r#5')):
             self.assertEqual(self.hook(cmd, prompt=prompt)[0], 0, f'the user\'s own {prompt} merges now')
+        for cmd in ('gh api graphql -F query=@q.graphql', 'curl -d @q.json https://api.github.com/graphql'):
+            self.assertEqual(self.hook(cmd, prompt='/ws:post', queued=('/ws:merge me/r#5',))[0], 2,
+                             f'{cmd}: an unread query may be an auto-merge, which no merge word lets through')
         self.assertEqual(self.hook('gh pr create -R me/r -t x -b y', prompt='/ws:post')[0], 0, 'every other publish stands')
         edit = ("gh api graphql -f query='mutation($id:ID!,$b:String!){updatePullRequestReview(input:"
                 "{pullRequestReviewId:$id,body:$b}){pullRequestReview{state}}}' -f id=PRR_x -F b=@review.md")
@@ -263,8 +310,14 @@ class PublishWords(GateCase):
             text = path.read_text()
             self.assertIn('disable-model-invocation: true', text, f'/{name} grants a publish, so only the user runs it')
             hint = re.search(r'^argument-hint: (.*)$', text, re.M)
+            words = {alt.split()[0] for group in re.findall(r'\[([^\]]*)\]', hint.group(1) if hint else '')
+                     for alt in group.split('|') if alt.split()}
             for flag in gate.FLAGS.get(name, {}):
-                self.assertIn(flag, hint.group(1) if hint else '', f'/{name} reads {flag!r} and its hint does not show it')
+                self.assertIn(flag, words, f'/{name} reads {flag!r} and its hint does not show it')
+            # A leading word the hint shows and FLAGS lacks ends the arguments early: `/ws:review full ai` gave no post.
+            for word in words - {'target', 'set'}:
+                if re.fullmatch(r'[a-z]+', word):
+                    self.assertIn(word, gate.FLAGS.get(name, {}), f'/{name} shows {word!r} and the gate does not read it')
 
     def test_a_quiet_close_on_an_own_repository_needs_no_word(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))

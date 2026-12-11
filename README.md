@@ -164,7 +164,7 @@ relies on, and its judges take smaller batches.
 | `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
 | `/ws:review full <target>` | a change worth every angle | adds the craft, claims and page finders |
 | `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
-| `/ws:review mistral <target>` | a second opinion | a second judge on another model family, on every batch |
+| `/ws:review mistral <target>` | a second opinion | on another model family, a twin of each finder over a bundle and a second judge on every hot batch |
 
 [`commands/ws/`](commands/ws/) defines each command, and `/ws:review plan`
 prints a round's stages and projected cost for a given diff before
@@ -183,7 +183,7 @@ A round, in the order [`review.md`](review.md) runs it:
    one waits for a talk with me.
 3. **Reproduce.** The project's own suites, once per tree state.
 4. **Launch.** The plan prints, then the workflow runs the finders, the
-   reflector and the judges. A change fixing a reported vulnerability gets a
+   grouper and the reflector, and the judges. A change fixing a reported vulnerability gets a
    critical pass bounded to that fix.
 5. **Assemble and write.** `round assemble` turns the verdicts into the claims
    table, and the master writes the draft and the overview.
@@ -199,7 +199,7 @@ A round, in the order [`review.md`](review.md) runs it:
 flowchart TD
   P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: zones packed into bundles,<br/>hot where a hot file or a sensitive path]
   S --> F[finders: one per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
-  F --> J[judges once the reflector returns, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
+  F --> J[judges once the grouper returns, the reflector's candidates in a second wave, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]
@@ -251,7 +251,7 @@ on the corpus's own argument until the outcome table measures it.
 | A short catalog, a few lines of what breaks per area, scoped by path | Short review rules scoped to the changed files raised the required findings a reviewer surfaced from 58.3% to 98% on the vendor's own test set | [OpenAI, Custom Code Review rules for Codex](https://developers.openai.com/blog/custom-code-review-rules-for-codex); *vendor measurement* |
 | The re-review gate, by patch-id | Nobody re-reviews code that did not change | *reason* |
 | An outcome table per posted round, recording which threads the authors resolved | Every number above comes from someone else's task; what the authors resolved tunes the next round's shape and effort | [When Auditors Fabricate 2026](https://arxiv.org/abs/2609.09696); *reason* |
-| A second judge from another model family, on the `mistral` word alone | A cross-family refuter caught 16 % of the misses a same-family one let through | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
+| A second judge from another model family on each hot batch, on the `mistral` word alone | A cross-family refuter caught 16 % of the misses a same-family one let through | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049) |
 
 ## What enforces it
 

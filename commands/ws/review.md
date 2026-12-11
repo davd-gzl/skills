@@ -1,5 +1,5 @@
 ---
-description: One review round on a target; quick is lean light, lean, normal or full sets the scope, medium, high or xhigh the effort, light or heavy the importance, mistral adds a second judge, ai posts the draft, and all, plan, branch, public or set change what runs
+description: One review round on a target; quick is lean light, lean, normal or full sets the scope, medium, high or xhigh the effort, light or heavy the importance, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
 argument-hint: "[quick] [lean|normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ A post or a push waits for its word, the post through `./scripts/post-review.sh 
 - `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
 - `quick`: an alias of `lean light`.
 - `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
-- `mistral`: a second judge on every batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
+- `mistral`: a twin of each finder over a bundle and a second judge on every hot batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
 - `light` or `heavy`: the importance, the round's preset, how many lines one finder reads, `standard` unless named.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user, but a disclosure on a repository the consumer's `disclosure_in_review` lists, which the draft carries per *Disclosures and older defects* in `skills/review.md`.
 - `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.

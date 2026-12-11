@@ -54,5 +54,5 @@ These words shape the reply and start no action:
 | a pull request number alone | what the session changed on that pull request's branch, read from its diff, and the comment or finding each change answers |
 | `continue` | the local work resumed, dead agents re-dispatched first; nothing published |
 | `pause`, `I have <n> min` | what stops when the laptop closes, that the worktree keeps every edit, what restarts on return, and `push` offered for what is finished |
-| `retro` | the session's retro, per *The closing block* in `skills/reply.md` |
+| `retro` | each fault the session met, as an issue that upgrades the skills, per *The closing block* in `skills/reply.md` |
 | `go`, `ok`, `yes`, `sure` | local work only, never a publish, per Invariant 2 |

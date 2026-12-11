@@ -11,8 +11,8 @@ whether each is real, never whether to remove it: start from its quoted line,
 check it stands, then run the check that would show it. A run that shows it promotes it and may
 raise its band; a check you could not build never demotes it. You file no
 candidate of your own; a different real bug you meet goes under `other_bugs`,
-for another judge to settle. Launched as the round's reflector, you do
-*Reflect* alone and judge nothing.
+for another judge to settle. Launched as the round's grouper or reflector,
+you do *Group* or *Reflect* alone and judge nothing.
 
 A verdict, filled:
 
@@ -75,10 +75,21 @@ decides it; what you cannot show is a no.
 - A file you were refused stays unread: the verdict is UNVERIFIED with its
   path, and you try no other route to it.
 
+## Group
+
+The grouper's job: one read over every candidate the finders raised, writing
+no verdict and raising nothing. Candidates naming the same defect, whatever
+their wording or finder, go together under `groups`, each member its `index`,
+`file` and `line` as listed; candidates differing in what breaks or where stay
+apart, since a group is judged once. The judges start on your answer, so read
+the candidates and the lines they quote, nothing wider. Write them to
+`<round dir>/verdicts/group.json` as `{"groups": [[...]]}`.
+
 ## Reflect
 
-The reflector's job: one read over every candidate the finders raised
-against the diff, in this order, writing no verdict:
+The reflector's job, run beside the grouper and the first judges: one read
+over every candidate the finders raised against the diff, in this order,
+writing no verdict:
 
 1. **Read the leads and the unfinished and unread cells first**: each one a
    finder flagged, left unfinished or never read becomes a candidate under
@@ -94,11 +105,7 @@ against the diff, in this order, writing no verdict:
    check that settles it, and the catalog line it answers word for word under
    `catalog_line`, never a line already listed: another judge settles
    it, and nothing later in the round can add what this misses.
-3. **Group the duplicates last.** Candidates naming the same defect,
-   whatever their wording or finder, go together under `groups`, each member
-   its `index`, `file` and `line` as listed; candidates differing in what
-   breaks or where stay apart, since a group is judged once.
-Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "settled": [...], "groups": [[...]]}`.
+Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "settled": [...]}`.
 
 ## Steps
 

@@ -142,7 +142,7 @@ def state_near(states, key):
 def confirmed_by(rnd):
     """[(angle, (file, line), band)] from the runner's result.json, which names the finder behind each confirmed
     finding; None where the round has no such record. A finder's label counts as its slot: find:<bundle>:A in older
-    rounds, find:<bundle>:A-lines+removed, B-reach+bounds or <model>-A-lines+removed for the cross-family A now."""
+    rounds, find:<bundle>:A-lines+removed, B-reach+bounds or <model>-A-lines+removed for a cross-family twin now."""
     rows = load(os.path.join(rnd, 'result.json')).get('confirmed_by') if os.path.exists(os.path.join(rnd, 'result.json')) else None
     if not isinstance(rows, list):
         return None

@@ -278,7 +278,8 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': set(), 'all': set()},
-    'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'review': {'ai': {'post'}, **dict.fromkeys(('normal', 'full', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
+                                                'all', 'plan', 'branch', 'public'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
 # own-merge allows a plain `gh pr merge` on a repository the user's login owns and nothing else a merge word allows:
@@ -634,13 +635,24 @@ def merges_off():
         return True
 
 
-# Under merges off, a command reaching GitHub that names a merge by any route, or a GraphQL query the gate cannot read.
+# The programs beside gh that reach GitHub's API from a command line: curl, wget and httpie's http and https.
+HTTP_CLIENTS = ('curl', 'wget', 'http', 'https')
+# GitHub's API as those programs reach it: github.com's API and upload hosts, or an enterprise server's /api path.
+GITHUB_API = re.compile(r'\b(api|uploads)\.github\.com\b|/api/(v3|graphql)\b', re.I)
+
+
+def _runs(cmd, names, cwd=None):
+    """Whether a command of the line, past the wrappers and shell syntax _segments strips, runs one of these programs."""
+    return any(t and os.path.basename(t[0]) in names for t in _segments(cmd, cwd=cwd))
+# A GraphQL mutation that merges a pull request, now or once its checks pass.
+MERGE_MUTATION = re.compile(r'\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b')
+# A command reaching GitHub that names a merge by any route, or a GraphQL query the gate cannot read.
 MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
                          r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
 UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
 # A merge that lands later on its own, or a GraphQL query the gate cannot read: no `merge` word lets it through.
 AUTO_MERGE = re.compile(r'--auto\b|\b(enablePullRequestAutoMerge|enqueuePullRequest)\b|'
-                        r'\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
+                        r'\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)|\b(curl|wget|https?)\b[^|;&\n]*/graphql\b')
 
 
 def merge_refused(cmd, needs, payload):
@@ -648,8 +660,7 @@ def merge_refused(cmd, needs, payload):
     no merge and stays allowed."""
     if UNMERGE_ONLY.match(cmd) or not merges_off():
         return None
-    calls_out = re.search(r'(^|[|;&(]|&&|\|\|)\s*(\S+=\S*\s+)*(gh|curl|wget|http)\b', cmd)
-    if not (any('merge' in n for n in needs) or (calls_out and MERGE_ROUTE.search(cmd))):
+    if not (any('merge' in n for n in needs) or (MERGE_ROUTE.search(cmd) and _runs(cmd, ('gh',) + HTTP_CLIENTS))):
         return None
     if not AUTO_MERGE.search(cmd) and gives(turn_text(payload.get('transcript_path') or '') or '', 'merge'):
         return None
@@ -808,6 +819,22 @@ def _edits_beyond_body(t):
     return False
 
 
+def http_client_words(cmd):
+    """The word a curl, wget or httpie call to GitHub's API needs, read off the whole line with no option parsed, so no
+    option shape or shell expansion hides it: merge for a merge route or mutation, post and merge for GraphQL, whose
+    body may hold a merge, delete for DELETE, close for a state set to closed, else post. A read of GitHub goes through
+    `gh api`, which the gate reads."""
+    if MERGE_ROUTE.search(cmd) or MERGE_MUTATION.search(cmd):
+        return [{'merge'}]
+    if re.search(r'/graphql\b', cmd):
+        return [{'post'}, {'merge'}]
+    if re.search(r'delete\b', cmd, re.I):
+        return [{'delete'}]
+    if re.search(r'state\\?"?\s*[:=]\s*\\?"?closed', cmd):
+        return [{'close'}]
+    return [{'post'}]
+
+
 def publish_words(cmd, cwd=None):
     """Each set is one publish on the line, satisfied by any of its words; every set needs its own."""
     needs = []
@@ -816,6 +843,8 @@ def publish_words(cmd, cwd=None):
     read = []
     list(_segments(cmd, cwd=cwd, collect=read))
     names = _names('\n'.join([cmd] + read))
+    if GITHUB_API.search(cmd) and _runs(cmd, HTTP_CLIENTS, cwd):
+        needs.extend(http_client_words(cmd))
     for t in _segments(cmd, cwd=cwd):
         raw = t
         t = [_fill(x, names) if '$' in x and not x.startswith('$(') else x for x in t]
@@ -914,6 +943,8 @@ def publish_words(cmd, cwd=None):
             fields = _field_values(t)
             has_input = '--input' in t
             path = next((x for x in r[1:] if not x.startswith('-') and ('/' in x or x in ('graphql', 'markdown'))), '')
+            # The endpoint alone: `pulls/5/merge?merge_method=squash` is the merge endpoint like `pulls/5/merge`.
+            path = path.split('?', 1)[0]
             if path.lstrip('/').split('/')[0] == 'markdown':
                 continue
             if path == 'graphql':
@@ -938,8 +969,9 @@ def publish_words(cmd, cwd=None):
                 bodies = ' '.join(m.group(3) for m in re.finditer(r'<<-?\s*([\'"]?)(\w+)\1.*?\n(.*?)\n\s*\2\b', cmd, re.S))
                 if unreadable or re.search(r'\bmutation\b', query) or re.search(r'\bmutation\b', bodies):
                     needs.append({'post'})
-                # A merge by mutation keeps the merge's own word, as the REST merge below does.
-                if re.search(r'\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b', query + bodies):
+                # A merge by mutation keeps the merge's own word, as the REST merge below does, and so does a query
+                # the gate cannot read, which may be one.
+                if unreadable or MERGE_MUTATION.search(query + bodies):
                     needs.append({'merge'})
                 continue
             method = method or ('POST' if fields or has_input else 'GET')

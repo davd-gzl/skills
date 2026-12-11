@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort low|medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -17,7 +17,7 @@
 # and prices the plan the same way. The three launch words: --preset, the importance, light, standard or heavy, scales the
 # bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
 # and names args.scope, whose scope_stages entry the runner lays over the stages;
-# --effort sets finder.effort for every finder, the config's high where it is not named.
+# --effort sets finder.effort, the base of the runner's effort ladder, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
 # workspace.json review_bundle_lines as finder.bundle_lines and review_slots as slots where the consumer sets them, and
@@ -122,7 +122,7 @@ known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(s
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
 scopes=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["finder"].get("scopes", {})))' "$CONFIG")
 case " $scopes " in *" $SCOPE "*) ;; *) echo "review-setup: no scope '$SCOPE'; the config holds $scopes" >&2; exit 2;; esac
-case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes medium, high or xhigh" >&2; exit 2;; esac
+case "$EFFORT" in ""|low|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes low, medium, high or xhigh" >&2; exit 2;; esac
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
@@ -531,7 +531,7 @@ except ValueError as e:
 # The review_cross_family model runs only on the user's word, --second-judge: without it the stage goes.
 if not os.environ.get('SECOND_JUDGE'): cfg.pop('cross_family', None)
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
-# whose empty list the runner would otherwise join them to, and every finder's effort.
+# whose empty list the runner would otherwise join them to, and the effort word the runner's ladder steps from.
 if preset != 'critical':
     cfg.setdefault('finder', {})['angles'] = list(cfg['finder'].get('scopes', {}).get(os.environ['SCOPE']) or [])
 if os.environ.get('EFFORT'): cfg['finder']['effort'] = os.environ['EFFORT']

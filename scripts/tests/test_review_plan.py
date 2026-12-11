@@ -82,20 +82,22 @@ class Packing(unittest.TestCase):
         light = rp.finders(self.shipped('light'), m, risk=risk, critical_path=True)
         self.assertEqual([p['framing'] for p in light], ['A then B, bound angle'])
 
-    def test_every_finder_is_priced_at_finder_effort_critical_or_not_and_the_effort_word_moves_them_all(self):
+    def test_every_finder_is_priced_at_its_rung_of_the_effort_ladder_a_hot_one_a_step_up_and_the_word_moves_them_all(self):
         m, risk = self.shape_conn()
         cfg = self.cfg('standard')
         outs = []
         for critical in (False, True):
-            packing = rp.finders(cfg, m, risk=risk, critical_path=critical)
-            rows, _, out = rp.project(copy.deepcopy(cfg), None, None, m, 0, len(packing))[:3]
-            self.assertEqual(rows[0][2], 'high'); outs.append(out)
-        self.assertEqual(outs[0], outs[1], 'critical code takes no other effort')
+            packing, _, _, efforts, _ = rp.runner_plan(cfg, m, risk=risk, critical_path=critical)
+            self.assertEqual({p['effort'] for p in packing}, {'xhigh' if critical else 'high'})
+            rows, _, out = rp.project(copy.deepcopy(cfg), None, None, m, 0, len(packing), efforts={**efforts, 'finders': [p['effort'] for p in packing]})[:3]
+            self.assertEqual(rows[0][2], 'xhigh' if critical else 'high'); outs.append(out)
+        b = CFG['_baseline']
+        self.assertEqual(outs[1] - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'critical code a step up, both finders at xhigh, the judges the same')
         word = self.cfg('standard', effort='xhigh')
-        packing = rp.finders(word, m, risk=risk)
+        packing, _, _, efforts, _ = rp.runner_plan(word, m, risk=risk)
+        self.assertEqual(efforts, {'finder': 'xhigh', 'judge': 'xhigh', 'judge_critical': 'xhigh', 'reflect': 'xhigh', 'grouper': 'high'})
         rows, _, out = rp.project(copy.deepcopy(word), None, None, m, 0, len(packing))[:3]
         self.assertEqual(rows[0][2], 'xhigh')
-        b = CFG['_baseline']
         self.assertEqual(out - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'both finders at the word\'s output, the judges the same')
 
     def shape_conn(self, tiers=None):
@@ -177,7 +179,7 @@ class Packing(unittest.TestCase):
         self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path')
-        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | high | no | A then B, bound angle |', crit.stdout)
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | xhigh | no | A then B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 hot, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
@@ -217,7 +219,9 @@ class Packing(unittest.TestCase):
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(empty), **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
-            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 2
+            row = next(l for l in r.stdout.splitlines() if l.startswith('| verifier |'))
+            # The grouper, and the reflector where the plan prices one: a hot bundle's bounds feed it on the critical path.
+            return int(row.rstrip(' |').rsplit('|', 1)[1]) - (2 if 'a grouper beside a reflector' in row else 1)
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
@@ -261,6 +265,49 @@ class Packing(unittest.TestCase):
         self.assertIn(f'| standard | {agents} |', plan('--compare'), 'the same count in both')
         self.assertIn('The floor, one candidate per finder, is', one, 'one bundle, the floor shows by its output')
 
+    def test_a_reflector_is_priced_only_where_a_touched_section_s_catalog_lines_or_a_bound_finder_s_list_feed_it(self):
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        sec = pathlib.Path(self.tmp.name) / 'sections.json'
+        sec.write_text(json.dumps({'sections': [{'name': 'VM', 'files': ['p0/a.go'], 'lines': ['a cap one path skips']}], 'excluded': []}))
+        def row(*a):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), '--candidates', '3', *a],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': self.tmp.name})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            line = next(l for l in r.stdout.splitlines() if l.startswith('| verifier |'))
+            return line, int(line.rstrip(' |').rsplit('|', 1)[1])
+        quick = ('--preset', 'light', '--scope', 'lean')  # setup's quick
+        (bare, n), (cat, nc) = row(*quick), row(*quick, '--sections', str(sec))
+        self.assertIn('a reflector only on a cell the finders leave thin', bare, 'no catalog line, no bound finder')
+        self.assertIn('a grouper beside a reflector', cat, 'a touched section\'s catalog lines')
+        self.assertEqual(nc, n + 1, 'one agent more, the reflector')
+        self.assertIn('a grouper beside a reflector', row(*quick, '--critical-path')[0], 'a bound finder\'s list')
+        # The critical preset packs bound finders by group and no code finder: no bound angle, no catalog, no reflector.
+        self.assertIn('a reflector only on a cell', row('--preset', 'critical', '--critical-path', '--sections', str(sec), '--group', 'g', '--topic', 't')[0])
+
+    def test_set_effort_moves_one_agent_s_line_a_number_a_step_and_a_word_fixed_and_low_is_priced_as_high(self):
+        m = pathlib.Path(self.tmp.name) / 'm.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        def plan(*a):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), '--candidates', '3', *a],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': self.tmp.name})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            # The stage table's rows, before the rules table, which names the stages again.
+            rows = {}
+            for l in r.stdout.splitlines():
+                if l.startswith(('| finder x', '| verifier |')): rows.setdefault(l.split('|')[1].strip().split(' ')[0], l.split('|')[3].strip())
+            return rows, r.stdout
+        rows, out = plan('--set', 'effort.judge=+1', '--set', 'effort.grouper=medium', '--set', 'effort.reflector=0')
+        self.assertEqual(rows['verifier'], 'xhigh', 'judge one step over high')
+        self.assertIn('(grouper medium, reflector high)', out, 'a word fixes the grouper, a 0 keeps the reflector at the word')
+        rows, out = plan('--set', 'finder.effort=low', '--set', 'effort.judge_min=low')
+        self.assertEqual((rows['finder'], rows['verifier']), ('low', 'low'))
+        self.assertIn('An agent at low is priced as at high', out)
+        self.assertNotIn('An agent at low', plan()[1])
+        self.assertNotIn('An agent at low', plan('--set', 'finder.effort=low', '--critical-path')[1], 'every finder a step up at medium, the judges at high')
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--set', 'verifier.effort=xhigh'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2); self.assertIn('the effort block replaced effort_steps and verifier.effort', r.stderr)
+
 
 class Stages(unittest.TestCase):
     def cfg(self, preset):
@@ -273,33 +320,60 @@ class Stages(unittest.TestCase):
             self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
             self.assertEqual(agents, sum(r[5] for r in rows), preset)
 
-    def test_a_reflector_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
+    def test_a_grouper_a_reflector_on_its_input_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'seven candidates in one bundle, three judges at three a judge, one grouper and one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'seven candidates in one bundle, three judges at three a judge, one grouper, no reflector with no catalog line')
+        rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, reflector=True)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'input the plan sees adds the reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'one judge a bundle')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'one judge a bundle')
+        rows = rp.project(self.cfg('standard'), 1, None, MAT, 0, 4)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1, 'one candidate: no grouper and no reflector, one judge')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
     def test_a_second_judge_reruns_each_critical_batch_s_checks_and_reads_its_candidates_again(self):
         # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two
-        # batches critical, half the candidates sit on critical batches, judged at verifier.effort_critical, and
+        # batches critical, half the candidates sit on critical batches, judged a step up the effort ladder, and
         # each critical batch is judged again by a second judge on the cross-family model, who reruns its checks
         # after the first, so the slowest chain's suite time doubles.
         cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
-        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort_critical='xhigh')  # pinned, so the defaults can move
+        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None)  # pinned, so the defaults can move
         b, v = CFG['_baseline'], cfg['verifier']
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
-        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
-        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 2, 4 + 2 + 2), 'a second judge on each critical batch, beside the grouper and the reflector')
+        # A critical bundle's finder takes the bound angle, whose list feeds the reflector; its judges run a rung up.
+        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True,
+                          efforts={'judge': 'high', 'judge_critical': 'xhigh'})
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 2 + 2), 'a second judge on each critical batch, beside the grouper and the reflector its bounds feed')
         self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
         (lo, hi), (clo, chi) = plain[4], crit[4]
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
         jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']
         fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
-        first = jo / 2 + jo / 2 * fo(v.get('effort_critical') or v['effort']) / fo(v['effort'])
-        self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half at effort_critical, then read again')
+        first = jo / 2 + jo / 2 * fo('xhigh') / fo('high')  # the measured judges ran at high
+        self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half a rung up, then read again')
+        word = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, efforts={'judge': 'xhigh', 'finders': ['xhigh', 'high']})
+        self.assertEqual(word[0][1][2], 'xhigh'); self.assertEqual(word[0][0][2], 'xhigh x1, high x1', 'each finder at its own rung')
+        self.assertGreater(word[2], plain[2], 'a judge over the measured high is priced over it')
+        # The second judges run at the judge line, never judge_hot: the cell counts them there, and their output scales with it.
+        self.assertEqual(crit[0][1][2], 'high x4, xhigh x2', 'two cold first judges and the two second judges at high, the two critical ones at xhigh')
+        hot = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True,
+                         efforts={'judge': 'xhigh', 'judge_critical': 'xhigh'})
+        self.assertEqual(hot[0][1][2], 'xhigh', 'every judge, the second ones included, at xhigh')
+        self.assertEqual(hot[2] - plain[2], round(jo * fo('xhigh') / fo('high') + jo / 2 * fo('xhigh') / fo('high')) - jo,
+                         'the second judges priced at the judge line too')
+        # On a harness other than claude the second judges run at the variant their profile lists, high at the top.
+        capped = copy.deepcopy(cfg); capped['cross_family'] = {'model': 'other-large', 'harness': 'opencode', 'variants': ['low', 'medium', 'high']}
+        top = rp.project(capped, 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True, efforts={'judge': 'xhigh', 'judge_critical': 'xhigh'})
+        self.assertEqual(top[0][1][2], 'xhigh x4, high x2', 'the second judges at the high variant their harness runs')
+        self.assertEqual(top[2] - plain[2], round(jo * fo('xhigh') / fo('high') + jo / 2) - jo, 'and priced there')
+
+    def test_the_plan_hands_the_runner_the_preset_so_the_critical_preset_s_second_judge_on_every_batch_is_counted(self):
+        cfg = rp.apply(copy.deepcopy(CFG), 'critical'); cfg['cross_family'] = {'model': 'xf-model'}
+        risk = {'files': [{'path': 'pkg/a.go', 'kind': 'code', 'tier': 'cold', 'added': 10, 'deleted': 0}], 'hot': [], 'warm': [], 'cold': ['pkg/a.go']}
+        _, judges, (crit, seconds), _, _ = rp.runner_plan(cfg, None, False, 1, (), risk)
+        self.assertEqual((judges, crit, seconds), (2, 0, 1), 'one cold batch, its second judge counted under the critical preset')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

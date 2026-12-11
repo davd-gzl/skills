@@ -153,9 +153,9 @@ test('on a critical bundle B also checks the bounds against the catalog, and eac
   assert.deepEqual(finds(shipped).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined], ['find:pkg:mistral-AB-lines+removed+reach', 'mistral-large-4-0']], 'one finder a bundle takes one twin')
   const hot = await go(nargs({ risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }), ans())
   assert.deepEqual(finds(hot).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'],'a hot file is critical; no cross-family model, no extra finder')
-  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['high', 'high'], 'critical code runs at finder.effort like the rest')
+  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['xhigh', 'xhigh'], 'critical code runs a step over finder.effort')
   const word = SHIPPED(); word.finder.effort = 'xhigh'
-  assert.deepEqual(finds(await go(nargs({ stages: word, ...HOT_A }), ans())).map(c => c.opts.effort), ['xhigh'], 'the effort word reaches every finder')
+  assert.deepEqual(finds(await go(nargs({ stages: word, ...HOT_A }), ans())).map(c => c.opts.effort), ['xhigh'], 'the effort word reaches every finder, a hot one held at xhigh')
   const plain = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans())
   assert.match(plain.by('find:pkg:A-lines+removed+catalog')[0].prompt, /- a cap one path skips/, 'a bundle off the critical path gets the catalog too')
   const light = await go(nargs({ stages: SHIPPED(), preset: 'light', sections, catalog: '/s/catalog.md' }), ans())
@@ -180,7 +180,8 @@ test('a code file a finder never read goes to the reflector as unread', async ()
   assert.match(p, /- A: pkg\/b\.go, no run of A read it/, 'xb.go is not b.go')
   assert.doesNotMatch(p, /no run of B read it/, 'a file named unfinished is not reported again')
   const none = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED] } }))
-  assert.doesNotMatch(none.by('reflect')[0].prompt, /no run of A read it/, 'a finder with no walked list leaves its reading unknown')
+  assert.ok(!(none.result.thin || []).some(t => /no run of A read it/.test(t.why)), 'a finder with no walked list leaves its reading unknown')
+  assert.equal(none.by('reflect').length, 0, 'and leaves the reflector nothing to read')
 })
 const lead = (file, question) => ({ file, line: 1, question })
 test('a lead the reflector settles or raises leaves thin, the settled one on the result with its line; one it leaves stays thin', async () => {
@@ -218,7 +219,7 @@ test('only_finders runs the finders it names and no other', async () => {
 })
 
 test('args.agent_type runs every stage as that type, each prompt naming core.md and claims.md first; without it neither', async () => {
-  const answer = ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') })
+  const answer = ans({ 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'judge*': echo('CONFIRMED') })
   const typed = await go(nargs({ agent_type: 'review-reader' }), answer)
   assert.ok(typed.calls.some(c => c.opts.label.startsWith('judge')) && typed.calls.some(c => nameOf(c.opts) === 'reflect'))
   for (const c of typed.calls) {
@@ -233,7 +234,7 @@ test('args.agent_type runs every stage as that type, each prompt naming core.md 
 })
 
 test('skip_judges runs the finders, the grouper and the reflector, judges nothing, and returns every candidate unjudged', async () => {
-  const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
+  const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 1); assert.equal(r.by('group').length, 1)
   assert.deepEqual(r.result.candidates.map(c => [c.file, c.line, c.by]), [['pkg/a.go', 10, 'find:pkg:A-lines+removed'], ['pkg/a.go', 20, 'find:pkg:A-lines+removed'], ['pkg/z.go', 4, 'reflect']])
@@ -256,6 +257,22 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
   assert.match(p, /Ask it of each catalog line below that no candidate covers[\s\S]*- VM:\n  - a cap one path skips/)
   assert.doesNotMatch(p, /a peer floods/, 'an untouched section stays out')
   assert.deepEqual(r.result.catalog_hits.map(h => [h.catalog_line, h.file, h.state]), [['a cap one path skips', 'pkg/a.go', 'CONFIRMED'], ['a cap one path skips', 'pkg/b.go', 'REFUTED']])
+})
+
+test('no reflector runs where the finders left no lead, no unfinished or unread cell and no bound, and no touched section has a catalog line; one lead brings it back', async () => {
+  const sections = { sections: [{ name: 'p2p', files: ['p2p/x.go'], lines: ['a peer floods'] }], unmapped: [] }
+  const clean = { 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }
+  const r = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans(clean))
+  assert.equal(r.by('reflect').length, 0, 'an untouched section gives it nothing either')
+  assert.ok(r.logs.some(l => /^reflect: skipped/.test(l)), r.logs.join('\n'))
+  assert.equal(r.result.confirmed, 1, 'the finders\' candidates are still judged')
+  const unjudged = await go(nargs({ skip_judges: true }), ans(clean))
+  assert.equal(unjudged.by('reflect').length, 0); assert.equal(unjudged.result.skip_judges, true)
+  assert.deepEqual(unjudged.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 10]], 'skip_judges returns the finders\' candidates with no reflector')
+  // B settles a row, so it is no shallow finder: the lead alone feeds the reflector.
+  const fed = await go(nargs(), ans({ ...clean, 'find#2': { candidates: [], unfinished: [], dropped: [SETTLED], leads: [lead('pkg/b.go', 'qb')] } }))
+  assert.equal(fed.by('reflect').length, 1)
+  assert.match(fed.by('reflect')[0].prompt, /- L1, qb: pkg\/b\.go, a lead/)
 })
 
 test('a finder reports Criticals and Warnings and the Nits it met, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
@@ -296,7 +313,7 @@ test('the first judges start once the grouper returns, the reflector\'s candidat
   const gate = () => { let open; const p = new Promise(resolve => { open = resolve; setTimeout(resolve, 1000).unref() }); return { p, open } }
   const judgeStarted = gate(), secondStarted = gate()
   const answer = ans({
-    'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
+    'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] },
     'find#2': { candidates: [cand({ file: 'pkg/b.go', line: 35, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'r' })], unfinished: [] },
     group: () => { order.push('group'); return { groups: [] } },
     // The reflector answers only once a first judge has started: a pipeline waiting on it would judge after it.
@@ -423,7 +440,7 @@ test('an unfinished entry naming its files as one string still lets the finder\'
 test('a null among a finder\'s entries is dropped, its readable candidates still reach a judge, and the round reaches the reflector', async () => {
   const r = await go(nargs(), ans({
     'find:pkg:A-lines+removed': { candidates: [cand(), null], unfinished: [null] },
-    'find:pkg:B-reach': { candidates: [cand({ angle: 'B' })], unfinished: [] } }))
+    'find:pkg:B-reach': { candidates: [cand({ angle: 'B' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] } }))
   assert.equal(r.by('reflect').length, 1)
   assert.ok(judges(r).length > 0, 'the candidate both finders raised is judged')
   assert.ok(r.logs.some(l => /find:pkg:A-lines\+removed returned 2 entries that are no object, dropped/.test(l)))
@@ -473,7 +490,7 @@ test('a judge call that throws runs once more, and one that throws twice keeps i
 })
 
 test('the reflector reads the union once the finders return: its additions are judged like the rest, and every judge files other bugs', async () => {
-  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'find#2': { candidates: [cand({ line: 20, angle: 'B', mechanism: 'm2' })], unfinished: [] },
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'find#2': { candidates: [cand({ line: 20, angle: 'B', mechanism: 'm2' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'a nil map write', check: 'go test -run TestNilMap ./pkg', mechanism: 'the unchecked length' }] },
     'judge*': echo('CONFIRMED') }))
   const p = r.by('reflect')[0].prompt
@@ -630,7 +647,7 @@ test('claims runs only on +claims, one finder over the files whose claims change
 
 test('every prompt opens on the user\'s own words where the master passes them', async () => {
   const words = 'review #1 deep, look at the cap'
-  const r = await go(nargs({ user_words: words }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
+  const r = await go(nargs({ user_words: words }), ans({ 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] } }))
   assert.ok(r.calls.some(c => /^judge/.test(c.opts.label)) && r.calls.some(c => nameOf(c.opts) === 'reflect'))
   for (const c of r.calls) assert.ok(c.prompt.startsWith(`The user's words for this review, verbatim: "${words}"\n`), c.opts.label)
   for (const c of (await go(nargs(), ans())).calls) assert.match(c.prompt, /^Target /)
@@ -687,10 +704,37 @@ test('finder.bundle_lines as a map takes the finder model\'s count, else its def
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
-  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false, cut: [] }])
+  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'xhigh', second_judge: false, cut: [] }])
+  assert.deepEqual(r.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh', grouper: 'high' }, 'each stage\'s rung, for the plan')
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)
+})
+
+test('the effort block: each agent\'s line, a number a step from the word, a _hot line a step from its own, a word fixed, judge_min the judges\' floor, low to xhigh', async () => {
+  const at = async (word, effort = {}) => { const s = SHIPPED(); s.finder.effort = word; s.effort = { ...s.effort, ...effort }
+    const r = await go(nargs({ plan_only: true, stages: s }), ans()); return r.result.efforts }
+  const e = (finder, judge, judge_critical, reflect, grouper = 'high') => ({ finder, judge, judge_critical, reflect, grouper })
+  assert.deepEqual(await at('low'), e('low', 'high', 'xhigh', 'medium'))
+  assert.deepEqual(await at('medium'), e('medium', 'high', 'xhigh', 'high'))
+  assert.deepEqual(await at('high'), e('high', 'high', 'xhigh', 'xhigh'))
+  assert.deepEqual(await at('xhigh'), e('xhigh', 'xhigh', 'xhigh', 'xhigh'))
+  assert.deepEqual(await at('max'), e('max', 'max', 'max', 'max'), 'a step never lowers a rung over xhigh')
+  assert.deepEqual(await at('high', { finder_hot: 0, judge_hot: 0, reflector: 0 }), e('high', 'high', 'high', 'high'), 'each line at 0 runs at the word')
+  assert.deepEqual(await at('low', { judge_min: 'low', judge: -1, reflector: 'xhigh', grouper: 'low' }), e('low', 'low', 'medium', 'xhigh', 'low'), 'a word fixes a line, a floor of low lets the judges down')
+  assert.deepEqual(await at('high', { judge: 'medium', judge_min: 'medium', judge_hot: 'max' }), e('high', 'medium', 'max', 'xhigh'), 'each line on its own')
+  await assert.rejects(at('xhihg'), /stages\.finder\.effort: "xhihg" is not one of low, medium, high, xhigh, max/, 'a misspelt word fails rather than stepping to low')
+  await assert.rejects(at('high', { judge: 'hgih' }), /stages\.effort\.judge: "hgih" is neither a whole step nor one of low, medium, high, xhigh, max/)
+  for (const old of [s => { s.effort_steps = { reflect: 0 } }, s => { s.verifier.effort = 'xhigh' }]) {
+    const s = SHIPPED(); old(s)
+    await assert.rejects(go(nargs({ plan_only: true, stages: s }), ans()), /is gone: the effort block sets each agent's effort/, 'an old copy fails rather than losing its settings')
+  }
+  const docs = SHIPPED(); docs.finder.effort = 'xhigh'
+  const none = await go(nargs({ plan_only: true, stages: docs, file_lines: { 'docs/adr/x.md': 30 } }), ans())
+  assert.deepEqual(none.result.efforts, e('high', 'high', 'high', 'high'), 'a change with no code holds every line at high')
+  const hot = SHIPPED(); hot.finder.effort = 'medium'
+  const r = await go(nargs({ stages: hot, ...HOT_A }), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual([...finds(r).map(c => c.opts.effort), ...r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.opts.effort)], ['high', 'xhigh'], 'a hot bundle on medium: its finder at high, its judge at xhigh')
 })
 
 test('a finder\'s leads and a shallow finder\'s cells go to the thin cells; no second wave runs', async () => {
@@ -701,14 +745,14 @@ test('a finder\'s leads and a shallow finder\'s cells go to the thin cells; no s
 })
 
 test('each finder, judge and the reflector launches with a label ending on the model and effort its options carry, a stage\'s own model winning over args.model', async () => {
-  const one = { 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }
+  const one = { 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'judge*': echo('CONFIRMED') }
   const runsOn = c => `@${(c.opts.model || 'claude-opus-5-5').replace(/^claude-/, '')}/${c.opts.effort}`
   const r = await go(nargs({ model: 'claude-opus-5-5' }), ans(one))
-  assert.deepEqual(r.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@opus-5-5/high', 'reflect@opus-5-5/high'])
+  assert.deepEqual(r.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@opus-5-5/high', 'reflect@opus-5-5/xhigh'])
   for (const c of r.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
   const stages = CFG(); stages.verifier = { ...stages.verifier, model: 'claude-sonnet-5-0' }
   const own = await go(nargs({ model: 'claude-opus-5-5', stages }), ans(one))
-  assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/high'])
+  assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/xhigh'])
   for (const c of own.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
 })
 
@@ -724,11 +768,11 @@ const critical = (second, settle) => (p, o) => {
   return echo('CONFIRMED')(p)
 }
 
-test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge at verifier.effort_critical; without it none', async () => {
+test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge a step up the effort ladder; without it none', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))
   assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
-    ['judge:a.go:A-lines+removed', undefined, 'high'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
+    ['judge:a.go:A-lines+removed', undefined, 'xhigh'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
   assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
   assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'a bundle off the critical path takes none')
   assert.equal(judges(await go(nargs({ stages: CFG(), ...HOT }), critical('CONFIRMED'))).length, 1, 'no cross-family model, no second judge')

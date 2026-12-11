@@ -441,7 +441,7 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': {'ai'}, 'all': set()},
-    'review': {'ai': {'post', 'ai'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
+    'review': {'ai': {'post', 'ai'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'low', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
                                                 'all', 'plan', 'branch', 'public'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }

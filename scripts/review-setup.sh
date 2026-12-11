@@ -755,6 +755,13 @@ echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors fro
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the
 # caller's, so a project pinning a JDK in its AGENTS.md has it exported before setup runs.
+# The warm-up runs the head's gradlew outside any sandbox, so a pull request's author must be one the forge trusts:
+# an outside author's, or one whose association cannot be read, gets none.
+if [ -x "$HEAD_WT/gradlew" ] && [ "$WARM" != no ] && [ -n "$REPO" ] && [ -n "$n" ]; then
+  assoc=$(gh api "repos/$REPO/pulls/$n" --jq .author_association 2>/dev/null || true)
+  case "$assoc" in OWNER|MEMBER|COLLABORATOR|CONTRIBUTOR) ;;
+    *) WARM=no; echo ":: gradle warm-up skipped: the author is ${assoc:-unknown} to $REPO, and the warm-up would run their gradlew outside the sandbox";; esac
+fi
 if [ -x "$HEAD_WT/gradlew" ] && [ "$WARM" != no ]; then
   abs=$(realpath "$SCRATCH"); log=$abs/gradle-warm.log
   ( cd "$HEAD_WT" && PATH="$abs/bin:$HOME/bin:$PATH" setsid nohup bash -c './gradlew --console=plain "$1"; echo "exit $?"' _ "$WARM" > "$log" 2>&1 < /dev/null & echo $! > "$abs/gradle-warm.pid" )

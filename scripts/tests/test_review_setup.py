@@ -453,6 +453,18 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(log.exists())
 
+    def test_an_outside_authors_gradlew_never_warms(self):
+        (self.head / 'gradlew').write_text('#!/bin/sh\necho "ran $*"\n'); (self.head / 'gradlew').chmod(0o755)
+        b = self.dir / 'fakebin'; b.mkdir()
+        for assoc, warms in (('NONE', False), ('FIRST_TIME_CONTRIBUTOR', False), ('', False), ('MEMBER', True)):
+            (b / 'gh').write_text(f'#!/bin/sh\ncase "$1 $2" in "api repos/o/r/pulls/7") echo "{assoc}";; "api user") echo bob;; esac\n')
+            (b / 'gh').chmod(0o755)
+            self.scratch.joinpath('gradle-warm.log').unlink(missing_ok=True)
+            r = self.setup('--repo', 'o/r', '--target', '7', env={'PATH': f'{b}:{os.environ["PATH"]}'})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(':: gradle warm-up: ./gradlew' in r.stdout, warms, assoc)
+            self.assertEqual(':: gradle warm-up skipped' in r.stdout, not warms, assoc)
+
     def test_the_launch_words_name_their_presets(self):
         for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy')):
             r = self.setup('--preset', word)

@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use whenever a pull request, a branch, a working diff or a red CI is to be reviewed, in any project, and whenever the user types `/ws:review`, with any of its arguments, pastes a pull request URL alone, or asks what to think of a change or why CI is red. The master of the round, run by the session or the review orchestrator: the presets, the design question, the launch, the finders and judges it launches on `review-finder` and `review-judge`, the disclosure path, the verdict, the draft and the handover, producing claims.md, findings.md, overview.md and comment_<model>.md per skills/review-comment.md. Several targets, a blind round and a target the reviewer wrote are skills/review/modes.md and skills/review/own-pr.md.
+description: Use whenever a branch, a working diff or a red CI is to be reviewed, in any project, or the user asks why CI is red, and for a pull request's round that scripts/review-start.sh refuses; a `/ws:review` of a pull request, or its URL pasted alone, goes through skills/commands/ws/review.md and never loads this file in the session. The master of the round, run by the session or the review orchestrator: the presets, the design question, the launch, the finders and judges it launches on `review-finder` and `review-judge`, the disclosure path, the verdict, the draft and the handover, producing claims.md, findings.md, overview.md and comment_<model>.md per skills/review-comment.md. Several targets, a blind round and a target the reviewer wrote are skills/review/modes.md and skills/review/own-pr.md.
 argument-hint: <repo>#<pr-number> | <url> | <repo> <subject>
 ---
 
@@ -65,12 +65,22 @@ Steps 5, 6 and 8 run in the runner, and `args.plan_only` stops it after step
 
 ## The orchestrator agent
 
-A fresh agent writing a long round's draft, `heavy` or several targets, so the
-round does not carry the session's chat. It runs on the consumer's
+A fresh agent writing a long round's draft, `heavy` or several targets, and
+planning and drafting every round `review-start.sh` runs, so the round does
+not carry the session's chat. It runs on the consumer's
 `orchestrator` task, per `skills/models.md`, else on the session's model.
 
 - **It runs as a process of its own holding no credential, per Invariant 14 of `skills/core.md`: `./scripts/review-orchestrator.sh <args.json> --model <model> < <prompt file>`, launched in the background, runs it on `review/orchestrator.md`.**
 - **It takes no word**, and returns one report to the session, which talks to the user and keeps every commit, push and post.
+
+On a `/ws:review` of a pull request, `./scripts/review-start.sh`, per
+`skills/commands/ws/review.md`, runs the worktrees, the GitHub reads, the
+orchestrator's planning run, setup, the runner and the orchestrator's
+drafting run; the session reads none of this file, and runs step 15 and the
+post on the user's word. The planning run answers *Design first*, per that
+section. Step 3 runs there only in the planning run, after the danger pass, for an
+author from outside the project, per *Prepare*: elsewhere the judges run each
+check a candidate names. A round the script refuses runs as below.
 
 The session runs steps 1 to 8, every GitHub read and the run of *Launch*
 among them, and resumes a run its return shows `stopped` on the disk floor.
@@ -92,7 +102,7 @@ round runs on the consumer's `review_cross_family` task without it.
 
 | Word | Choices | Default | Sets |
 | --- | --- | --- | --- |
-| Scope | `normal`, `full` | `normal` | `finder.angles`, from `finder.scopes`: `normal` is framings A and B, the bound angle on a hot bundle and the catalog lines; `full` adds the craft angle to each code finder, a claims finder and a page finder |
+| Scope | `lean`, `normal`, `full` | `normal` | `finder.angles`, from `finder.scopes`, and `scope_stages`: `lean` is `normal` keeping Criticals and Warnings alone; `normal` is framings A and B, the bound angle on a hot bundle and the catalog lines; `full` adds the craft angle to each code finder, a claims finder and a page finder |
 | Effort | `medium`, `high`, `xhigh` | `high` | `finder.effort`, every finder's |
 | Importance | `light`, `heavy` | neither, the `standard` preset | `finder.bundle_scale`, the share of `finder.bundle_lines` one finder reads: all of it on `light`, half on `standard`, a quarter on `heavy` |
 
@@ -140,7 +150,8 @@ A rule cuts the round, never an agent and never the word:
 
 ### Cost
 
-- **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling, a docs page and a CI script take `light` unless the user names another word.
+- **Size the round by what the target is worth, and print what it costs before it runs.** Developer tooling and a CI script take `light` unless the user names another word.
+- **A diff one read settles whole, docs, comments, a test-only change or a few lines whose every effect the diff itself shows, takes `quick`, the alias of `lean light`,** unless the user names another word.
 - `./scripts/review-plan.py --preset <word> --scope <word> --set finder.effort=<word> --diff <repo> <base> <head>`, plus `--second-judge` on `mistral`, prints the projection in dollars that the launch reply carries.
 - **A projection past the ceiling in `skills/reply.md` goes to the user before the launch.** Below it, the round launches on the review word in the same turn: no question about cost, shape or preset goes to the user. A doubtful design talks first, per *Design first*.
 - Read `projects/<repo>/CONTEXT.md` for the round's pace, which outranks the projection: a launch weeks away means `light` and more targets, a quiet stretch the `heavy` word.
@@ -217,7 +228,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 | | 1 | a step failed: read the output above the message, fix the cause, run it again |
 | `node scripts/workflows/run-local.mjs <scratch>/args.json [<key>=<file.json> ...] --sandbox --cache --model <session model> > <round dir>/result.json`, through the `run-local.mjs` setup's `:: args at` line names, in the background, waited on until it exits | | step 9 reads `result.json` |
 
-- `--scope` takes `normal` or `full`, `--effort` `medium`, `high` or `xhigh`, and `--second-judge` comes with the `mistral` word, per *Presets*. `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
+- `--scope` takes `lean`, `normal` or `full`, `--effort` `medium`, `high` or `xhigh`, and `--second-judge` comes with the `mistral` word, per *Presets*. `--preset` takes `light`, `standard`, `heavy`, or `critical` with at least one `--topic`, each bound drafted from the description's tracker link under its `--group`. `--suite-min` takes the minutes a judge's checks take, from the project's `AGENTS.md`.
 - Pass `--critical-path` where the diff changes what a consensus, gas, funds, permission or input-size path computes, charges or accepts, per *Sizing*: setup sets `args.critical_path` and prices every bundle as critical.
 - The user's words asking for the review go verbatim in `args.user_words`, and every agent prompt opens on them, per `skills/authoring.md`.
 - Write the description and its linked issue to `<scratch>/description.md`, named in `args.description_file`, which reaches the judges and the claims finder, and no other finder.
@@ -236,9 +247,12 @@ asks one question before any finder: is the design a good idea? Judge whether
 the problem is real and worth fixing here, whether the fix acts where the
 problem starts, whether a simpler or more standard design covers it, and
 whether the change closes its issue whole and nothing more. The session
-answers it, per target; no stage, subagent or orchestrator answers it. The
-round step 10 of *Fix* in `skills/change.md` runs, on `push review` too, skips
-it, and so does a pass run after a round per *The critical pass*.
+answers it, per target, before the launch; on a round `review-start.sh`
+runs, the orchestrator's planning run answers it before setup, and a doubtful
+design stops the script for the talk below. No stage or other subagent
+answers it. The round step 10 of *Fix* in `skills/change.md` runs, on
+`push review` too, skips it, and so does a pass run after a round per
+*The critical pass*.
 
 - Answer from the description, its linked issue, the diff and the merge-base reproduction of step 3, and run the check that settles each doubt: the alternative tried where one run shows it.
 - A sound design gets one line in the reply, `Design: sound`, then why in one clause, and the round runs as configured.
@@ -378,7 +392,7 @@ this is where each acts in the round.
 | Word | Acts at |
 | --- | --- |
 | `light`, `heavy` | *Presets* |
-| `ai` | the session, once the orchestrator returns, on the conditions the command's file names |
+| `ai` | the session, once the draft is written, on the conditions the command's file names |
 | `all` | *Several targets* in `review/modes.md` |
 | `plan` | *Cost*: the plan and its projection, nothing run |
 | `branch` | step 10 of *Fix* in `skills/change.md` |

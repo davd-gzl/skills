@@ -340,13 +340,13 @@ from it is measured here before it is trusted.
 - A knob, a stage or a word that a change renames is grepped across `skills/`,
   `scripts/workflows/` and the README before the commit, since the old shape
   stays stated wherever the grep is not run.
-- Before a change to `skills/` goes to a fresh agent's review, run `/simplify`
-  once over the diff that change adds, with the skills worktree's absolute path
-  in its argument and each new file `git add -N`'d so the diff shows it; a harness
-  without `/simplify` hands the same cleanup to a fresh agent. Save the state
-  before it and revert an edit no finding names, as step 9 of *Fix* in
-  `skills/change.md` does. A change that ran step 9 takes no second pass, and
-  a hotfix's one fresh read stands for it, per the hotfix form in that file.
+- Before a `skills/` pull request leaves draft or merges, or when the user
+  asks, run `/simplify` once over its whole diff, with the skills worktree's
+  absolute path in its argument and each new file `git add -N`'d so the diff
+  shows it; a harness without `/simplify` hands the same cleanup to a fresh
+  agent. Save the state before it and revert an edit no finding names, as step
+  9 of *Fix* in `skills/change.md` does. A hotfix's one fresh read stands for
+  it, per the hotfix form in that file.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
   `consent.md` and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns, so a rough rule lands and a later pass fixes it, and blocks only a

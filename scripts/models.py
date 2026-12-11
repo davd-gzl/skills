@@ -70,9 +70,9 @@ def review_models(review, models=None):
     no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
     before."""
     models = models or load()
-    # A preset lays its own stage keys over the config after this, so a model there would slip past too.
-    presets = [(f'{p}.{st}', s) for p, stages in review.get('presets', {}).items() if isinstance(stages, dict)
-               for st, s in stages.items()]
+    # A preset or a scope lays its own stage keys over the config after this, so a model there would slip past too.
+    presets = [(f'{p}.{st}', s) for table in ('presets', 'scope_stages') for p, stages in (review.get(table) or {}).items()
+               if isinstance(stages, dict) for st, s in stages.items()]
     for stage, s in list(review.items()) + presets:
         if isinstance(s, dict) and not stage.startswith('_') and {'model', 'read_model'} & set(s):
             raise ValueError(f'review-pipeline.json sets a model on {stage}: set it as the review_{stage.split(".")[-1]} '

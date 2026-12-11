@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -15,7 +15,8 @@
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
 # unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
 # and prices the plan the same way. The three launch words: --preset, the importance, light, standard or heavy, scales the
-# bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own;
+# bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
+# and names args.scope, whose scope_stages entry the runner lays over the stages;
 # --effort sets finder.effort for every finder, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
@@ -389,6 +390,12 @@ if branch and branch not in ('main', 'master'):
         try: first = open(os.path.join(r, 'claims.md')).readline()
         except OSError: continue
         if named.match(first): slugs.setdefault(os.path.realpath(os.path.dirname(r)), set()).add(os.path.basename(r))
+# A round directory made before setup, as review-start.sh makes it, or a re-run over one, is found above as this
+# change's; it is no earlier round, so it neither counts its slug as holding the change's rounds nor in the numbering.
+if own:
+    name = os.path.basename(round_dir.rstrip('/'))
+    slugs.get(own, set()).discard(name)
+    if not slugs.get(own): slugs.pop(own, None)
 others = sorted(s for s in slugs if s != own)
 # A change whose rounds already sit in two slugs takes its next round in either; refusing each in favour of the
 # other would refuse every round. Only a slug holding none of its rounds is refused.
@@ -403,11 +410,7 @@ elif others:
     sys.exit(1)
 if own:
     # The next round is numbered after the highest, so a round dir numbered from 1 beside earlier ones stops here.
-    # A re-run over a round directory that already exists finds that round too, which is no earlier one.
     num = lambda r: int(r.split('-', 1)[0])
-    name = os.path.basename(round_dir.rstrip('/'))
-    slugs.get(own, set()).discard(name)
-    if not slugs.get(own): slugs.pop(own, None)
     top = max(map(num, slugs.get(own, ())), default=0)
     if not re.fullmatch(r'\d+-[0-9a-f]{7,40}', name) or num(name) != top + 1:
         print(f'review-setup: {os.path.relpath(own)} holds rounds up to {top}, so this round is {top + 1}-<head sha>, not {name}', file=sys.stderr)
@@ -550,7 +553,7 @@ args = {
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))
                     for f in risk.get('files', []) if os.path.isfile(os.path.join(head_wt, f['path']))},
     'risk': {k: risk.get(k, []) for k in ('hot', 'warm', 'cold')}, 'risk_file': f'{S}/risk.md', 'risk_json': f'{S}/risk.json',
-    'free_mb': free, 'stages': cfg, 'preset': preset, 'rules_dir': f'{S}/rules',
+    'free_mb': free, 'stages': cfg, 'preset': preset, 'scope': os.environ['SCOPE'], 'rules_dir': f'{S}/rules',
     # The round tool whose --evidence setup checked above, so the assemble command the run returns runs that build.
     'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }
@@ -752,6 +755,13 @@ echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors fro
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the
 # caller's, so a project pinning a JDK in its AGENTS.md has it exported before setup runs.
+# The warm-up runs the head's gradlew outside any sandbox, so a pull request's author must be one the forge trusts:
+# an outside author's, or one whose association cannot be read, gets none.
+if [ -x "$HEAD_WT/gradlew" ] && [ "$WARM" != no ] && [ -n "$REPO" ] && [ -n "$n" ]; then
+  assoc=$(gh api "repos/$REPO/pulls/$n" --jq .author_association 2>/dev/null || true)
+  case "$assoc" in OWNER|MEMBER|COLLABORATOR|CONTRIBUTOR) ;;
+    *) WARM=no; echo ":: gradle warm-up skipped: the author is ${assoc:-unknown} to $REPO, and the warm-up would run their gradlew outside the sandbox";; esac
+fi
 if [ -x "$HEAD_WT/gradlew" ] && [ "$WARM" != no ]; then
   abs=$(realpath "$SCRATCH"); log=$abs/gradle-warm.log
   ( cd "$HEAD_WT" && PATH="$abs/bin:$HOME/bin:$PATH" setsid nohup bash -c './gradlew --console=plain "$1"; echo "exit $?"' _ "$WARM" > "$log" 2>&1 < /dev/null & echo $! > "$abs/gradle-warm.pid" )

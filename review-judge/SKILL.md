@@ -82,8 +82,11 @@ against the diff, in this order, writing no verdict:
 
 1. **Read the leads and the unfinished and unread cells first**: each one a
    finder flagged, left unfinished or never read becomes a candidate under
-   `other_bugs`, with the check that settles it, where you read it as a real
-   defect.
+   `other_bugs`, with the check that settles it and a lead's `L` number
+   under `lead`, where you read it as a real defect. A lead you read as
+   nothing goes under `settled`, its `L` number and the line that settles
+   it, quoted with its file and line: the round drops it from what it leaves
+   thin.
 2. **Answer the completeness question next.** What defect could the
    changed code hold that no candidate covers: an angle that came back thin,
    each catalog line you are handed that no candidate covers, a changed test
@@ -95,7 +98,7 @@ against the diff, in this order, writing no verdict:
    whatever their wording or finder, go together under `groups`, each member
    its `index`, `file` and `line` as listed; candidates differing in what
    breaks or where stay apart, since a group is judged once.
-Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "groups": [[...]]}`.
+Write them to `<round dir>/verdicts/reflect.json` as `{"other_bugs": [...], "settled": [...], "groups": [[...]]}`.
 
 ## Steps
 

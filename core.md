@@ -47,8 +47,14 @@ Five rules that outrank every skill and come before every task.
   fix, a fix to a rule included, or a change that adds a file, a stage or a
   code path, the reply opens on the problem in one line, the smallest design
   that solves it and the check that shows it solved, unless the change's
-  `spec.md` and `plan.md` carry them; that design is
-  built, and grows only where that check fails or the user asks for more. No flag, helper,
+  `spec.md` and `plan.md` carry them. The design is built once the user accepts
+  it, so the reply naming it ends the turn, the same-turn fix of the first
+  Principle included; it grows only where that check fails or the user asks for more. A
+  trivial fix, a typo, a wrong value or a line whose every effect the diff
+  shows, is built at once and named as trivial. Work the user is not watching,
+  a night run or a sweep, builds on its own design and pushes nothing until the
+  user accepts it, but waits for the user's word before spending past the
+  ceiling in `skills/reply.md`. No flag, helper,
   mode or abstraction for a caller that does not exist yet, no rule for a case
   nobody has met, and no line a fix does not need: a tidy-up beside it, a
   payload trimmed of fields its receiver already ignores, is offered, never
@@ -77,11 +83,12 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Fifteen rules. The first ten guard what reaches someone else or cannot be
+Sixteen rules. The first ten guard what reaches someone else or cannot be
 taken back, the eleventh keeps every model choice in config, the twelfth keeps
 the work moving until only the user can move it, the thirteenth keeps each
 folder skill whole on its own, the fourteenth keeps every credential with the
-session, and the last keeps each workspace's values in its config. They outrank
+session, the fifteenth keeps each workspace's values in its config, and the
+last leaves every choice to the user. They outrank
 every skill file and
 the workspace's own files.
 
@@ -229,9 +236,9 @@ the workspace's own files.
     of its own inside `./scripts/agent-sandbox.sh`, never through a tool
     that shares the session's process**, so no GitHub token, SSH agent, git
     credential or keyring reaches it and nothing it runs can push, post or
-    merge, whatever its tools or its prompt. The session runs every step
-    that needs a credential, a GitHub read included, before the launch or
-    after the return. A deny list on an agent's tools narrows what it asks
+    merge, whatever its tools or its prompt. The session, or a script it
+    runs, runs every step that needs a credential, a GitHub read included,
+    before the launch or after the return. A deny list on an agent's tools narrows what it asks
     for, never what its process reaches, and stands in for none of this.
 15. **A value a generic skill reads to fit one workspace lives in the
     consumer's config, never hardcoded in the skill or in the consumer's
@@ -241,3 +248,11 @@ the workspace's own files.
     per Invariant 11. A row of *Standing words* and an item of
     *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
     the consumer's own naming one of its repositories stay in that file.
+16. **The user decides; the agent asks.** Before the agent adds, removes,
+    cuts, moves or renames anything the user did not name, a behaviour, a
+    step, a check or a default included, it shows the user that choice with
+    its options and waits for their pick. A choice the agent cannot avoid is
+    asked, never defaulted. This outranks every rule that hands the agent a
+    default, the *A decision that stays local … is the agent's* paragraph of
+    `skills/consent.md` and the `Decided:` line of `skills/reply.md`
+    included, and both change to match.

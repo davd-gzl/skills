@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -259,7 +259,8 @@ def main():
         if key in ('model', 'read_model'):
             sys.exit(f'review-plan: a model is set in models.json, as the review_{stage} task, never here')
         # A key no stage or preset entry holds is one the runner never reads, so setting it would change nothing.
-        held = set(cfg.get(stage) or {}) | {x for p in cfg.get('presets', {}).values() if isinstance(p, dict) for x in (p.get(stage) or {})}
+        held = set(cfg.get(stage) or {}) | {x for p in [*cfg.get('presets', {}).values(), *(cfg.get('scope_stages') or {}).values()]
+                                            if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
             print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
         val = parse(v)
@@ -425,9 +426,11 @@ def apply(cfg, preset, scope='normal'):
         sys.exit(f"review-plan: no scope {scope!r} in the config; it holds {', '.join(sorted(scopes))}")
     # The scope's angles, as setup writes them, before the preset: critical's empty list then replaces them.
     if scope in scopes: cfg.setdefault('finder', {})['angles'] = list(scopes[scope])
-    for k, v in cfg.get('presets', {}).get(preset, {}).items():
-        if not isinstance(v, dict): cfg[k] = v; continue  # a scalar knob of the word, budget_total, sits beside the stages
-        cfg[k] = {**cfg.get(k, {}), **v}
+    # The scope's entry, then the preset's, as the runner lays them.
+    for entry in ((cfg.get('scope_stages') or {}).get(scope) or {}, cfg.get('presets', {}).get(preset, {})):
+        for k, v in entry.items():
+            if not isinstance(v, dict): cfg[k] = v; continue  # a scalar knob of the word, budget_total, sits beside the stages
+            cfg[k] = {**cfg.get(k, {}), **v}
     return cfg
 
 

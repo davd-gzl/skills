@@ -234,9 +234,10 @@ def _review_words(words):
     return led, _target(words[len(led)].strip('\'"')) if len(words) > len(led) else ''
 
 
-def _review_start_targets(cmd):
-    """The targets a command runs `review-start.sh [--model <m>] <flags with ai> <target>` on, a round it starts: no
-    --help, no `plan`, and the target its last word, as the script reads it. A line only naming the script holds none."""
+def _review_starts(cmd):
+    """Each round a command starts with `review-start.sh [--model <m>] <flags> <target>`, as (target, whether `ai` leads
+    it): no --help, no `plan`, and the target its last word, as the script reads it. A line only naming the script
+    starts none."""
     found = []
     for part in re.split(r'&&|\|\||[;|\n]', _strip_heredocs(cmd).replace('\\\n', ' ')):
         try:
@@ -250,9 +251,35 @@ def _review_start_targets(cmd):
         while words[:1] in (['--model'], ['--past-ceiling'], ['--design-heard']):
             words = words[2:] if words[0] == '--model' else words[1:]
         led, target = _review_words(words)
-        if 'ai' in led and 'plan' not in led and target and len(words) == len(led) + 1:
-            found.append(target)
+        if 'plan' not in led and target and len(words) == len(led) + 1:
+            found.append((target, 'ai' in led))
     return found
+
+
+REVIEW_SET_CALLS = ('./scripts/review-set.sh', 'scripts/review-set.sh', './skills/scripts/review-set.sh',
+                    'skills/scripts/review-set.sh')
+
+
+def _runs_review_set(cmd):
+    """The line is the workspace's review-set.sh alone, its output whole: no other command, redirect or substitution,
+    and the script named as the workspace serves it, so no other program's output reads as the set it printed."""
+    line = cmd.strip()
+    if not line or re.search(r'&&|\|\||[;|&\n<>`$()]', line):
+        return False
+    try:
+        t = shlex.split(line)
+    except ValueError:
+        return False
+    here = root().resolve()
+    return t[0] in REVIEW_SET_CALLS or (os.path.isabs(t[0]) and Path(t[0]).resolve() in
+                                        (here / 'scripts' / 'review-set.sh', here / 'skills' / 'scripts' / 'review-set.sh'))
+
+
+def _printed_targets(block):
+    """The `owner/repo#n` lines of a tool result's text, lowercased: the targets review-set.sh prints on stdout."""
+    c = block.get('content')
+    text = c if isinstance(c, str) else '\n'.join(str(x.get('text', '')) for x in c or [] if isinstance(x, dict))
+    return {_target(w) for line in text.splitlines() if re.fullmatch(r'[\w.-]+/[\w.-]+#\d+', w := line.strip())}
 
 
 def _refused_calls(rows):
@@ -269,10 +296,15 @@ def _refused_calls(rows):
 def review_ai_targets(rows):
     """Each target the session's `review ai` word holds, with the time it took hold, read from the transcript's rows.
     `ai` holds the target alone, the first word past the flags; a `/ws:review` without it ends the word for every word
-    that reads as a target, a condition after the target included. `review ai all` holds each target the session then
-    starts a round on with `ai`, from that call's time, a call that failed or was rejected aside; a `review all` without
-    `ai` ends every word."""
+    that reads as a target, a condition after the target included. A bare `review ai all`, a condition after it
+    included, holds each target the session then starts a round on with `ai`, from that call's time, a call that failed
+    or was rejected aside. `review ai` before words naming no target, an intent per skills/shortcuts.md, holds only
+    those of them that a review-set.sh call the session runs alone after it printed. A `review all` without `ai` ends
+    every word, any other review without `ai` naming no target ends what review-set.sh printed, and neither a target such
+    a review names nor one the session starts a round on without `ai` is held again but by a `review ai` typed later."""
     held, every, refused = {}, None, _refused_calls(rows)
+    found, sets = None, set()  # the targets review-set.sh printed since a `review ai <intent>`, and those calls' ids
+    ended = set()  # the targets a review without `ai` named since, which no later round started with `ai` holds again
     for e in rows:
         if e.get('isSidechain'):
             continue
@@ -282,23 +314,43 @@ def review_ai_targets(rows):
             if _command(name.lower()) != 'review':
                 continue
             led, target = _review_words(args)
-            if 'ai' not in led and 'all' in led:
-                held.clear()
-                every = None
-            elif 'ai' not in led:
-                for t in filter(None, map(_target, args)):
+            rest = args[len(led):]
+            rest = rest[:next((i for i, w in enumerate(rest) if w.lower() in ('if', 'when')), len(rest))]
+            if 'ai' not in led:
+                named = set(filter(None, map(_target, args)))
+                if 'all' in led:
+                    held.clear()
+                for t in named:
                     held.pop(t, None)
+                ended |= named
+                if 'all' in led or not (named or rest[:1] == ['set']):
+                    every, found, sets = None if 'all' in led else every, None, set()
             elif target:
                 held[target] = _stamp(e)
+                ended.discard(target)
+            elif rest:
+                found, ended = found if found is not None else set(), set()
             elif 'all' in led:
-                every = _stamp(e)
+                every, ended = _stamp(e), set()
         content = (e.get('message') or {}).get('content')
-        if every is not None and e.get('type') == 'assistant' and isinstance(content, list):
-            for b in content:
-                if isinstance(b, dict) and b.get('type') == 'tool_use' and b.get('name') == 'Bash' \
-                        and b.get('id') not in refused:
-                    held.update(dict.fromkeys(_review_start_targets(str((b.get('input') or {}).get('command', ''))),
-                                              _stamp(e)))
+        for b in content if isinstance(content, list) else []:
+            if not isinstance(b, dict):
+                continue
+            if e.get('type') == 'user' and b.get('type') == 'tool_result' and b.get('tool_use_id') in sets - refused \
+                    and found is not None:
+                found |= _printed_targets(b)
+            if e.get('type') != 'assistant' or b.get('type') != 'tool_use' or b.get('name') != 'Bash' \
+                    or b.get('id') in refused:
+                continue
+            cmd = str((b.get('input') or {}).get('command', ''))
+            if found is not None and _runs_review_set(cmd):
+                sets.add(b.get('id'))
+            for t, ai in _review_starts(cmd):
+                if not ai:
+                    held.pop(t, None)
+                    ended.add(t)
+                elif t not in ended and (every is not None or (found is not None and t in found)):
+                    held[t] = _stamp(e)
     return held
 
 

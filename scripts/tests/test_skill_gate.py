@@ -222,7 +222,7 @@ class PublishWords(GateCase):
             return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
                 {'type': 'tool_use', 'id': call, 'name': 'Bash', 'input': {'command': command}}]}}
         five, six = self.draft('o/r#5'), self.draft('o/r#6')
-        every = '/ws:review ai all prs of someone we did not do'
+        every = '/ws:review ai all'
         start5 = starts('cd x && ./skills/scripts/review-start.sh --model m ai gnolang/x#1 2>&1 | tail\n'
                         './skills/scripts/review-start.sh --model m \\\n  ai o/r#5')
         post5, post6 = (f'./scripts/post-review.sh {d} --as-ai' for d in (five, six))
@@ -244,6 +244,63 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post5, every, '/ws:review all', start5, 'hi'), 2, 'review all without ai ends it')
         self.assertEqual(self.posts(post5, every, start5, '/ws:review all prs of y'), 2, 'and the words it gave before')
         self.assertEqual(self.posts(post5, every, start5, '/ws:review o/r#5'), 2, 'a review of the target without ai')
+
+    def test_review_ai_intent_holds_only_what_review_set_printed(self):
+        def call(command, cid, at='2000-01-01T00:00:00Z'):
+            return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
+                {'type': 'tool_use', 'id': cid, 'name': 'Bash', 'input': {'command': command}}]}}
+
+        def result(cid, text, err=False):
+            return {'type': 'user', 'message': {'role': 'user', 'content': [
+                {'type': 'tool_result', 'tool_use_id': cid, 'is_error': err, 'content': [{'type': 'text', 'text': text}]}]}}
+
+        def start(t, cid='t1', ai='ai '):
+            return call(f'./skills/scripts/review-start.sh --model m {ai}{t}', cid)
+        post5, post6 = (f'./scripts/post-review.sh {self.draft(t)} --as-ai' for t in ('o/r#5', 'o/r#6'))
+        intent = '/ws:review ai all prs of someone we did not do'
+        listed = [call('./skills/scripts/review-set.sh o/r --author someone', 's1'),
+                  result('s1', 'drop o/r#4: a draft\nO/R#5\ndrop o/r#6: the user reviewed it on the forge\n')]
+        self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), 'hi'), 0, 'a target review-set printed')
+        self.assertEqual(self.posts(post6, intent, *listed, start('o/r#6'), 'hi'), 2, 'a target it dropped')
+        self.assertEqual(self.posts(post5, intent, start('o/r#5'), 'hi'), 2, 'no review-set call')
+        self.assertEqual(self.posts(post5, *listed, intent, start('o/r#5'), 'hi'), 2, 'a set printed before the intent')
+        self.assertEqual(self.posts(post5, intent, listed[0], result('s1', 'o/r#5', err=True), start('o/r#5'), 'hi'), 2,
+                         'a review-set call that failed')
+        for other in ('echo review-set.sh', './scripts/review-set.sh o/r; echo o/r#5', 'cd x && ./scripts/review-set.sh o/r',
+                      '/tmp/review-set.sh o/r', './scripts/review-set.sh o/r > out', 'bash ./scripts/review-set.sh o/r'):
+            self.assertEqual(self.posts(post5, intent, call(other, 's1'), result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 2,
+                             f'{other!r}: no output but the workspace script\'s own, run alone, gives a set')
+        self.assertEqual(self.posts(post5, intent, call(f'{self.root}/skills/scripts/review-set.sh o/r', 's1'),
+                                    result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 0, 'the script by its absolute path')
+        for typed_ in ('/ws:review ai 7', '/ws:review ai please'):
+            self.assertEqual(self.posts(post5, typed_, *listed, start('o/r#5'), 'hi'), 0,
+                             f'{typed_!r}: what the session found and started decides, never the shape of the words')
+        self.assertEqual(self.posts(post5, '/ws:review lean prs ai', *listed, start('o/r#5'), 'hi'), 2,
+                         'ai inside the intent gives nothing')
+        self.assertEqual(self.posts(post5, '/ws:review ai if CI is green', *listed, start('o/r#5'), 'hi'), 2,
+                         'a condition alone is no intent')
+        self.assertEqual(self.posts(post5, '/ws:review ai all if CI is green', start('o/r#5'), 'hi'), 0,
+                         'review ai all with a condition is a bare all')
+        for later in ('/ws:review lean prs of carol', '/ws:review o/r#5', '/ws:review'):
+            self.assertEqual(self.posts(post5, intent, *listed, later, start('o/r#5'), 'hi'), 2,
+                             f'{later!r} without ai ends what the set gave')
+        self.assertEqual(self.posts(post5, '/ws:review ai all', '/ws:review o/r#5', start('o/r#5'), 'hi'), 2,
+                         'a review of the target without ai ends what a bare all gave')
+        self.assertEqual(self.posts(post5, intent, *listed, '/ws:review set judge model x', start('o/r#5'), 'hi'), 0,
+                         'a workflow change is no review')
+        both = [listed[0], result('s1', 'o/r#4\no/r#5\n')]
+        self.assertEqual(self.posts(post5, intent, *both, start('o/r#4'), '/ws:review ai prs of bob', start('o/r#5'),
+                                    'hi'), 0, 'a second intent keeps the set the first one printed')
+        self.assertEqual(self.posts(post5, intent, listed[0], '/ws:review all', listed[1], start('o/r#5'), 'hi'), 2,
+                         'a set printed after review all without ai gives nothing, and reading it raises nothing')
+        self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), start('o/r#5', 't2', ai=''), 'hi'), 2,
+                         'a round started without ai ends its target')
+
+    def test_a_publish_word_inside_an_intent_gives_nothing(self):
+        for typed_ in ('/ws:review lean prs of x then post them', '/ws:fix the push path and merge it',
+                       '/ws:review all of x ai'):
+            words = gate.command_words(gate.COMMAND + typed_)
+            self.assertFalse(words & {'post', 'push', 'merge'}, typed_)
 
     def test_review_ai_reads_the_link_post_review_posts_to(self):
         five = pathlib.Path(self.draft('o/r#5'))

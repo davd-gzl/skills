@@ -10,21 +10,28 @@ import path from 'node:path'
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const RUN_LOCAL = path.resolve(HERE, '..', 'run-local.mjs')
 
+// A workspace holding a stand-in opencode, its script body after the shebang, and a runner making one 'probe' call
+// whose answer the runner's body returns; run(...flags) runs run-local.mjs on it.
+const OK = 'echo \'{"type":"text","sessionID":"s","part":{"text":"{\\"ok\\":true}"}}\''
+function workspace(ws, cli, body) {
+  fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
+  const bin = path.join(ws, 'bin'); fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'opencode'), `#!/bin/sh\n${cli}\n`, { mode: 0o755 })
+  const runner = path.join(ws, 'runner.js')
+  fs.writeFileSync(runner, `const a = await agent('probe', { label: 'probe', schema: { type: 'object' } })\n${body}\n`)
+  const args = path.join(ws, 'args.json')
+  fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch') }))
+  return (...flags) => spawnSync('node', [RUN_LOCAL, args, '--model', 'fake/model', ...flags, '--runner', runner],
+    { env: { ...process.env, WORKSPACE_ROOT: ws, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+}
+
 test('under --cache an answer the CLI gave is marked live, and its replay is not', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {
-    fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
     // A stand-in opencode that answers every call with one JSON object.
-    const bin = path.join(ws, 'bin'); fs.mkdirSync(bin)
-    fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho \'{"type":"text","sessionID":"s","part":{"text":"{\\"ok\\":true}"}}\'\n', { mode: 0o755 })
-    const runner = path.join(ws, 'runner.js')
-    fs.writeFileSync(runner, "const a = await agent('probe', { label: 'probe', schema: { type: 'object' } })\nreturn { live: !!(a && a[Symbol.for('run-local.live')]) }\n")
-    const args = path.join(ws, 'args.json')
-    fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch') }))
-    const run = () => spawnSync('node', [RUN_LOCAL, args, '--model', 'fake/model', '--cache', '--runner', runner],
-      { env: { ...process.env, WORKSPACE_ROOT: ws, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+    const run = workspace(ws, OK, "return { live: !!(a && a[Symbol.for('run-local.live')]) }")
     for (const live of [true, false]) {
-      const r = run()
+      const r = run('--cache')
       assert.equal(r.status, 0, r.stderr)
       assert.deepEqual(JSON.parse(r.stdout), { live })
     }
@@ -34,18 +41,11 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
 test('a stage the network dropped runs again once it is back, and dies at once under --net-wait-min 0', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {
-    fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
     // A stand-in opencode offline on its first call, answering on the next.
-    const bin = path.join(ws, 'bin'); fs.mkdirSync(bin)
     const seen = path.join(ws, 'seen')
-    fs.writeFileSync(path.join(bin, 'opencode'), `#!/bin/sh\nif [ ! -e ${seen} ]; then touch ${seen}; echo 'getaddrinfo EAI_AGAIN api.example' >&2; exit 1; fi\necho '{"type":"text","sessionID":"s","part":{"text":"{\\"ok\\":true}"}}'\n`, { mode: 0o755 })
-    const runner = path.join(ws, 'runner.js')
-    fs.writeFileSync(runner, "return await agent('probe', { label: 'probe', schema: { type: 'object' } })\n")
-    const args = path.join(ws, 'args.json')
-    fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch') }))
-    const run = wait => spawnSync('node', [RUN_LOCAL, args, '--model', 'fake/model', '--net-wait-min', wait, '--runner', runner],
-      { env: { ...process.env, WORKSPACE_ROOT: ws, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
-    const back = run('0.01')
+    const net = workspace(ws, `if [ ! -e ${seen} ]; then touch ${seen}; echo 'getaddrinfo EAI_AGAIN api.example' >&2; exit 1; fi\n${OK}`, 'return a')
+    const run = wait => net('--net-wait-min', wait)
+    const back = run('0.001')
     assert.equal(back.status, 0, back.stderr)
     assert.deepEqual(JSON.parse(back.stdout), { ok: true })
     assert.match(back.stderr, /offline probe: getaddrinfo EAI_AGAIN/)

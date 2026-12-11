@@ -577,7 +577,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
         ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a grouper beside a reflector, then a judge a bundle, its candidates in file order, each run on its own',
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + (2 if n >= 2 else 1) if n else 0),
+         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + min(n, 2) if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
@@ -600,9 +600,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # The chain is the finders with their runs, then the judges, which the runner starts once the grouper returns, the
     # reflector running beside the grouper and its candidates' judges beside the first ones, so the grouper and then the
     # slowest judge overlap no finder, then the master's draft, none on an own pull request. The grouper is priced as
-    # reflector_min, else as one more verifier span: an upper bound until a grouper is measured.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
-                     + b.get('verifier_min', 15)) * scale
+    # one more verifier span: an upper bound until a grouper is measured.
+    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + 2 * b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
     # The clock's other half is the suite: the first judges run in parallel, each rerunning its batch's checks one after
     # another, and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest

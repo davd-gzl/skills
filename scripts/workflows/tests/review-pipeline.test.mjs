@@ -290,17 +290,21 @@ test('the critical preset runs bound finders by group, each covered only by a qu
 
 test('the first judges start once the grouper returns, the reflector\'s candidates judged in a second wave beside them; one judge takes a bundle\'s candidates in file and line order, across finders, a file outside every bundle joining the nearest one, and a bundle splits only past verifier.budget_lines, never inside a file', async () => {
   const order = []
+  // A gate opened by a step of the run, or after a second where that step never comes, so a wrong order fails the
+  // assertion below rather than hanging the suite.
+  const gate = () => { let open; const p = new Promise(resolve => { open = resolve; setTimeout(resolve, 1000).unref() }); return { p, open } }
+  const judgeStarted = gate(), secondStarted = gate()
   const answer = ans({
     'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
     'find#2': { candidates: [cand({ file: 'pkg/b.go', line: 35, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'r' })], unfinished: [] },
     group: () => { order.push('group'); return { groups: [] } },
-    // The reflector answers later than the first judge starts: a pipeline waiting on it would judge after it.
-    reflect: async () => { await new Promise(resolve => setTimeout(resolve, 20)); order.push('reflect')
+    // The reflector answers only once a first judge has started: a pipeline waiting on it would judge after it.
+    reflect: async () => { await judgeStarted.p; order.push('reflect')
       return { other_bugs: [{ file: 'pkg/c.go', line: 8, summary: 'u', check: 'go test ./pkg', mechanism: 'u' }, { file: 'pkg/c.go', line: 5, summary: 'v', check: 'go test ./pkg', mechanism: 'v' }] } },
-    // A first-wave judge outlasts the reflector: a second wave queued behind the first would start after it ends.
+    // A first-wave judge ends only once the second wave has started: a second wave queued behind the first would not.
     'judge*': async p => {
-      if (/pkg\/c\.go/.test(p)) { order.push('judge c'); return echo('CONFIRMED')(p) }
-      order.push('judge'); await new Promise(resolve => setTimeout(resolve, 100)); order.push('judge done'); return echo('CONFIRMED')(p) } })
+      if (/pkg\/c\.go/.test(p)) { order.push('judge c'); secondStarted.open(); return echo('CONFIRMED')(p) }
+      order.push('judge'); judgeStarted.open(); await secondStarted.p; order.push('judge done'); return echo('CONFIRMED')(p) } })
   const uncapped = CFG(); uncapped.verifier = { ...uncapped.verifier, budget_candidates: null }
   const r = await go(nargs({ stages: uncapped }), answer)
   assert.equal(CFG().verifier.budget_lines, null, 'the judges\' budget follows finder.bundle_lines')
@@ -474,8 +478,7 @@ test('the reflector reads the union once the finders return: its additions are j
   const p = r.by('reflect')[0].prompt
   assert.match(p, /You are the reflector of this round: do \*Reflect\* in your skill and nothing else/)
   assert.match(p, /#1 pkg\/a\.go:10 \[A\] Warning: s Mechanism: m\n#2 pkg\/a\.go:20 \[B\] Warning: s Mechanism: m2/)
-  assert.match(p, /Another agent groups the candidates above, so group nothing/)
-  assert.doesNotMatch(p, /group the duplicates/)
+  assert.doesNotMatch(p, /group the duplicates/, 'the grouper groups, the reflector never')
   assert.deepEqual(judges(r), ['judge:a.go:2', 'judge:z.go:reflect'], 'the finders\' candidates on one judge, the reflector\'s on the second wave\'s')
   assert.match(r.by('judge:z.go:reflect')[0].prompt, /pkg\/z\.go:4\n[\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
   assert.ok(r.by('judge:z.go:reflect')[0].opts.schema.required.includes('other_bugs'))

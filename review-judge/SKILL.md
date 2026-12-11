@@ -89,7 +89,7 @@ the candidates and the lines they quote, nothing wider. Write them to
 
 The reflector's job, run beside the grouper and the first judges: one read
 over every candidate the finders raised against the diff, in this order,
-writing no verdict and grouping nothing:
+writing no verdict:
 
 1. **Read the leads and the unfinished and unread cells first**: each one a
    finder flagged, left unfinished or never read becomes a candidate under

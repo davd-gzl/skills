@@ -67,7 +67,8 @@ if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 
   console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]')
   process.exit(2)
 }
-if (!(Number(flag('net-wait-min', 60)) >= 0)) { console.error(`run-local: --net-wait-min takes the minutes a stage waits for the network, 0 or more; got ${flag('net-wait-min')}`); process.exit(2) }
+const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000
+if (!(NET_WAIT >= 0)) { console.error(`run-local: --net-wait-min takes the minutes a stage waits for the network, 0 or more; got ${flag('net-wait-min')}`); process.exit(2) }
 // A sandboxed stage's home is the sandbox's own, gone when the stage ends with any session in it, whatever the CLI.
 if (argv.includes('--keep-transcripts') && argv.includes('--sandbox')) {
   console.error('run-local: --keep-transcripts keeps no session under --sandbox: it sits in the sandbox\'s home, gone when the stage ends')
@@ -76,7 +77,6 @@ if (argv.includes('--keep-transcripts') && argv.includes('--sandbox')) {
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const VARIANTS = (flag('variants', '') || '').split(',').filter(Boolean)
 const TIMEOUT = Math.max(1, Number(flag('timeout-min', 60))) * 60000
-const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000
 const RUNNER = flag('runner') ? path.resolve(ROOT, flag('runner')) : path.join(HERE, 'review-pipeline.js')
 const A = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
 // Each <key>=<file.json> sets that key from the file, as args-script.py does for the Workflow tool: a re-review
@@ -257,26 +257,26 @@ async function call(h, model, variant, label, body, opts) {
   const cli = CLIS[h]
   // A call naming a CLI no stage of the round declared finds none set up, and dies as a stage whose CLI is missing.
   if (!cli) { say(`died ${label}: ${h} is not set up for this round`); throw new Error(`${label} died`) }
-  // The wait counts from the first offline death, so a stage the network dropped late keeps the whole of it.
-  let offlineSince = null, wait = Math.min(30000, NET_WAIT), r, session, text, cost, errors, problem
+  // The wait runs from the first offline death, so a stage the network dropped late keeps the whole of it.
+  let deadline = null, wait = Math.min(30000, NET_WAIT), res, problem, failed
   for (;;) {
-    ({ r, session, text, cost, errors } = await cli.call({ model, variant, label, body, opts,
-      run: (args, input) => run(h, args, input, label), stopped: () => !!dead[h] }))
-    problem = [r.err, ...errors].join(' ')
+    res = await cli.call({ model, variant, label, body, opts, run: (args, input) => run(h, args, input, label), stopped: () => !!dead[h] })
+    problem = [res.r.err, ...res.errors].join(' ')
+    failed = res.r.code !== 0 || (!res.text && res.errors.length)
     // A stage killed past --timeout-min ran its whole time and is no network death, whatever its output says.
-    const failed = r.code !== 0 || (!text && errors.length)
-    if (!failed || r.code === null || !OFFLINE.test(problem) || !NET_WAIT) break
-    offlineSince ??= Date.now()
-    if (Date.now() - offlineSince + wait > NET_WAIT) break
+    if (!failed || res.r.code === null || !OFFLINE.test(problem) || !NET_WAIT) break
+    deadline ??= Date.now() + NET_WAIT
+    if (Date.now() + wait > deadline) break
     say(`offline ${label}: ${problem.trim().slice(0, 120)}; runs again in ${wait / 1000} s`)
     await new Promise(resolve => setTimeout(resolve, wait))
     wait = Math.min(wait * 2, 300000)
     // Another stage may have found the CLI refused for quota while this one waited.
     if (dead[h]) throw dead[h]
   }
+  const { r, session, text, cost } = res
   record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code })
   if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
-  if (r.code !== 0 || (!text && errors.length)) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
+  if (failed) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
   if (!opts.schema) return text
   const obj = answerJson(text, opts.schema)

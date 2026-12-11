@@ -935,18 +935,20 @@ const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).
 const GROUPING = cands.length < 2 ? Promise.resolve({ groups: [] }) : agent(`${common('verifier', { who: 'group' })}
 You are the grouper of this round: do *Group* in your skill and nothing else, no verdict, no run and no candidate of your own. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}:
 ${listed}
-Group the duplicates: candidates above naming the same defect, whatever their wording or finder, go together under groups, each member its number, file and line as listed; candidates differing in what breaks or where stay apart, since a group is judged once. Write the object you return, as JSON, to ${A.round_dir}/verdicts/group.json.`, withRunsOn({ label: 'group', phase: 'Verify', schema: GROUP, ...stageOpts('verifier') })).catch(() => null)
+Write the object you return, as JSON, to ${A.round_dir}/verdicts/group.json.`, withRunsOn({ label: 'group', phase: 'Verify', schema: GROUP, ...stageOpts('verifier') })).catch(() => null)
 const REFLECTING = agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Another agent groups the candidates above, so group nothing. Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
 // The first wave: the finders' candidates, grouped, judged once the grouper returns, before the reflector's are pushed.
 const GROUPED = await GROUPING
 const live = fold((GROUPED && GROUPED.groups) || [])
 const folded = cands.length - live.length
 if (folded) log(`group: ${folded} candidate${folded === 1 ? '' : 's'} folded into another naming the same defect`)
-// Through parallel, so the judges share the runner's agent slots and one queued behind a low disk never starts.
-const judging = A.skip_judges === true ? [] : [parallel(batches(live).map(b => () => judgeGroup(b, `g${++G}`)))]
+// A wave of judges, through parallel, so the judges share the runner's agent slots and one queued behind a low disk
+// never starts.
+const wave = (cs, tag = () => `g${++G}`) => parallel(batches(cs).map(b => () => judgeGroup(b, tag(b))))
+const FIRST = A.skip_judges === true ? null : wave(live)
 const REFLECTED = await REFLECTING
 // The entries that become candidates: one with no file or a line that is no integer reaches no judge.
 const RAISED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
@@ -962,9 +964,7 @@ for (let i = THIN.length - 1; i >= 0; i--) if (LEADS_DONE.has(THIN[i])) THIN.spl
 if (LEADS_DONE.size) log(`reflect: ${LEADS_DONE.size} lead${LEADS_DONE.size === 1 ? '' : 's'} settled or raised, off thin`)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
 if (A.skip_judges === true) return unjudged('skip_judges')
-// The second wave, the reflector's candidates, runs beside the first.
-if (ADDED.length) judging.push(parallel(batches(ADDED).map(b => () => judgeGroup(b, `g${++G}`))))
-await Promise.all(judging)
+await Promise.all([FIRST, wave(ADDED)])
 log(`judges: ${live.length + ADDED.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
 // those report stays on the result for the master, and no third wave runs.
@@ -973,7 +973,7 @@ const OTHER = OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && 
     verify_by: `${b.check || 'the check that shows it at the head and the merge base'}; reported by ${b.by}`, fix_kind: 'code', run: false, finder: `other:${b.by}` })).filter(Boolean)
 if (OTHER.length) {
   log(`other bugs: ${OTHER.length} the judges reported on lines no candidate held go to one more wave of judges: ${OTHER.map(keyOf).join(', ')}`)
-  await parallel(batches(OTHER).map(b => () => judgeGroup(b, `other-${b[0].index}`)))
+  await wave(OTHER, b => `other-${b[0].index}`)
 }
 const all = VERDICTS_GOT
 // A refuted finding on a critical bundle stays in the round's notes for the user rather than vanishing.

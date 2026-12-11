@@ -691,8 +691,47 @@ class PublishWordsEdges(PublishWords):
             self.assertEqual(self.hook(cmd)[0], 0, cmd)
         for cmd in ('gh issue edit 6 -R up/fixes --body-file b.md', 'gh issue edit 5 -R other/repo --body-file b.md',
                     'gh issue edit 5 -R up/fixes --title x', 'gh issue edit 5 -R up/fixes --add-label x',
+                    'gh issue edit 5 6 -R up/fixes -b x', 'gh issue edit https://github.com/up/fixes/issues/5 -b x',
                     'gh issue close 5 -R up/fixes', 'gh issue comment 5 -R up/fixes -b x'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
+
+    def test_an_agents_issue_takes_its_title_and_body_without_post_on_a_listed_repository(self):
+        (self.root / 'workspace.json').write_text(json.dumps({
+            'standing_issue_retitle': ['Up/Fixes'], 'identities': {'public': {'name': 'Me'}}}))
+        issues = {'repos/up/fixes/issues/5': 'me\n> AI issue, model\n\nSeen: x\n', 'repos/up/fixes/issues/6': 'me\nSeen: x\n',
+                  'repos/up/fixes/issues/8': 'someone\n> AI issue, model\n\nSeen: x\n'}
+        self.enterContext(mock.patch.object(gate, '_gh_api', lambda path, jq: issues.get(path)))
+        (self.root / 'marked.md').write_text('> AI issue, model\n\nSeen: y\n')
+        (self.root / 'bare.md').write_text('Seen: y\n')
+        os.mkfifo(self.root / 'pipe.md')
+        for cmd in ('gh issue edit 5 -R up/fixes -t "a b"', "gh issue edit 5 -R Up/Fixes --title 'a: b' --body-file marked.md",
+                    'gh issue edit 5 -R up/fixes -b "> AI issue, model. Seen: y"', 'gh issue edit 5 -R up/fixes -t x.y'):
+            self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        for cmd in ('gh issue edit 5 -R up/fixes -t {x,6}', 'gh issue edit 5 -R up/fixes -t {x,--add-label=bug}',
+                    'gh issue edit 5 -R up/fixes -t x $(echo 6)', 'T="x 6"; gh issue edit 5 -R up/fixes -t $T',
+                    'echo 6 | xargs gh issue edit 5 -R up/fixes -t x', 'gh issue edit 5 -R up/fixes -t *',
+                    "gh issue edit 5 -R up/fixes -t '--add-label=bug'", 'gh issue edit 5 -R up/fixes -t "$(echo 6)"',
+                    "printf 'Seen\\n' > marked.md; gh issue edit 5 -R up/fixes -F marked.md",
+                    'XDG_CONFIG_HOME=/x gh issue edit 5 -R up/fixes -t x', 'HOME=/x gh issue edit 5 -R up/fixes -t x',
+                    'gh issue edit 5 -R up/fixes -t x && gh issue edit 6 -R up/fixes -t y',
+                    'gh issue edit 5 -R up/fixes -F pipe.md', 'gh issue edit 5 -R up/fixes -b "> AI issueXX nope"',
+                    'gh issue edit 5 -R up/fixes --title=x'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        for cmd in ('gh issue edit 6 -R up/fixes -t x', 'gh issue edit 7 -R up/fixes -t x', 'gh issue edit 8 -R up/fixes -t x',
+                    'gh issue edit 5 6 -R up/fixes -t x', 'gh issue edit 5 -R up/fixes -t x 6', "gh issue edit 5 '#6' -R up/fixes -t x",
+                    'gh issue edit 5 -R up/fixes -b x', 'gh issue edit 5 -R up/fixes --body-file bare.md',
+                    'gh issue edit 5 -R up/fixes --body-file missing.md', 'gh issue edit 5 -R up/fixes -F -',
+                    'gh issue edit 5 -R other/repo -t x', 'gh issue edit 5 -R up/fixes -t x --add-label y',
+                    'gh issue edit 5 -R up/fixes --add-assignee y', 'gh issue edit 5 -t x',
+                    'gh issue edit https://github.com/other/repo/issues/5 -R up/fixes -t x',
+                    'gh issue edit 5 -R host.example/up/fixes -t x', 'GH_HOST=evil.example gh issue edit 5 -R up/fixes -t x',
+                    'env GH_HO""ST=evil.example gh issue edit 5 -R up/fixes -t x',
+                    'GH_CONFIG_DIR=/x gh issue edit 5 -R up/fixes -t x',
+                    'gh issue edit 5 -R up/fixes -R other/repo -t x', 'gh issue close 5 -R up/fixes',
+                    'gh issue comment 5 -R up/fixes -b x', 'gh pr edit 5 -R up/fixes -t x'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        with mock.patch.object(gate, '_gh_api', lambda path, jq: None):
+            self.assertEqual(self.hook('gh issue edit 5 -R up/fixes -t x')[0], 2)
 
     def test_an_issue_closes_without_close_on_a_listed_repository(self):
         (self.root / 'workspace.json').write_text(json.dumps({'standing_issue_close': ['Up/Fixes']}))

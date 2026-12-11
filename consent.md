@@ -154,6 +154,17 @@ the workspace `AGENTS.md` adds:
   the reply shows both. It holds only where the Invariant 1 list in
   *Invariant exceptions* in the workspace `AGENTS.md` names that close, and
   it overrides the offer of *Writing it down* in `skills/workspace.md`.
+- Once an agent's issue proves wrong, correcting its title and body, on a
+  repository `standing_issue_retitle` in `workspace.json` names: an agent's
+  issue is one the user's login opened whose body opens on `> AI issue,`,
+  which `gh api repos/<repo>/issues/<issue> --jq '.user.login, .body'`
+  shows, and the corrected body keeps that line. One
+  `gh issue edit <issue> -R <repo>` alone on its line per issue, setting
+  `--title`, `--body` or `--body-file` and nothing else, after the
+  Invariant 4 read of the new title and body on a public repository; the
+  reply shows the sent text. It holds only where the
+  Invariant 1 list in *Invariant exceptions* in the workspace `AGENTS.md`
+  names that edit.
 - Editing a change's fork branch once its pull request is open, in the turn
   its edits were asked for and only what that turn asked for, left uncommitted
   for `push`. Every text and every upstream action

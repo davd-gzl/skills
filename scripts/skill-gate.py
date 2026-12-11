@@ -701,6 +701,64 @@ def standing_issue_edit():
         return set()
 
 
+def standing_issue_retitle():
+    """The repositories, each `owner/repo`, where the title and body of an issue an agent opened go up unasked."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_issue_retitle', [])}
+    except (OSError, ValueError):
+        return set()
+
+
+AI_ISSUE = '> AI issue'
+
+
+def _ai_issue(repo, number):
+    """Whether the issue is an agent's: opened by the user's login, its body opening on the `> AI issue` marker,
+    since anyone can type the marker on a public repository; a failed lookup says no."""
+    got = _gh_api(f'repos/{repo}/issues/{number}', '.user.login + "\\n" + .body') or ''
+    login, _, body = got.partition('\n')
+    return bool(own_login()) and login.lower() == own_login() and body.startswith(AI_ISSUE)
+
+
+def _sole_target(t):
+    """The one issue number a body-only gh edit names, or None where it names none, several or not a number: every
+    flag such an edit carries takes a value, which is skipped."""
+    r, out, i = _gh_verb(t), [], 2
+    while i < len(r):
+        if r[i].startswith('-') and r[i] != '-':
+            i += 1 if '=' in r[i] else 2
+            continue
+        out.append(r[i])
+        i += 1
+    return out[0] if len(out) == 1 and out[0].isdigit() else None
+
+
+# A `gh issue edit` alone on its line, which bash reads exactly as written: no env prefix, chain, pipe, expansion or
+# glob, so the gate sees every issue, flag, host and body gh gets. A value is a plain word, '...' or "..." with no $,
+# backtick, backslash or !, and never starts with -, which gh could read as a flag; a body file is a plain path.
+_RETITLE_VALUE = r"""(?:[A-Za-z0-9_.,:@+][A-Za-z0-9_.,:@+=-]*|'(?!-)[^']*'|"(?!-)[^"$`\\!]*")"""
+RETITLE_LINE = re.compile(rf'gh issue edit (\d+) -R ([\w.-]+/[\w.-]+)'
+                          rf'((?: (?:-t|--title|-b|--body) {_RETITLE_VALUE}| (?:-F|--body-file) [A-Za-z0-9_./-]+)+)')
+
+
+def _bodies_keep_marker(t, cwd):
+    """Whether every body a gh edit sets, inline or from a regular file, still opens on the `> AI issue,` marker."""
+    for i, x in enumerate(t[:-1]):
+        value = t[i + 1]
+        if x in ('--body-file', '-F'):
+            path = Path(cwd or os.getcwd(), value)
+            try:
+                # A FIFO or a device never passes is_file, so the read cannot hang.
+                value = path.open(errors='replace').read(len(AI_ISSUE) + 1) if path.is_file() else ''
+            except OSError:
+                return False
+        elif x not in ('--body', '-b'):
+            continue
+        if not value.startswith(AI_ISSUE + ','):
+            return False
+    return True
+
+
 def standing_issue_close():
     """The repositories, each `owner/repo`, where an issue a merged pull request fixes closes unasked."""
     try:
@@ -749,6 +807,16 @@ def _closes_listed_issue(t, cwd, line=''):
     flag = [t[i + 1] for i, x in enumerate(t[:-1]) if x in ('-R', '--repo')]
     return len(flag) == 1 and re.fullmatch(r'[\w.-]+/[\w.-]+', flag[0]) is not None and 'GH_HOST' not in line \
         and len(r) == 3 and r[2].isdigit() and len(repos) == 1 and repos <= standing_issue_close()
+
+
+def _retitles_agent_issue(cmd, cwd):
+    """Whether cmd is one `gh issue edit <number> -R <repo>` alone on its line, per RETITLE_LINE, setting the title
+    and body only, the repo one `standing_issue_retitle` names, the issue an agent's and its new body still marked."""
+    line = RETITLE_LINE.fullmatch(cmd.strip())
+    if not line:
+        return False
+    number, repo = line.group(1), norm_repo(line.group(2))
+    return repo in standing_issue_retitle() and _bodies_keep_marker(shlex.split(cmd), cwd) and _ai_issue(repo, number)
 
 
 def _drafts_only(t, cwd, line=''):
@@ -896,9 +964,12 @@ def publish_words(cmd, cwd=None):
         if verb in {('pr', 'comment'), ('pr', 'edit'), ('issue', 'comment')} and _drafts_only(t, cwd, cmd):
             continue
         if verb == ('issue', 'edit') and not _edits_beyond_body(t):
-            repos, number = _gh_repos(t, cwd, cmd), _gh_target(t)
+            repos, number = _gh_repos(t, cwd, cmd), _sole_target(t)
             if number and repos and all(f'{r}#{number}' in standing_issue_edit() for r in repos):
                 continue
+        # An agent's own issue on a listed repository takes its corrected title and body unasked, per consent.md.
+        if verb == ('issue', 'edit') and _retitles_agent_issue(cmd, cwd):
+            continue
         if verb in {('pr', 'create'), ('pr', 'comment'), ('pr', 'review'), ('pr', 'reopen'), ('issue', 'create'),
                     ('issue', 'comment'), ('issue', 'reopen'), ('issue', 'edit'), ('issue', 'lock'), ('issue', 'transfer'),
                     ('release', 'create'), ('release', 'upload'), ('gist', 'create'), ('repo', 'create'), ('repo', 'edit')}:

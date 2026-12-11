@@ -106,7 +106,9 @@ the workspace's own files.
    repository's own rules decide who can merge. No agent merges
    on its own initiative but the merger agent of
    `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
-   labels and comments on the pull requests it handles under its own account.
+   labels and comments on the pull requests it handles under its own account,
+   and an agent on a repository whose merges an item of the Invariant 1 list
+   in *Invariant exceptions* in the workspace `AGENTS.md` gives it.
    Undoing a publish is a publish: an edit, a minimise, a dismissal or a
    retraction of anything posted is drafted, shown and waits, even when it
    repairs the agent's own mistake. A `post` given for an edit the reply before

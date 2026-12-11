@@ -701,6 +701,33 @@ def standing_issue_edit():
         return set()
 
 
+def standing_all():
+    """The repositories, each `owner/repo`, where every gh verb on a pull request, an issue or a label goes up unasked."""
+    try:
+        return {norm_repo(r) for r in json.loads((root() / 'workspace.json').read_text()).get('standing_all', [])}
+    except (OSError, ValueError):
+        return set()
+
+
+# What on a line can point gh at another repository, host or account than its -R shows: gh's and git's own variables,
+# a config home, a changed directory, an expansion, and a file or string the shell runs in place.
+ELSEWHERE = re.compile(r'\bGH_|\bGITHUB_|\bGIT_|XDG_CONFIG_HOME|\bHOME=|--chdir|\benv\b[^;&|]*\s-C|[$`]'
+                       r'|\b(?:source|eval|export)\b|(?:^|[;&|(]\s*)\.\s')
+
+
+def _on_standing_all(t, cwd, line=''):
+    """Whether a gh verb acts only on a repository standing_all lists and word_for_every_change does not: one
+    `-R owner/repo`, after no flag that could take it as its value, so gh never falls back to a checkout's remote; no
+    target naming another repository; nothing on the line that sends gh elsewhere."""
+    flags = [i for i, x in enumerate(t) if x.startswith(('-R', '--repo'))]
+    if len(flags) != 1 or t[flags[0]] not in ('-R', '--repo') or flags[0] + 1 >= len(t) \
+            or t[flags[0] - 1].startswith('-') or ELSEWHERE.search(re.sub(r'["\'\\]', '', line)):
+        return False
+    repo = t[flags[0] + 1]
+    return re.fullmatch(r'[\w.-]+/[\w.-]+', repo) is not None and norm_repo(repo) in standing_all() - every_change_repos() \
+        and not any('://' in x or 'github.' in x.lower() or re.fullmatch(r'[\w.-]+/[\w.-]+#\d+', x) for x in t)
+
+
 def standing_issue_close():
     """The repositories, each `owner/repo`, where an issue a merged pull request fixes closes unasked."""
     try:
@@ -877,6 +904,10 @@ def publish_words(cmd, cwd=None):
         if len(r) < 2 or _gh_help(raw, r, '\n'.join([cmd] + read)):
             continue
         verb = (r[0], r[1])
+        # On a repository standing_all lists, every pull request, issue and label verb waits for no word, a merge, a
+        # close and a delete included; the repository itself, its settings, an api call and a forced push still do.
+        if r[0] in ('pr', 'issue', 'label') and verb != ('issue', 'transfer') and _on_standing_all(t, cwd, cmd):
+            continue
         # Opening, editing, commenting on or readying a pull request on the user's own repository
         # waits for no word; a merge, a close and a delete still do.
         if own and verb in {('pr', 'create'), ('pr', 'comment'), ('pr', 'review'), ('pr', 'edit'), ('pr', 'ready'),

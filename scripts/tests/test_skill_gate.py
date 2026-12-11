@@ -694,6 +694,36 @@ class PublishWordsEdges(PublishWords):
                     'gh issue close 5 -R up/fixes', 'gh issue comment 5 -R up/fixes -b x'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
 
+    def test_every_pull_request_and_issue_verb_goes_without_a_word_on_a_standing_all_repository(self):
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_all': ['Me/Repo']}))
+        for cmd in ('gh pr merge 5 -R me/repo --merge', 'gh pr merge 5 -R me/repo --admin --delete-branch',
+                    'gh pr close 5 -R me/repo -c "fixed in #7"', 'gh pr ready 5 -R me/repo',
+                    'gh pr edit 5 -R me/repo -t x --add-label y', 'gh issue edit 5 -R me/repo -t x',
+                    'gh issue close 5 -R me/repo --reason "not planned"', 'gh issue delete 5 -R me/repo --yes',
+                    'gh label create x -R me/repo', 'gh pr create -R me/repo -t x -b y',
+                    'gh -R me/repo pr merge 5 --squash', 'gh pr merge 5 -R me/repo && git pull'):
+            self.assertEqual(self.hook(cmd)[0], 0, cmd)
+        for cmd in ('env -C ../other gh pr merge 5 -R me/repo', 'GIT_DIR=../other/.git gh pr merge 5 -R me/repo',
+                    'gh pr merge 5 --squash --body -Rme/repo', 'gh pr merge 5 --subject --repo=me/repo',
+                    'gh pr merge 5 --body -R me/repo', 'gh pr merge 5 --squash', 'gh pr merge 5 -R me/repo -Rme/repo',
+                    'GH_TOKEN=x gh pr merge 5 -R me/repo', 'GITHUB_TOKEN=x gh pr merge 5 -R me/repo',
+                    "export GH_HOS$'T'=ghe.x; gh pr merge 5 -R me/repo", 'source env.sh; gh pr merge 5 -R me/repo',
+                    '. ./env.sh; gh pr merge 5 -R me/repo', 'gh pr merge 5 -R me/repo -t "$(echo x)"'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        for cmd in ('gh pr merge 5 -R other/repo', 'gh issue edit 5 -R other/repo -t x', 'gh pr merge 5',
+                    'gh pr merge 5 -R me/repo -R other/repo', 'gh repo delete me/repo --yes',
+                    'gh repo edit me/repo --visibility public', 'gh repo sync me/repo --force',
+                    'gh api -X DELETE repos/me/repo', 'gh api -X PUT repos/me/repo/pulls/5/merge',
+                    'gh release create v1 -R me/repo', 'gh issue transfer 5 me/repo -R me/repo',
+                    'gh issue delete https://github.com/other/x/issues/5 -R me/repo --yes',
+                    'gh pr merge http://github.com/other/x/pull/5 -R me/repo', 'gh pr merge GitHub.com/other/x/pull/5 -R me/repo',
+                    'gh issue close other/x#5 -R me/repo', 'GH_HOST=ghe.example.com gh pr merge 5 -R me/repo',
+                    'env GH_HO""ST=ghe.example.com gh pr merge 5 -R me/repo', 'GH_REPO=other/x gh pr merge 5 -R me/repo',
+                    'XDG_CONFIG_HOME=/x gh pr merge 5 -R me/repo', 'HOME=/x gh pr merge 5 -R me/repo'):
+            self.assertEqual(self.hook(cmd)[0], 2, cmd)
+        (self.root / 'workspace.json').write_text(json.dumps({'standing_all': ['me/repo'], 'word_for_every_change': ['me/repo']}))
+        self.assertEqual(self.hook('gh pr merge 5 -R me/repo')[0], 2)
+
     def test_an_issue_closes_without_close_on_a_listed_repository(self):
         (self.root / 'workspace.json').write_text(json.dumps({'standing_issue_close': ['Up/Fixes']}))
         self.assertEqual(self.hook('gh issue close 5 -R up/fixes')[0], 0)

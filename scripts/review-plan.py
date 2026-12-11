@@ -7,8 +7,8 @@
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
 naming its bundle and its framing, a line counting the bundles and the hot ones, then the
 projected round: agents, output tokens, cache read, cache write and minutes, from the _baseline the file carries. Each
-stage runs at its rung of the runner's effort ladder over finder.effort, which setup's --effort reaches as --set
-finder.effort=<word>. --scope picks the finder's
+agent runs at its line of the effort block over finder.effort, which setup's --effort reaches as --set
+finder.effort=<word>, and `/ws:review set effort judge 1` is --set effort.judge=1. --scope picks the finder's
 angles from finder.scopes, normal unless named; the critical preset keeps its own empty list.
 --critical-path is args.critical_path, which makes every bundle holding code critical, as a hot file makes its own. That
 projection is the ceiling, every finder returning what the measured round's did, and a second line gives the floor
@@ -269,7 +269,8 @@ def main():
         held = set(cfg.get(stage) or {}) | {x for p in [*cfg.get('presets', {}).values(), *(cfg.get('scope_stages') or {}).values()]
                                             if isinstance(p, dict) for x in (p.get(stage) or {})}
         if key not in held:
-            print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}', file=sys.stderr); sys.exit(2)
+            moved = '; the effort block replaced effort_steps and verifier.effort, so copy it from the skills repository\'s config' if stage == 'effort' or k == 'verifier.effort' or stage == 'effort_steps' else ''
+            print(f'review-plan: --set {k}: the {stage} stage holds no key {key!r}{moved}', file=sys.stderr); sys.exit(2)
         val = parse(v)
         # JSON holds no inf or nan: json.dumps would write a bare Infinity the runner's JSON.parse rejects.
         if any(isinstance(x, float) and not math.isfinite(x) for x in (val if isinstance(val, list) else [val])):
@@ -427,6 +428,9 @@ def main():
     turns, ctx = b.get('stage_turns', {}).get('finder', 30), b.get('stage_ctx', {}).get('finder', 100000)
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
           'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')
+    # The finders' and judges' cells, the agents the projection prices by effort.
+    if any('low' in r[2] for r in rows if r[0].startswith(('finder x', 'verifier'))):
+        print('An agent at low is priced as at high: no round has run at low, so its figure is an upper bound.')
     key = rate_key(SESSION[0])
     print(f'Projected cost: {usd(eq, cr, cw, key) if key else "no rates row in workspace.json for " + SESSION[0] + ", so no dollar figure"}. The launch reply carries this figure; a round costing more than CONTEXT.md of the project lets one spend unasked waits for the word of the user.')
     if not m:
@@ -558,8 +562,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     bundles counts the judges' batches, second judges included; critical is (the critical batches, the second judges
     among bundles); reflector, whether the plan sees the reflector's input, a touched section's catalog lines or a
     finder with the bound angle; efforts, each stage's rung of the runner's effort ladder, its plan_only efforts and
-    finders, each session finder's own; without it every finder runs at finder.effort and every judge at
-    verifier.effort."""
+    finders, each session finder's own; without it every finder runs at finder.effort and every judge at high."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
@@ -612,7 +615,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
     reread = min(1.0, seconds / firsts)  # the share of the candidates a second judge reads again
     e = efforts or {}
-    ve = e.get('judge') or v['effort']; ec = e.get('judge_critical') or ve
+    ve = e.get('judge') or 'high'; ec = e.get('judge_critical') or ve
     fe = e.get('finders') if len(e.get('finders') or []) == nf else [effort] * nf
     # A stage's efforts as one cell: the one rung, or each with its count, the given one where the stage runs nobody.
     mix = lambda es, none: ', '.join(f'{x} x{es.count(x)}' for x in dict.fromkeys(es)) if len(set(es)) > 1 else (es[0] if es else none)
@@ -628,18 +631,19 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
         ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort,
          ('a grouper beside a reflector' if reflector else 'a grouper, a reflector only on a cell the finders leave thin')
-         + (f' at {e["reflect"]}' if e.get('reflect') else '') + ', then a judge a bundle, its candidates in file order, each run on its own',
+         + (f' (grouper {e["grouper"]}, reflector {e["reflect"]})' if e.get('reflect') else '') + ', then a judge a bundle, its candidates in file order, each run on its own',
          'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + extra if n else 0),
     ]
-    fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
+    # No round has run at low, so low is priced as high, an upper bound until one is measured.
+    fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium', 'low') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
     # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
-    # A judge's output is the measured one at verifier.effort, scaled as a finder's is between two efforts for a judge
-    # above it, a critical batch's a step up the ladder, until a judge at that effort is measured; its second judge, on
-    # the cross-family model, reads those critical candidates once more. Each finder is priced at its own rung.
+    # A judge's output is the measured one, at high, scaled as a finder's is between two efforts for a judge above it,
+    # a critical batch's at judge_hot, until a judge at that effort is measured; its second judge, on the cross-family
+    # model, reads those critical candidates once more. Each finder is priced at its own rung.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
-    first = jo * (1 - share) * fo(ve) / fo(v['effort']) + jo * share * fo(ec) / fo(v['effort'])
+    first = jo * (1 - share) * fo(ve) / fo('high') + jo * share * fo(ec) / fo('high')
     second = jo * reread
     per = [round(sum(fo(x) for x in fe) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)

@@ -705,23 +705,32 @@ test('plan_only returns the bundles and the finder table, launching no agent', a
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
   assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'xhigh', second_judge: false, cut: [] }])
-  assert.deepEqual(r.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh' }, 'each stage\'s rung, for the plan')
+  assert.deepEqual(r.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh', grouper: 'high' }, 'each stage\'s rung, for the plan')
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)
 })
 
-test('the effort ladder: the word is the finder\'s, a judge never under verifier.effort, the reflector a step over the word, a hot bundle a step up, xhigh the top; effort_steps moves a rung', async () => {
-  const at = async (word, more = {}) => { const s = SHIPPED(); s.finder.effort = word; Object.assign(s, more)
+test('the effort block: each agent\'s line, a number a step from the word, a _hot line a step from its own, a word fixed, judge_min the judges\' floor, low to xhigh', async () => {
+  const at = async (word, effort = {}) => { const s = SHIPPED(); s.finder.effort = word; s.effort = { ...s.effort, ...effort }
     const r = await go(nargs({ plan_only: true, stages: s }), ans()); return r.result.efforts }
-  assert.deepEqual(await at('medium'), { finder: 'medium', judge: 'high', judge_critical: 'xhigh', reflect: 'high' })
-  assert.deepEqual(await at('high'), { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh' })
-  assert.deepEqual(await at('xhigh'), { finder: 'xhigh', judge: 'xhigh', judge_critical: 'xhigh', reflect: 'xhigh' })
-  assert.deepEqual(await at('high', { effort_steps: { reflect: 0, critical: 0 } }), { finder: 'high', judge: 'high', judge_critical: 'high', reflect: 'high' })
-  assert.deepEqual(await at('max'), { finder: 'max', judge: 'max', judge_critical: 'max', reflect: 'max' }, 'a step never lowers a rung over xhigh')
+  const e = (finder, judge, judge_critical, reflect, grouper = 'high') => ({ finder, judge, judge_critical, reflect, grouper })
+  assert.deepEqual(await at('low'), e('low', 'high', 'xhigh', 'medium'))
+  assert.deepEqual(await at('medium'), e('medium', 'high', 'xhigh', 'high'))
+  assert.deepEqual(await at('high'), e('high', 'high', 'xhigh', 'xhigh'))
+  assert.deepEqual(await at('xhigh'), e('xhigh', 'xhigh', 'xhigh', 'xhigh'))
+  assert.deepEqual(await at('max'), e('max', 'max', 'max', 'max'), 'a step never lowers a rung over xhigh')
+  assert.deepEqual(await at('high', { finder_hot: 0, judge_hot: 0, reflector: 0 }), e('high', 'high', 'high', 'high'), 'each line at 0 runs at the word')
+  assert.deepEqual(await at('low', { judge_min: 'low', judge: -1, reflector: 'xhigh', grouper: 'low' }), e('low', 'low', 'medium', 'xhigh', 'low'), 'a word fixes a line, a floor of low lets the judges down')
+  assert.deepEqual(await at('high', { judge: 'medium', judge_min: 'medium', judge_hot: 'max' }), e('high', 'medium', 'max', 'xhigh'), 'each line on its own')
+  await assert.rejects(at('high', { judge: 'hgih' }), /stages\.effort\.judge: "hgih" is neither a whole step nor one of low, medium, high, xhigh, max/)
+  for (const old of [s => { s.effort_steps = { reflect: 0 } }, s => { s.verifier.effort = 'xhigh' }]) {
+    const s = SHIPPED(); old(s)
+    await assert.rejects(go(nargs({ plan_only: true, stages: s }), ans()), /is gone: the effort block sets each agent's effort/, 'an old copy fails rather than losing its settings')
+  }
   const docs = SHIPPED(); docs.finder.effort = 'xhigh'
   const none = await go(nargs({ plan_only: true, stages: docs, file_lines: { 'docs/adr/x.md': 30 } }), ans())
-  assert.deepEqual(none.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'high', reflect: 'high' }, 'a change with no code holds every stage at high')
+  assert.deepEqual(none.result.efforts, e('high', 'high', 'high', 'high'), 'a change with no code holds every line at high')
   const hot = SHIPPED(); hot.finder.effort = 'medium'
   const r = await go(nargs({ stages: hot, ...HOT_A }), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
   assert.deepEqual([...finds(r).map(c => c.opts.effort), ...r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.opts.effort)], ['high', 'xhigh'], 'a hot bundle on medium: its finder at high, its judge at xhigh')

@@ -95,7 +95,7 @@ class Packing(unittest.TestCase):
         self.assertEqual(outs[1] - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'critical code a step up, both finders at xhigh, the judges the same')
         word = self.cfg('standard', effort='xhigh')
         packing, _, _, efforts, _ = rp.runner_plan(word, m, risk=risk)
-        self.assertEqual(efforts, {'finder': 'xhigh', 'judge': 'xhigh', 'judge_critical': 'xhigh', 'reflect': 'xhigh'})
+        self.assertEqual(efforts, {'finder': 'xhigh', 'judge': 'xhigh', 'judge_critical': 'xhigh', 'reflect': 'xhigh', 'grouper': 'high'})
         rows, _, out = rp.project(copy.deepcopy(word), None, None, m, 0, len(packing))[:3]
         self.assertEqual(rows[0][2], 'xhigh')
         self.assertEqual(out - outs[0], 2 * (b['finder_out'] - b['finder_out_high']), 'both finders at the word\'s output, the judges the same')
@@ -285,6 +285,29 @@ class Packing(unittest.TestCase):
         # The critical preset packs bound finders by group and no code finder: no bound angle, no catalog, no reflector.
         self.assertIn('a reflector only on a cell', row('--preset', 'critical', '--critical-path', '--sections', str(sec), '--group', 'g', '--topic', 't')[0])
 
+    def test_set_effort_moves_one_agent_s_line_a_number_a_step_and_a_word_fixed_and_low_is_priced_as_high(self):
+        m = pathlib.Path(self.tmp.name) / 'm.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        def plan(*a):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), '--candidates', '3', *a],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': self.tmp.name})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            # The stage table's rows, before the rules table, which names the stages again.
+            rows = {}
+            for l in r.stdout.splitlines():
+                if l.startswith(('| finder x', '| verifier |')): rows.setdefault(l.split('|')[1].strip().split(' ')[0], l.split('|')[3].strip())
+            return rows, r.stdout
+        rows, out = plan('--set', 'effort.judge=+1', '--set', 'effort.grouper=medium', '--set', 'effort.reflector=0')
+        self.assertEqual(rows['verifier'], 'xhigh', 'judge one step over high')
+        self.assertIn('(grouper medium, reflector high)', out, 'a word fixes the grouper, a 0 keeps the reflector at the word')
+        rows, out = plan('--set', 'finder.effort=low', '--set', 'effort.judge_min=low')
+        self.assertEqual((rows['finder'], rows['verifier']), ('low', 'low'))
+        self.assertIn('An agent at low is priced as at high', out)
+        self.assertNotIn('An agent at low', plan()[1])
+        self.assertNotIn('An agent at low', plan('--set', 'finder.effort=low', '--critical-path')[1], 'every finder a step up at medium, the judges at high')
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--set', 'verifier.effort=xhigh'], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2); self.assertIn('the effort block replaced effort_steps and verifier.effort', r.stderr)
+
 
 class Stages(unittest.TestCase):
     def cfg(self, preset):
@@ -315,7 +338,7 @@ class Stages(unittest.TestCase):
         # each critical batch is judged again by a second judge on the cross-family model, who reruns its checks
         # after the first, so the slowest chain's suite time doubles.
         cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
-        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort='high')  # pinned, so the defaults can move
+        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None)  # pinned, so the defaults can move
         b, v = CFG['_baseline'], cfg['verifier']
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
@@ -328,11 +351,11 @@ class Stages(unittest.TestCase):
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
         jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']
         fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
-        first = jo / 2 + jo / 2 * fo('xhigh') / fo(v['effort'])
+        first = jo / 2 + jo / 2 * fo('xhigh') / fo('high')  # the measured judges ran at high
         self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half a rung up, then read again')
         word = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, efforts={'judge': 'xhigh', 'finders': ['xhigh', 'high']})
         self.assertEqual(word[0][1][2], 'xhigh'); self.assertEqual(word[0][0][2], 'xhigh x1, high x1', 'each finder at its own rung')
-        self.assertGreater(word[2], plain[2], 'a judge over verifier.effort is priced over it')
+        self.assertGreater(word[2], plain[2], 'a judge over the measured high is priced over it')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

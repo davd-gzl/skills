@@ -262,22 +262,37 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const OTHER_CAP = 'high'
 const effortRank = e => EFFORTS.indexOf(e)
 const capped = e => NO_CODE && effortRank(e) > effortRank(OTHER_CAP) ? OTHER_CAP : e
-// The effort ladder, per Judging in skills/review.md: the round's effort word, finder.effort, is the base, and a stage
-// steps from it by effort_steps, the more open its job and the more its code matters the higher, a step landing
-// between medium and xhigh and never lowering a rung already at xhigh or over. A finder runs at the word, a hot
-// bundle's a step up; a judge at the word, never under verifier.effort, a hot batch's a step up; the reflector a step
-// over the word, never under a judge; each held at high on a change with no code. A bound or topic finder, which has
-// no bundle, runs at the word, and the grouper at verifier.effort.
-const ESTEPS = { reflect: 1, critical: 1, ...((A.stages && A.stages.effort_steps) || {}) }
-const STEP = (e, n) => !n || effortRank(e) >= effortRank('xhigh') ? e
-  : EFFORTS[Math.max(effortRank('medium'), Math.min(effortRank('xhigh'), effortRank(e) + n))]
+// The effort ladder, per Judging in skills/review.md: the round's effort word, finder.effort, is the base, and the
+// config's effort block names each agent's rung, one line each. A number is a step from the word, a _hot line's from
+// its own line, landing between low and xhigh and never lowering a rung a step raises; an effort word is that effort
+// whatever the round's. judge_min is the judges' floor, and every rung is held at high on a change with no code. A
+// bound or topic finder, which has no bundle, takes the finder line.
+// A copy of the config from before the block would otherwise lose its effort settings unseen.
+for (const [old, v] of [['effort_steps', (A.stages || {}).effort_steps], ['verifier.effort', ((A.stages || {}).verifier || {}).effort]]) {
+  if (v !== undefined) throw new Error(`stages.${old} is gone: the effort block sets each agent's effort, one line each; copy it from the skills repository's scripts/workflows/review-pipeline.json`)
+}
+const ECFG = { finder: 0, finder_hot: 1, judge: 0, judge_hot: 1, judge_min: 'high', reflector: 1, grouper: 'high',
+  ...((A.stages && A.stages.effort) || {}) }
+for (const [k, v] of Object.entries(ECFG)) {
+  if (!k.startsWith('_') && !Number.isInteger(v) && !EFFORTS.includes(v)) throw new Error(`stages.effort.${k}: ${JSON.stringify(v)} is neither a whole step nor one of ${EFFORTS.join(', ')}`)
+}
+const STEP = (e, n) => {
+  if (!n) return e
+  const r = Math.max(effortRank('low'), Math.min(effortRank('xhigh'), effortRank(e) + n))
+  return n > 0 && r < effortRank(e) ? e : EFFORTS[r]
+}
 const atLeast = (e, floor) => effortRank(e) >= effortRank(floor) ? e : floor
 const WORD = stageOpts('finder').effort
-const HOT = critical => critical ? ESTEPS.critical : 0
+// A line's rung: a step from the rung it stands on, or the effort it names.
+const RUNG = (line, from = WORD) => typeof ECFG[line] === 'number' ? STEP(from, ECFG[line]) : ECFG[line]
 // A finder's rung, read off its bundle: a bound or topic finder has none.
-const finderEffort = bundle => capped(STEP(WORD, HOT(bundle && bundle.critical)))
-const JUDGE_EFFORT = critical => capped(STEP(atLeast(WORD, stageOpts('verifier').effort), HOT(critical)))
-const REFLECT_EFFORT = () => capped(atLeast(STEP(WORD, ESTEPS.reflect), JUDGE_EFFORT(false)))
+const finderEffort = bundle => capped(bundle && bundle.critical ? RUNG('finder_hot', RUNG('finder')) : RUNG('finder'))
+const JUDGE_EFFORT = critical => {
+  const floor = RUNG('judge_min'), cold = atLeast(RUNG('judge'), floor)
+  return capped(critical ? atLeast(RUNG('judge_hot', cold), floor) : cold)
+}
+const REFLECT_EFFORT = () => capped(RUNG('reflector'))
+const GROUPER_EFFORT = () => capped(RUNG('grouper'))
 
 // The slots of a bundle, per Sizing in skills/review.md: one finder of the session's model on both framings, the
 // config's finder.second being false; where a config sets it true, two, one on each framing; on a critical bundle the
@@ -533,7 +548,7 @@ ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
 // Each finder's twin runs on the cross-family model; where that run fails its cells go to the round note unfinished.
-// Every finder runs at finder.effort, the word setup's --effort names, a hot bundle's a step up per the effort ladder.
+// Every finder runs at the effort block's finder line over the word setup's --effort names, a hot bundle's at finder_hot.
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
 const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), effort: finderEffort(f.bundle), ...(f.xf && XF ? XF_OPTS : {}) }))
   .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
@@ -713,7 +728,7 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
-// A judge runs at its rung of the effort ladder, a critical batch's a step up. Where stages.cross_family names a model, which setup keeps
+// A judge runs at the effort block's judge line, a critical batch's at judge_hot, and its second judge at judge. Where stages.cross_family names a model, which setup keeps
 // only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first, and
 // every batch of a pass under the critical preset, blind to its verdicts. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
@@ -850,14 +865,14 @@ const batches = cs => {
 if (A.plan_only === true) {
   const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
   const cut = batches(ceiling(BUNDLES.flatMap(u => u.code)))
-  // The critical batches apart, so the plan prices their judges a step up the effort ladder and their second judges;
+  // The critical batches apart, so the plan prices their judges at judge_hot and their second judges;
   // efforts carries each stage's rung and each finder its own, so the plan reads them rather than working them out
   // again. reflector says whether the reflector's input is seen before any finder runs, a touched section's catalog
   // lines or a finder with the bound angle; a cell a finder leaves thin starts it too, which no plan foresees.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
   return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: finderEffort(u), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
-    efforts: { finder: finderEffort(null), judge: JUDGE_EFFORT(false), judge_critical: JUDGE_EFFORT(true), reflect: REFLECT_EFFORT() },
+    efforts: { finder: finderEffort(null), judge: JUDGE_EFFORT(false), judge_critical: JUDGE_EFFORT(true), reflect: REFLECT_EFFORT(), grouper: GROUPER_EFFORT() },
     reflector: CATALOG_LINES.length > 0 || FINDERS.some(f => f.bounds),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, effort: finderEffort(f.bundle), files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
       ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}) })),
@@ -971,7 +986,7 @@ const listed = cands.map(c =>`#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.b
 const GROUPING = cands.length < 2 ? Promise.resolve({ groups: [] }) : agent(`${common('verifier', { who: 'group' })}
 You are the grouper of this round: do *Group* in your skill and nothing else, no verdict, no run and no candidate of your own. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}:
 ${listed}
-Write the object you return, as JSON, to ${A.round_dir}/verdicts/group.json.`, withRunsOn({ label: 'group', phase: 'Verify', schema: GROUP, ...stageOpts('verifier') })).catch(() => null)
+Write the object you return, as JSON, to ${A.round_dir}/verdicts/group.json.`, withRunsOn({ label: 'group', phase: 'Verify', schema: GROUP, ...stageOpts('verifier'), effort: GROUPER_EFFORT() })).catch(() => null)
 // No reflector runs where it has nothing to read: no thin cell, whatever left it thin, no bound a finder listed and no
 // catalog line of a touched section the angles ask.
 const REFLECT_INPUT = THIN.length + BOUNDS.length + CATALOG_LINES.length

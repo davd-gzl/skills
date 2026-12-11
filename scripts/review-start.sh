@@ -7,7 +7,7 @@
 #
 #   ./scripts/review-start.sh --model <model> [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
 #
-# Words, per skills/commands/ws/review.md: quick (lean light), lean, normal, full, light, heavy, medium, high, xhigh,
+# Words, per skills/commands/ws/review.md: quick (lean light), lean, normal, full, light, heavy, low, medium, high, xhigh,
 # mistral, plan (stop after setup), ai (the session's, ignored here). Any other word, the user's own pull request
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
@@ -42,7 +42,7 @@ TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; X=()
 for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=light;; lean|normal|full) SCOPE=$w;; light|heavy) PRESET=$w;;
-    medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    low|medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done

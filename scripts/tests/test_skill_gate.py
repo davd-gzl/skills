@@ -27,6 +27,16 @@ SKILLS = ['review', 'review-comment', 'writing-style', 'shortcuts', 'short-form'
           'pr-body', 'change', 'authoring', 'git']
 
 
+def typed(prompt, **row):
+    """The row of a message the user typed; one opening on `/` is a slash command, recorded as the harness records
+    one: `/ws:push delete` as <command-name>/ws:push</command-name> and <command-args>delete</command-args>."""
+    if prompt.startswith('/'):
+        name, _, args = prompt.partition(' ')
+        prompt = (f'<command-message>{name[1:]}</command-message>\n<command-name>{name}</command-name>\n'
+                  f'<command-args>{args}</command-args>')
+    return {'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}, **row}
+
+
 class GateCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -81,23 +91,19 @@ class PublishWords(GateCase):
         harness records one: `/ws:push delete` as <command-name>/ws:push</command-name> and
         <command-args>delete</command-args>."""
         path = self.root / 'transcript.jsonl'
-        if prompt.startswith('/'):
-            name, _, args = prompt.partition(' ')
-            prompt = (f'<command-message>{name[1:]}</command-message>\n<command-name>{name}</command-name>\n'
-                      f'<command-args>{args}</command-args>')
         rows = [{'type': 'user', 'message': {'role': 'user', 'content': 'an earlier turn: post'}},
                 {'type': 'assistant', 'message': {'role': 'assistant', 'content': []}},
-                {'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}},
+                typed(prompt),
                 {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'content': 'post'}]}}]
         rows += [{'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': q, 'origin': {'kind': 'human'}}}
                  for q in queued]
         path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
         return str(path)
 
-    def hook(self, command, prompt='fix it', queued=(), cwd=None):
+    def hook(self, command, prompt='fix it', queued=(), cwd=None, transcript=None):
         err = io.StringIO()
         payload = {'tool_name': 'Bash', 'tool_input': {'command': command},
-                   'transcript_path': self.turn(prompt, queued), 'cwd': cwd or str(self.root)}
+                   'transcript_path': transcript or self.turn(prompt, queued), 'cwd': cwd or str(self.root)}
         with redirect_stderr(err), redirect_stdout(io.StringIO()):
             rc = gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
         return rc, err.getvalue()
@@ -140,19 +146,13 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
 
-    def session(self, *typed):
-        """A transcript of turns the user typed, each answered, then a turn a background notification opens."""
+    def session(self, *said):
+        """A transcript of turns the user typed, each answered, then a turn a background notification opens; a dict is
+        a row as it stands."""
         rows = []
-        for prompt in typed:
-            if isinstance(prompt, dict):
-                rows.append(prompt)
-                continue
-            if prompt.startswith('/'):
-                name, _, args = prompt.partition(' ')
-                prompt = (f'<command-message>{name[1:]}</command-message>\n<command-name>{name}</command-name>\n'
-                          f'<command-args>{args}</command-args>')
-            rows += [{'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}},
-                     {'type': 'assistant', 'message': {'role': 'assistant', 'content': []}}]
+        for prompt in said:
+            rows += [prompt] if isinstance(prompt, dict) else [
+                typed(prompt), {'type': 'assistant', 'message': {'role': 'assistant', 'content': []}}]
         rows.append({'type': 'user', 'message': {'role': 'user', 'content':
                      '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'}})
         path = self.root / 'transcript.jsonl'
@@ -167,11 +167,8 @@ class PublishWords(GateCase):
         (d / 'comment_m.md').write_text(f'# Review: [#{n}](https://github.com/{repo}/pull/{n})\n')
         return str(d / 'comment_m.md')
 
-    def posts(self, command, *typed):
-        payload = {'tool_name': 'Bash', 'tool_input': {'command': command},
-                   'transcript_path': self.session(*typed), 'cwd': str(self.root)}
-        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            return gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
+    def posts(self, command, *said):
+        return self.hook(command, transcript=self.session(*said))[0]
 
     def test_review_ai_posts_its_latest_round_in_a_later_turn(self):
         five, six = self.draft('o/r#5'), self.draft('o/r#6')
@@ -217,14 +214,8 @@ class PublishWords(GateCase):
 
     def test_review_ai_covers_a_draft_written_after_it(self):
         post = f'./scripts/post-review.sh {self.draft("o/r#5")} --as-ai'
-        path = self.session('/ws:review ai o/r#5', 'hi')
-        rows = [json.loads(x) for x in pathlib.Path(path).read_text().splitlines()]
-        rows[0]['timestamp'] = '2999-01-01T00:00:00.000Z'
-        pathlib.Path(path).write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
-        payload = {'tool_name': 'Bash', 'tool_input': {'command': post}, 'transcript_path': path, 'cwd': str(self.root)}
-        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            rc = gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
-        self.assertEqual(rc, 2, 'a draft older than the review waits for post')
+        review = typed('/ws:review ai o/r#5', timestamp='2999-01-01T00:00:00.000Z')
+        self.assertEqual(self.posts(post, review, 'hi'), 2, 'a draft older than the review waits for post')
 
     def test_review_ai_all_holds_each_round_the_session_starts_with_ai(self):
         def starts(command, at='2000-01-01T00:00:00Z', call='t1'):

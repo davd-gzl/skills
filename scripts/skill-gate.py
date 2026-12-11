@@ -278,7 +278,8 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': set(), 'all': set()},
-    'review': {'ai': {'post'}, **dict.fromkeys(('light', 'heavy', 'all', 'plan', 'branch', 'public', 'cost'), set())},
+    'review': {'ai': {'post'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'mistral', 'light', 'heavy',
+                                                  'all', 'plan', 'branch', 'public', 'cost'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
 # own-merge allows a plain `gh pr merge` on a repository the user's login owns and nothing else a merge word allows:

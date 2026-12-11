@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -15,7 +15,8 @@
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
 # unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
 # and prices the plan the same way. The three launch words: --preset, the importance, light, standard or heavy, scales the
-# bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own;
+# bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
+# and names args.scope, whose scope_stages entry the runner lays over the stages;
 # --effort sets finder.effort for every finder, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
@@ -550,7 +551,7 @@ args = {
     'file_length': {f['path']: sum(1 for _ in open(os.path.join(head_wt, f['path']), errors='replace'))
                     for f in risk.get('files', []) if os.path.isfile(os.path.join(head_wt, f['path']))},
     'risk': {k: risk.get(k, []) for k in ('hot', 'warm', 'cold')}, 'risk_file': f'{S}/risk.md', 'risk_json': f'{S}/risk.json',
-    'free_mb': free, 'stages': cfg, 'preset': preset, 'rules_dir': f'{S}/rules',
+    'free_mb': free, 'stages': cfg, 'preset': preset, 'scope': os.environ['SCOPE'], 'rules_dir': f'{S}/rules',
     # The round tool whose --evidence setup checked above, so the assemble command the run returns runs that build.
     'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }

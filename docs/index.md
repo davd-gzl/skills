@@ -145,9 +145,8 @@ note per model a stage runs on.
 
 My work on a change starts as a review, of a pull request, a branch or a red
 CI. [`review.md`](https://github.com/davd-gzl/skills/blob/main/review.md) drives it. The workspace runs it as one workflow
-per target: my session prepares and ships, an orchestrator it launches in a
-sandbox assembles and writes, and fresh agents in the same sandbox find and
-judge, each reading only its own folder skill.
+per target: a session of its own prepares, writes and ships, and fresh agents
+in a sandbox find and judge, each reading only its own folder skill.
 
 A rule groups the changed code into zones, a catalog section or else a
 directory, and packs the zones into bundles. One finder reads each bundle
@@ -166,7 +165,7 @@ relies on, and its judges take smaller batches.
 | --- | --- | --- |
 | `/ws:review light <target>` | code I know | the largest bundles, so the fewest finders |
 | `/ws:review <target>` | any change | bundles half that size |
-| `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
+| `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size |
 | `/ws:review full <target>` | a change worth every angle | adds the craft, claims and page finders |
 | `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
 | `/ws:review mistral <target>` | a second opinion | a second judge on another model family, on every batch |

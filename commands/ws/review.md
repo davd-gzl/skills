@@ -1,11 +1,18 @@
 ---
-description: One review round on a target; normal or full sets the scope, medium, high or xhigh the effort, light or heavy the importance, mistral adds a second judge, ai posts the draft, and all, plan, branch, public or set change what runs
-argument-hint: "[normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
+description: One review round on a target; quick is lean light, lean, normal or full sets the scope, medium, high or xhigh the effort, light or heavy the importance, mistral adds a second judge, ai posts the draft, and all, plan, branch, public or set change what runs
+argument-hint: "[quick] [lean|normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
-Review per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
+On a pull request, read no other file: run `./scripts/review-start.sh --model <session model> $ARGUMENTS` in the background, show what it prints once it exits, and answer a question on the round from its `overview.md` and `claims.md`. Its exits:
 
-- `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
+- 2: a round it does not run, a word it names, a target from outside the project, the user's own pull request or a re-review: run it per `skills/review.md`.
+- 3: free what it names and run the same command again, which replays every call that finished.
+- 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
+
+A post or a push waits for its word, the post through `./scripts/post-review.sh <draft> --args <the round's args.json>`. Anything else reviews per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
+
+- `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
+- `quick`: an alias of `lean light`.
 - `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
 - `mistral`: a second judge on every batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
 - `light` or `heavy`: the importance, the round's preset, how many lines one finder reads, `standard` unless named.

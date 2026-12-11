@@ -99,6 +99,16 @@ test('the scope picks the angles: full adds craft to each code finder and a clai
   assert.match(full.by('find:pkg:AB-lines+removed+reach+craft')[0].prompt, /The craft angle too, per craft\.md[\s\S]*Criticals and Warnings, likeliest first, then each Nit/)
 })
 
+test('lean keeps Criticals and Warnings alone and judges no other bug a judge reports, which normal does', async () => {
+  const other = p => ({ ...echo('CONFIRMED')(p), other_bugs: [{ file: 'pkg/b.go', line: 3, summary: 'other', check: 'go test ./pkg' }] })
+  const round = scope => go(nargs({ stages: SHIPPED(scope), scope }), ans({ 'find#1': { candidates: [cand()], unfinished: [], dropped: [] }, 'judge*': other }))
+  const lean = await round('lean'), normal = await round('normal')
+  assert.match(finds(lean)[0].prompt, /Criticals and Warnings alone/)
+  assert.ok(lean.calls.some(c => /^judge/.test(c.opts.label) && /summary alone, running nothing for it/.test(c.prompt)))
+  assert.ok(!judges(lean).some(l => /other/.test(l)), 'no wave over the other bugs on lean')
+  assert.ok(judges(normal).some(l => /other/.test(l)), 'normal judges them')
+})
+
 test('past the cap the code splits by directory, merged in path order up to 400 lines, tests riding with their code; one directory over the cap splits by file', async () => {
   const r = await go(nargs(sizes({ 'a/x/x.go': 300, 'a/y/y.go': 90, 'b/z/z.go': 200, 'b/z/z_test.go': 500 })), ans())
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:a:A-lines+removed', 'find:a:B-reach', 'find:b-z:A-lines+removed', 'find:b-z:B-reach'], r.logs.join('\n'))

@@ -26,7 +26,6 @@ you run in a sandbox holding none, and return one report to it.
 - Run `gh`: it has no login here. List each GitHub read a step asks for, the
   searches of *Disclosures and older defects* in `skills/review.md` among
   them, in the report for the session to run.
-- Answer *Design first* in `skills/review.md`: the session answered it before the run.
 - Name a model, AI or an assistant in any line of the draft that posts. The
   draft's `Model:` header, which `skills/review-comment.md` requires and which
   posts only in the marker the session's `ai` word adds, names the models
@@ -34,8 +33,14 @@ you run in a sandbox holding none, and return one report to it.
 
 ## The round
 
-The session ran steps 1 to 8 of *The round* in `skills/review.md` and saved
-the run's return as `<round dir>/result.json`. Run steps 9 to 14 from it.
+The session, or `scripts/review-start.sh` for it, ran steps 1 to 8 of *The
+round* in `skills/review.md` and saved the run's return as
+`<round dir>/result.json`. Run steps 9 to 14 from it. Where the launch prompt
+names the GitHub reads made for you, a `forge/` directory, read the
+description, the threads, the checks and the handover reads there, and
+answer *Design first* in `skills/review.md` yourself from the description and the diff, as the
+report's `Design:` line; a doubtful design writes no draft and gives its
+reasons instead.
 
 - **A disclosure, a return with `stopped: 'disclosure'` or `assemble` exiting
   3, ends the round there**: write the return's `disclosure` list to

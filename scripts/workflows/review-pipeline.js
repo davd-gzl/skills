@@ -19,7 +19,7 @@ export const meta = {
 //                   each changed file's lines and kind from the risk table, and its risk tiers
 //   file_length     each changed file's length in lines at the head
 //   diff_file, diff_file_blank, head_nocomments   the diff, its comment-blanked twin and the blanked head copy
-//   catalog, blind, threads, private, notes, prebuilt, model, preset, own_pr, blob_url, claims_title, pr_head
+//   catalog, blind, threads, private, notes, prebuilt, model, preset, scope, own_pr, blob_url, claims_title, pr_head
 //   sections        round sections over the catalog: the touched sections, their files and lines, and the unmapped files
 //   critical_path   true where the master reads the diff changing what a consensus, gas, funds, permission or input-size path
 //                   computes, charges or accepts: every bundle is then critical
@@ -73,13 +73,16 @@ const skillsFor = stage => FOLDER[stage] ? [FOLDER[stage]] : A.rules_dir ? [`${A
 const env = A.toolchain_env || 'export PATH=$HOME/bin:$PATH'
 const FILE = name => String(name).replace(/[^A-Za-z0-9._-]+/g, '-')
 const SAVE = (dir, name, what) => `Before returning, write ${what || 'the same object you return'}, as JSON, to ${A.round_dir}/${dir}/${FILE(name)}.json, creating the directory if needed: the round's record is on disk and ./scripts/round assemble reads it.`
-// A preset, args.preset, lays its entry under args.stages.presets over each stage's: the angles, the bands kept, the
-// calls. No agent counts any of them: the runner applies each, per Presets in skills/review.md.
-if (A.preset && A.stages && A.stages.presets && A.stages.presets[A.preset]) {
+// The scope, args.scope, lays its entry under args.stages.scope_stages over each stage's, then a preset, args.preset,
+// lays its entry under args.stages.presets: the angles, the bands kept, the calls. No agent counts any of them: the
+// runner applies each, per Presets in skills/review.md.
+const SCOPE_ENTRY = (A.scope && A.stages && A.stages.scope_stages && A.stages.scope_stages[A.scope]) || {}
+if (Object.keys(SCOPE_ENTRY).length || (A.preset && A.stages && A.stages.presets && A.stages.presets[A.preset])) {
   // A stage's entry merges over the stage. An angle the master
   // added to the finder stage at launch, +claims, joins the preset's list rather than giving way to it.
   const added = (A.stages.finder && A.stages.finder.angles) || []
-  for (const [k, v] of Object.entries(A.stages.presets[A.preset])) A.stages[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(A.stages[k] || {}), ...v } : v
+  for (const entry of [SCOPE_ENTRY, (A.stages.presets || {})[A.preset] || {}])
+    for (const [k, v] of Object.entries(entry)) A.stages[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(A.stages[k] || {}), ...v } : v
   if (added.length && A.stages.finder && Array.isArray(A.stages.finder.angles)) A.stages.finder.angles = [...new Set([...A.stages.finder.angles, ...added])]
 }
 const DEFAULT_EFFORT = { planner: 'high', finder: 'high', verifier: 'high' }
@@ -100,7 +103,7 @@ const SKIP = s => !!(((A.stages || {})[s] || {}).skip)
 const FCFG = (A.stages && A.stages.finder) || {}
 
 const SERIOUS = new Set(['Critical', 'Warning'])
-// finder.serious_only, which no preset sets: every candidate below Warning is dropped, a finder's Nits included.
+// finder.serious_only, which the lean scope sets: every candidate below Warning is dropped, a finder's Nits included.
 // finder.missing_test keeps Missing tests.
 const CRIT_ONLY = () => FCFG.serious_only === true
 const isDoc = f => /\.(md|mdx|rst|adoc|txt)$/i.test(f) || /(^|\/)(docs|adr|documentation)\//i.test(f)
@@ -639,7 +642,7 @@ ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried')}
 ${cs.map(item).join('\n\n')}
-Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
+Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and ${VCFG.other_bugs === false ? 'summary alone, running nothing for it' : 'the check that shows it'}, an empty list where none.`
 }
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
   const call = () => agent(judgePrompt(cs, name) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
@@ -918,8 +921,9 @@ if (A.skip_judges === true) return unjudged('skip_judges')
 await parallel(batches(live).map(b => () => judgeGroup(b, `g${++G}`)))
 log(`judges: ${live.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
-// those report stays on the result for the master, and no third wave runs.
-const OTHER = OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && !LINES.has(keyOf(b)))
+// those report stays on the result for the master, and no third wave runs. verifier.other_bugs false, the lean
+// scope's, runs no such wave: the result still lists every one under other_bugs.
+const OTHER = VCFG.other_bugs === false ? [] : OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && !LINES.has(keyOf(b)))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reach', band: 'Warning', summary: b.summary, failure_scenario: b.summary,
     verify_by: `${b.check || 'the check that shows it at the head and the merge base'}; reported by ${b.by}`, fix_kind: 'code', run: false, finder: `other:${b.by}` })).filter(Boolean)
 if (OTHER.length) {

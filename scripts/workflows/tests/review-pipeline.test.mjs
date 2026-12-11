@@ -39,6 +39,8 @@ const ans = (over = {}) => (p, o, n) => {
 }
 const finds = r => r.calls.filter(c => /^find:/.test(c.opts.label)).map(c => ({ ...c, opts: { ...c.opts, label: nameOf(c.opts) } }))
 const judges = r => r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => nameOf(c.opts))
+// The Disk retry level a judge's prompt opens on, 0 where it has none.
+const level = p => Number((/Disk retry (\d+)\./.exec(p) || [])[1] || 0)
 // A verdict per candidate the prompt lists; state may be a function of the candidate's file, a batch spanning files.
 const echo = st => p => ({ verdicts: [...p.matchAll(/Candidate #(\d+): ([^:]+):(\d+)/g)].map(m => [m, typeof st === 'function' ? st(m[2]) : st]).map(([m, state]) => ({ index: +m[1], state, band: 'Warning', file: m[2], line: +m[3], tldr: 't', details: 'd', how: 'unit test', where: 'head and merge base', head: 'FAIL', refuted_by: state === 'REFUTED' ? 'a.go:3 `if i < len(y)`' : '', repro_path: '', base_behaves_the_same: false })) })
 const sizes = o => ({ file_lines: o })
@@ -116,15 +118,11 @@ test('past the cap the code splits by directory, merged in path order up to 400 
   assert.doesNotMatch(finds(excl)[0].prompt, /tools\/gen\.go/, 'and reaches no finder')
 })
 
-test('+claims on the critical preset turns no code finder on; args.disk_retry reaches each judge\'s prompt and no finder\'s', async () => {
+test('+claims on the critical preset turns no code finder on', async () => {
   const stages = CFG()
   stages.finder = { ...stages.finder, angles: ['claims'] }
   const r = await go(nargs({ stages, preset: 'critical', topics: ['A holds'], topic_groups: [{ group: 'g', topics: ['A holds'] }] }), ans())
   assert.deepEqual(finds(r).filter(c => /^find:pkg:/.test(c.opts.label)).map(c => c.opts.label), [], 'no framing finder')
-  const retry = await go(nargs({ disk_retry: 2 }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
-  const judged = retry.calls.filter(c => /^judge/.test(c.opts.label))
-  assert.ok(judged.length && judged.every(c => /Disk retry 2\./.test(c.prompt)), 'a resume misses the judges\' cached disk answer')
-  assert.ok(finds(retry).every(c => !/Disk retry/.test(c.prompt)), 'and keeps every finder\'s cached result')
 })
 
 test('on a critical bundle B also checks the bounds against the catalog, and a cross-family finder on framing A runs that the reflector waits on; elsewhere framing A reads the catalog', async () => {
@@ -490,6 +488,51 @@ test('a judge that finds the disk under the floor stops every later judge', asyn
   const low = { verdicts: [{ index: 1, state: 'PLAUSIBLE', band: 'Warning', file: 'pkg/a.go', line: 10, tldr: 't', details: 'd', how: 'read', where: 'head only', tried: 'disk: 200 MB free', repro_path: '', base_behaves_the_same: false }], other_bugs: [{ file: 'pkg/q.go', line: 7, summary: 'q', check: 'c' }] }
   const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge:a.go:A-lines+removed': low }))
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'],'the other bug gets no judge on a full disk')
+  assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
+})
+
+test('args.disk_retry reaches only a judge whose answer one level lower named the disk floor; a judge that answered is asked once, as before the stop', async () => {
+  // The judge on c.go answers the floor until Disk retry 2; the judges on a.go and b.go answer at the first ask.
+  const judge = p => /pkg\/c\.go/.test(p) && level(p) < 2
+    ? { verdicts: [{ index: +/Candidate #(\d+)/.exec(p)[1], state: 'PLAUSIBLE', band: 'Warning', file: 'pkg/c.go', line: 30, tldr: 't', details: 'd', how: 'read', where: 'head only', tried: 'disk: 200 MB free', repro_path: '', base_behaves_the_same: false }], other_bugs: [] }
+    : echo('CONFIRMED')(p)
+  // One candidate a judge, so each file's judge is asked on its own.
+  const stages = CFG(); stages.verifier = { ...stages.verifier, budget_candidates: 1 }
+  const r = await go(nargs({ stages, disk_retry: 2, file_lines: { 'pkg/a.go': 20, 'pkg/b.go': 20, 'pkg/c.go': 20 } }), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ file: 'pkg/b.go', line: 20, mechanism: 'n' }), cand({ file: 'pkg/c.go', line: 30, mechanism: 'o' })], unfinished: [] },
+    'judge*': judge }))
+  // The levels each file's judge was asked at, in order.
+  const asked = file => r.calls.filter(c => /^judge/.test(c.opts.label) && new RegExp(`Candidate #\\d+: pkg/${file}:`).test(c.prompt)).map(c => level(c.prompt))
+  assert.deepEqual([asked('a.go'), asked('b.go')], [[0], [0]], 'a judge that finished is asked as before the stop, so the cache replays it')
+  assert.deepEqual(asked('c.go'), [0, 1, 2], 'the judge the floor stopped replays each disk answer, then runs under the raised level')
+  assert.equal(r.result.stopped, null)
+  assert.equal(r.result.confirmed, 3)
+  assert.ok(finds(r).every(c => !/Disk retry/.test(c.prompt)), 'no finder carries it')
+})
+
+test('under the shipped batching a judge whose answer names the disk floor for any one candidate is asked again at the next level, its whole batch with it', async () => {
+  // One judge over a.go, b.go and c.go answers every candidate, c.go's with the disk line below Disk retry 1.
+  const judge = p => ({ verdicts: echo('CONFIRMED')(p).verdicts.map(v => v.file === 'pkg/c.go' && level(p) < 1 ? { ...v, state: 'PLAUSIBLE', how: 'read', where: 'head only', head: '', tried: 'disk: 200 MB free' } : v), other_bugs: [] })
+  const r = await go(nargs({ disk_retry: 1, file_lines: { 'pkg/a.go': 20, 'pkg/b.go': 20, 'pkg/c.go': 20 } }), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ file: 'pkg/b.go', line: 20, mechanism: 'n' }), cand({ file: 'pkg/c.go', line: 30, mechanism: 'o' })], unfinished: [] },
+    'judge*': judge }))
+  const asked = r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => [[...c.prompt.matchAll(/Candidate #\d+: pkg\/(\w+\.go):/g)].map(m => m[1]).join('+'), level(c.prompt)])
+  assert.deepEqual(asked, [['a.go+b.go+c.go', 0], ['a.go+b.go+c.go', 1]], 'one disk verdict in the batch raises the level')
+  assert.equal(r.result.stopped, null)
+  assert.equal(r.result.confirmed, 3)
+})
+
+test('a judge still on the disk floor at args.disk_retry is asked once at each level up to it, then stops the round', async () => {
+  const low = { verdicts: [{ index: 1, state: 'PLAUSIBLE', band: 'Warning', file: 'pkg/a.go', line: 10, tldr: 't', details: 'd', how: 'read', where: 'head only', tried: 'disk: 200 MB free', repro_path: '', base_behaves_the_same: false }], other_bugs: [] }
+  const r = await go(nargs({ disk_retry: 2 }), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': low }))
+  assert.deepEqual(r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => level(c.prompt)), [0, 1, 2], 'no level past args.disk_retry')
+  assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
+})
+
+test('a floor answer the runner marks live asks no higher Disk retry level, so a judge new to the resume runs once', async () => {
+  const low = () => ({ verdicts: [{ index: 1, state: 'PLAUSIBLE', band: 'Warning', file: 'pkg/a.go', line: 10, tldr: 't', details: 'd', how: 'read', where: 'head only', tried: 'disk: 200 MB free', repro_path: '', base_behaves_the_same: false }], other_bugs: [], [Symbol.for('run-local.live')]: true })
+  const r = await go(nargs({ disk_retry: 2 }), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': low }))
+  assert.deepEqual(r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => level(c.prompt)), [0])
   assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
 })
 

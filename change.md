@@ -376,8 +376,8 @@ file reads.
    nothing. A later pass carrying the plan's bounds runs as a critical pass,
    its bounds grouped per *The critical pass* in
    `skills/review/critical-pass.md`. Another model family the consumer's
-   config names reads the change as each code bundle's extra framing-A
-   finder, under `run-local.mjs`, per *Sizing* in `skills/review.md`. This
+   config names judges each batch a second time on setup's `--second-judge`,
+   under `run-local.mjs`, per *Judging* in `skills/review.md`. This
    session judges every finding a pass returns before anything is applied,
    refuting what the code contradicts, and the builder applies only what it
    confirmed, each fix landing with a test that turns from red to green.

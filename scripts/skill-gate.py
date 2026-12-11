@@ -646,13 +646,16 @@ def _runs(cmd, names, cwd=None):
     return any(t and os.path.basename(t[0]) in names for t in _segments(cmd, cwd=cwd))
 # A GraphQL mutation that merges a pull request, now or once its checks pass.
 MERGE_MUTATION = re.compile(r'\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b')
+# A GraphQL query the gate cannot read: any command substitution, or a field read from a file under a key that is not a
+# plain name other than query. A variable read from a file, `-F body=@review.md`, is no such query.
+UNREAD_QUERY = r'\bgh\s+api\s+graphql\b[^|;&\n]*(\$\(|`|[\s=](query|[^\s=]*[^\w\s=][^\s=]*)=@)'
 # A command reaching GitHub that names a merge by any route, or a GraphQL query the gate cannot read.
 MERGE_ROUTE = re.compile(r'pulls/[^/\s"\']+/merge\b|\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|'
-                         r'mergeBranch)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)')
+                         r'mergeBranch)\b|\bgh\s+pr\s+merge\b|' + UNREAD_QUERY)
 UNMERGE_ONLY = re.compile(r'^\s*gh\s+pr\s+merge\b[^|;&\n]*--disable-auto[^|;&\n]*$')
 # A merge that lands later on its own, or a GraphQL query the gate cannot read: no `merge` word lets it through.
-AUTO_MERGE = re.compile(r'--auto\b|\b(enablePullRequestAutoMerge|enqueuePullRequest)\b|'
-                        r'\bgh\s+api\s+graphql\b[^|;&\n]*(=@|\$\(|`)|\b(curl|wget|https?)\b[^|;&\n]*/graphql\b')
+AUTO_MERGE = re.compile(r'--auto\b|\b(enablePullRequestAutoMerge|enqueuePullRequest)\b|' + UNREAD_QUERY +
+                        r'|\b(curl|wget|https?)\b[^|;&\n]*/graphql\b')
 
 
 def merge_refused(cmd, needs, payload):

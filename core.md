@@ -9,7 +9,8 @@ A standing word is a row of *Standing words* in the workspace `AGENTS.md`: it
 covers exactly what its row names. Where an Invariant below exempts named
 repositories, it names the section of the workspace `AGENTS.md` that lists
 them, a closed list, and no other row. That file and the workspace's own
-`workspace.md` hold every rule naming one of its repositories. What waits for
+`workspace.md` hold every rule naming one of its repositories, and its config
+the values Invariant 15 names. What waits for
 a word is `skills/consent.md`, and how the workspace runs is
 `skills/workspace.md`.
 
@@ -76,11 +77,12 @@ Five rules that outrank every skill and come before every task.
 
 ## Invariants
 
-Fourteen rules. The first ten guard what reaches someone else or cannot be
+Fifteen rules. The first ten guard what reaches someone else or cannot be
 taken back, the eleventh keeps every model choice in config, the twelfth keeps
 the work moving until only the user can move it, the thirteenth keeps each
-folder skill whole on its own, and the last keeps every credential with the
-session. They outrank every skill file and
+folder skill whole on its own, the fourteenth keeps every credential with the
+session, and the last keeps each workspace's values in its config. They outrank
+every skill file and
 the workspace's own files.
 
 1. **Publishing waits for its own word, given in the current turn.** Each issue,
@@ -231,3 +233,11 @@ the workspace's own files.
     that needs a credential, a GitHub read included, before the launch or
     after the return. A deny list on an agent's tools narrows what it asks
     for, never what its process reaches, and stands in for none of this.
+15. **A value a generic skill reads to fit one workspace lives in the
+    consumer's config, never hardcoded in the skill or in the consumer's
+    `AGENTS.md`.** Each such value, the repositories a switch turns the
+    skill on for, a list, a threshold or a path naming that workspace, is a
+    key the skill names in `workspace.json`, a model's task in `models.json`
+    per Invariant 11. A row of *Standing words* and an item of
+    *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
+    the consumer's own naming one of its repositories stay in that file.

@@ -29,7 +29,8 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, the model of each code bundle's extra finder
+//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each batch's second
+//                   judge, and of each code bundle's extra finder where finder.second is true
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -500,7 +501,7 @@ Under leads, return each place your walk met about code the change does not comp
 ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
 }
-// Each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
+// With finder.second true, each code bundle's extra finder runs on the cross-family model; where that run fails its cells go to the round note unfinished.
 // Every finder runs at finder.effort, the word setup's --effort names.
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
 const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), effort: FINDER_EFFORT(), ...(f.xf && XF ? XF_OPTS : {}) }))
@@ -618,14 +619,14 @@ function collect(finders, results) {
 // that disprove it ships UNVERIFIED. A call that throws runs once more; one that fails twice keeps its candidate,
 // unrun.
 const DISK_MB = 1024
-// args.disk_retry changes each judge's prompt alone, so a resume after a low disk misses the judges' cached disk
-// answer and keeps every finder's.
-const DISK = what => `${A.disk_retry ? `Disk retry ${A.disk_retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
+// retry, from 1, opens the prompt on "Disk retry <retry>." so the runner's cache misses the judge's disk answer;
+// judgeOnce passes it only to a judge whose answer at retry - 1 named the DISK_MB floor.
+const DISK = (what, retry) => `${retry ? `Disk retry ${retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
 let DISK_LOW = ''
 const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a change and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
-function judgePrompt(cs, name) {
+function judgePrompt(cs, name, retry) {
   // Which finder raised a candidate, its framing or model, never reaches the judge, per What each role reads.
   const item = c => `Candidate #${c.index}: ${c.file}:${c.line}\nQuoted line: ${c.quote || 'none given'}\nSummary: ${c.summary}\nMechanism: ${c.mechanism || ''}\nTrigger: ${c.trigger || c.failure_scenario || ''}\nCheck named by the finder: ${c.verify_by}\nFinder's band: ${c.band}${c.run ? `\nThe finder ran it. Its evidence: ${c.evidence || ''}${c.repro_path ? `\nIts artifact: ${c.repro_path}` : ''}` : ''}${(c.same || []).map(m => `\nAlso raised as #${m.index} ${m.file}:${m.line}: ${m.summary}`).join('')}\n${PRIOR(c)}`
   return `${common('verifier', { who: name })}
@@ -637,18 +638,35 @@ ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functi
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n`
   : /^settle-/.test(name) ? `- This round is the author's own, and your verdict is the row's: the first judge may have left ${A.round_dir}/fixes/${cs[0].index}.patch or ${cs[0].index}.behaviour.patch. Where you read CONFIRMED, replace them with your own per fixes.md in your skill's folder; on any other state, delete both.\n`
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
-${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried')}
+${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
 }
+// The verdict line where a judge reports the disk floor.
+const saidOf = v => v.tried || v.evidence
+const saysDiskLow = r => ((r && r.verdicts) || []).some(v => diskLow(saidOf(v)))
+// Set by run-local.mjs on an answer it ran rather than replayed from its cache.
+const LIVE = Symbol.for('run-local.live')
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
-  const call = () => agent(judgePrompt(cs, name) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
   const why = e => String((e && e.message) || e).slice(0, 120)
-  const r = await call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
-    .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
+  const ask = retry => {
+    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
+    return call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
+      .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
+  }
+  // First without a Disk retry line, then each level up to args.disk_retry while the answer names the floor. Under
+  // run-local.mjs --cache a resume replays every answer the stopped run got, so only the judge it stopped runs again;
+  // a floor answer run-local marks live is the disk now, so no higher level is asked.
+  let r = await ask(0)
+  for (let retry = 1; retry <= (Number(A.disk_retry) || 0) && saysDiskLow(r) && !r[LIVE]; retry++) {
+    const next = await ask(retry)
+    // A retry that fails twice keeps the disk answer that raised it, so the floor still stops the round.
+    if (!next) break
+    r = next
+  }
   for (const b of (r && r.other_bugs) || []) OTHER_BUGS.push({ ...b, by: label })
   return ((r && r.verdicts) || []).map(v => {
-    const said = v.tried || v.evidence
+    const said = saidOf(v)
     if (diskLow(said) && !DISK_LOW) { DISK_LOW = String(said).trim(); log(`disk: the judge found ${DISK_LOW}, under the ${DISK_MB} MB floor; no further judge is dispatched`) }
     // The index names the candidate, and the candidate owns the file and line: a judge that mixes two rows of a batch
     // spanning files never moves a finding to another file or line.

@@ -143,8 +143,10 @@ A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
 in `workspace.json` names instead, so the pull request fixing it closes it on
 merge with `Fixes #<n>`, per `skills/pr-body.md`. It stays on the workspace's
 repository where the user's login does not own that repository or it is a
-fork, where it names a gap in a guard, the publish gate, a scrub or a git hook,
-and where it was seen in a disclosure or a private target's round. Its body
+fork, where it names a guard, the publish gate, a scrub or a git hook letting
+through what it should stop, and where it was seen in a disclosure or in a
+round on a repository holding an unpublished fix, an embargoed or an advisory
+one. A guard that refuses too much goes on the skills repository. Its body
 says where it was seen by skill file and section, and names no project, no
 round, no other path and nothing else *Editing this corpus* in
 `skills/authoring.md` keeps out of that repository. The body passes the
@@ -178,9 +180,10 @@ trap into `projects/<repo>/AGENTS.md` per *A project's file* in
 by no command: a finding never goes there, since a private target named in it
 is disclosed.
 
-Where the consumer's `AGENTS.md` asks for hotfixes, a bug in the workflow's
-own rules or tooling, a rule, a script or a hook doing other than it says,
-gets a hotfix once `todo` has filed its issue or found an open one naming it.
+A bug in the workflow's own rules or tooling, a rule, a script or a hook
+doing other than it says, whose fix lands on a repository the consumer's
+`workspace.json` lists under `hotfix_repos`, gets a hotfix once `todo` has
+filed its issue or found an open one naming it.
 Every such bug gets one, and nothing but a bug does: a feature, an
 improvement or a suggestion never takes a hotfix and waits for the user's
 word. The hotfix is a session the user can open, which this session starts and

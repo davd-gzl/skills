@@ -19,7 +19,7 @@
   "effort.grouper": "the grouper at high whatever the word: groups a later judge splits or merges"
  },
  "effort": {
-  "_doc": "Each agent's effort, one line each: a number is a step from the round's effort word, finder.effort, which setup's --effort sets, and a _hot line's a step from its own line, landing between low and xhigh; an effort word, low, medium, high, xhigh or max, is that effort whatever the round's. judge_min is the judges' floor. A change with no code holds every line at high. `/ws:review set effort <line> <value>` changes one.",
+  "_doc": "Each agent's effort, one line each: a number is a step from the round's effort word, finder.effort, which setup's --effort sets, and a _hot line's a step from its own line, landing between low and xhigh; an effort word, low, medium, high, xhigh or max, is that effort whatever the round's. judge_min is the judges' floor. A change with no code holds every line at high or under. `/ws:review set effort <line> <value>` changes one.",
   "finder": 0,
   "finder_hot": 1,
   "judge": 0,

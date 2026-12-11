@@ -276,7 +276,7 @@ fn band_rank(band: &str) -> usize {
         .unwrap_or(BAND_ORDER.len())
 }
 
-/// The reflector's groups of candidates naming one defect, each a list of `file:line`, from any
+/// The grouper's groups of candidates naming one defect, each a list of `file:line`, from any
 /// verdicts file carrying `groups`, groups sharing a member joined as the runner joins them: the
 /// runner judges a group once, so its other members join the judged row.
 fn groups(files: &[(String, Value)]) -> Vec<Vec<(String, usize)>> {

@@ -188,7 +188,7 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
    one waits for a talk with me.
 3. **Reproduce.** The project's own suites, once per tree state.
 4. **Launch.** The plan prints, then the workflow runs the finders, the
-   reflector and the judges. A change fixing a reported vulnerability gets a
+   grouper and the reflector, and the judges. A change fixing a reported vulnerability gets a
    critical pass bounded to that fix.
 5. **Assemble and write.** `round assemble` turns the verdicts into the claims
    table, and the master writes the draft and the overview.
@@ -204,7 +204,7 @@ A round, in the order [`review.md`](https://github.com/davd-gzl/skills/blob/main
 flowchart TD
   P[master: worktrees at head and merge base,<br/>suites run, invariant catalog, earlier rounds] --> S[a rule: zones packed into bundles,<br/>hot where a hot file or a sensitive path]
   S --> F[finders: one per bundle, every changed line read,<br/>what they leave to the reflector and the next round]
-  F --> J[judges once the reflector returns, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
+  F --> J[judges once the grouper returns, the reflector's candidates in a second wave, one a bundle, split past its line budget:<br/>every Critical, Warning or rewrite rerun on its own<br/>at head and merge base, the rest read]
   J --> A[master: round assemble, claims.md and findings.md]
   A --> Q[master: the draft and the overview,<br/>final check, style pass, one commit]
   Q -->|post| G[the GitHub review]

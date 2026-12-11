@@ -48,10 +48,12 @@ All good
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.
 - Every word offered is its own line, word first, then an imperative naming every destination: `` `push`: push `fix-cache` to acme/app, updating #42 ``.
 - A pending action is named once and then carried silently, the closing block included: do everything it does not block, and raise it again only when asked what is pending or when new work makes it urgent.
+- A reply ending a change, a rule edit included, gives each change a `Kind:` line above `TL;DR:`, naming the change, then `mechanical bug` where the code or rule did other than its own text or docs say and the change restores that alone, else `design` followed by `risky` and what it could break, or `safe` and why nothing else moves.
 - Above a word that pushes, one `Confidence:` line: how sure this session is, out of 10, that what goes out is right, and each part going out that no command this session checked.
 - Handing over a reviewer's comments gives each `problem n/10, fix n/10`: that the problem is real, and that the fix applied for it is right.
 - A table the user asks for gives each row what it takes to understand it without opening anything else. A table of their pull requests lists every draft, one row each, with every link needed to open it, ordered by severity, then by the shorter review.
-- When a reply ends `All good`, or the user ends the session with `pause`, a goodbye or `retro`, a `Retro:` block names what slowed the session, what worked, and the one change for next time.
+- When a reply ends `All good`, or the user ends the session with `pause` or a goodbye, a `Retro:` block names what slowed the session, what worked, and the one change for next time, ending on the issue that holds that change, found open or filed per *Writing it down* in `skills/workspace.md`.
+- On `retro` the session upgrades the skills: each thing that slowed it, failed or made the user say a word twice becomes a workflow finding, found open or filed per *Writing it down* in `skills/workspace.md`, and the reply lists each issue with the fault it names and its check, then what worked.
 - The last line is `All good`, or `Not all good` and what failed, went unchecked or was left undone; a choice waiting on the user alone, asked above, still ends `All good`.
 
 ## Links

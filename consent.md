@@ -54,7 +54,10 @@ no task of its own: the request's word still covers the work it named, and
 nothing the question adds. The `ai` of `review ai` holds longer: it covers
 the post of each round it starts, `review ai all` included, whatever the user
 types meanwhile, until they say not to post it, or type another `review` of
-that target or `review all` without `ai`. That post carries the AI marker, a
+that target or `review all` without `ai`. Given with an intent rather than a
+target, it covers only the targets `review-set.sh` printed for it, per
+`skills/commands/ws/review.md`, and a review without `ai` naming a set ends it
+too. That post carries the AI marker, a
 plain `post` of it included. A second objection still stops the work, per
 Invariant 9.
 

@@ -43,6 +43,7 @@ for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=light;; lean|normal|full) SCOPE=$w;; light|heavy) PRESET=$w;;
     medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    all) echo "review-start: 'all' resolves its targets before this script, which runs one, per skills/commands/ws/review.md" >&2; exit 2;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done

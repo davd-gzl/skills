@@ -338,7 +338,11 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
     let mut out = Vec::new();
     for (path, value) in files {
         for v in listed(value, "verdicts") {
-            let index = v.get("index").and_then(Value::as_u64).map(|n| n as usize);
+            // An index written as a string, `"1"`, is the same index.
+            let index = match v.get("index") {
+                Some(Value::String(s)) => s.trim().parse().ok(),
+                other => other.and_then(Value::as_u64).map(|n| n as usize),
+            };
             let verdict = Verdict {
                 index,
                 state: text(v, "state"),
@@ -359,7 +363,11 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 judges: (1, 1),
             };
             if verdict.file.is_empty() {
+                eprintln!("warning: {path}: a verdict names no file, so it is skipped");
                 continue;
+            }
+            if index.is_none() && v.get("index").is_some_and(|i| !i.is_null()) {
+                eprintln!("warning: {path}: index {} is no integer, so the verdict replaces none", v["index"]);
             }
             out.push(verdict);
         }
@@ -1816,6 +1824,21 @@ mod tests {
         let got = verdicts(&files);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].state, "CONFIRMED");
+    }
+
+    #[test]
+    fn a_master_verdict_whose_index_is_a_string_still_replaces_the_earlier_one() {
+        let files = vec![
+            ("v/judge-g1.json".to_string(), serde_json::json!({"verdicts": [
+                {"index": 1, "state": "CONFIRMED", "file": "pkg/a.go", "line": 10}
+            ]})),
+            ("v/zz-master-1.json".to_string(), serde_json::json!({"verdicts": [
+                {"index": "1", "state": "REFUTED", "file": "pkg/a.go", "line": 10, "refuted_by": "a.go:3 guards it"}
+            ]})),
+        ];
+        let got = verdicts(&files);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].state, "REFUTED");
     }
 
     #[test]

@@ -27,6 +27,16 @@ SKILLS = ['review', 'review-comment', 'writing-style', 'shortcuts', 'short-form'
           'pr-body', 'change', 'authoring', 'git']
 
 
+def typed(prompt, **row):
+    """The row of a message the user typed; one opening on `/` is a slash command, recorded as the harness records
+    one: `/ws:push delete` as <command-name>/ws:push</command-name> and <command-args>delete</command-args>."""
+    if prompt.startswith('/'):
+        name, _, args = prompt.partition(' ')
+        prompt = (f'<command-message>{name[1:]}</command-message>\n<command-name>{name}</command-name>\n'
+                  f'<command-args>{args}</command-args>')
+    return {'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}, **row}
+
+
 class GateCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -81,23 +91,19 @@ class PublishWords(GateCase):
         harness records one: `/ws:push delete` as <command-name>/ws:push</command-name> and
         <command-args>delete</command-args>."""
         path = self.root / 'transcript.jsonl'
-        if prompt.startswith('/'):
-            name, _, args = prompt.partition(' ')
-            prompt = (f'<command-message>{name[1:]}</command-message>\n<command-name>{name}</command-name>\n'
-                      f'<command-args>{args}</command-args>')
         rows = [{'type': 'user', 'message': {'role': 'user', 'content': 'an earlier turn: post'}},
                 {'type': 'assistant', 'message': {'role': 'assistant', 'content': []}},
-                {'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}},
+                typed(prompt),
                 {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'content': 'post'}]}}]
         rows += [{'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': q, 'origin': {'kind': 'human'}}}
                  for q in queued]
         path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
         return str(path)
 
-    def hook(self, command, prompt='fix it', queued=(), cwd=None):
+    def hook(self, command, prompt='fix it', queued=(), cwd=None, transcript=None):
         err = io.StringIO()
         payload = {'tool_name': 'Bash', 'tool_input': {'command': command},
-                   'transcript_path': self.turn(prompt, queued), 'cwd': cwd or str(self.root)}
+                   'transcript_path': transcript or self.turn(prompt, queued), 'cwd': cwd or str(self.root)}
         with redirect_stderr(err), redirect_stdout(io.StringIO()):
             rc = gate.main(['hook-claude'], stdin=io.StringIO(json.dumps(payload)), stdout=io.StringIO())
         return rc, err.getvalue()
@@ -128,7 +134,7 @@ class PublishWords(GateCase):
     def test_post_all_carries_the_post_and_nothing_more(self):
         post = './scripts/post-review.sh r/comment_m.md'
         for prompt in ('/ws:post all', '/ws:post ai all', '/ws:post all ai'):
-            self.assertEqual(self.hook(post, prompt=prompt)[0], 0, prompt)
+            self.assertEqual(self.hook(post + ' --as-ai' * ('ai' in prompt), prompt=prompt)[0], 0, prompt)
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:post all')[0], 2, 'all merges nothing')
 
     def test_review_ai_carries_the_post_of_its_draft(self):
@@ -139,6 +145,121 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
+
+    def session(self, *said):
+        """A transcript of turns the user typed, each answered, then a turn a background notification opens; a dict is
+        a row as it stands."""
+        rows = []
+        for prompt in said:
+            rows += [prompt] if isinstance(prompt, dict) else [
+                typed(prompt), {'type': 'assistant', 'message': {'role': 'assistant', 'content': []}}]
+        rows.append({'type': 'user', 'message': {'role': 'user', 'content':
+                     '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'}})
+        path = self.root / 'transcript.jsonl'
+        path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+        return str(path)
+
+    def draft(self, target, rnd=1):
+        """A round's draft whose first line links `target`, `o/r#5`, in the round directory numbered `rnd`."""
+        repo, n = target.split('#')
+        d = self.root / 'projects' / 'r' / 'reviews' / n / f'{rnd}-abc1234'
+        d.mkdir(parents=True, exist_ok=True)
+        (d / 'comment_m.md').write_text(f'# Review: [#{n}](https://github.com/{repo}/pull/{n})\n')
+        return str(d / 'comment_m.md')
+
+    def posts(self, command, *said):
+        return self.hook(command, transcript=self.session(*said))[0]
+
+    def test_review_ai_posts_its_latest_round_in_a_later_turn(self):
+        five, six = self.draft('o/r#5'), self.draft('o/r#6')
+        later = ('/ws:review ai o/r#5', 'draft an issue on the gate', 'make it smaller')
+        post = f'./scripts/post-review.sh {five} --as-ai --args a.json'
+        self.assertEqual(self.posts(post, *later), 0, 'the word holds past the turns typed since')
+        self.assertEqual(self.posts(post, '/ws:review ai https://github.com/O/R/pull/5', 'hi'), 0, 'a URL names the target')
+        self.assertEqual(self.posts(f'cd {self.root} && ./scripts/post-review.sh projects/r/reviews/5/1-abc1234/comment_m.md --as-ai',
+                                    *later), 0, 'a relative draft resolves')
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {six} --as-ai', *later), 2, 'another target waits for post')
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {five}', *later), 2, 'it posts behind the marker alone')
+        self.assertEqual(self.posts(f'{post}; gh pr comment 5 -R o/r -b hi', *later), 2, 'it posts the draft alone')
+        self.assertEqual(self.posts(post, *later, '/ws:review o/r#5'), 2, 'a review of the target without ai ends it')
+        self.assertEqual(self.posts(post, '/ws:review ai o/r#6', 'hi'), 2, 'a review of another target gives nothing')
+        self.assertEqual(self.posts(post, 'review ai o/r#5', 'hi'), 2, 'typed prose gives nothing')
+        self.draft('o/r#5', rnd=2)
+        self.assertEqual(self.posts(post, *later), 2, 'an older round of the target waits for post')
+
+    def test_review_ai_reads_every_target_review_start_runs(self):
+        post = f'./scripts/post-review.sh {self.draft("o/r#5")} --as-ai'
+        self.assertEqual(self.posts(post, '/ws:review ai github.com/o/r/pull/5', 'hi'), 0, 'a URL without its scheme')
+        for later in ('/ws:review http://github.com/o/r/pull/5', '/ws:review https://www.github.com/o/r/pull/5/files',
+                      '/ws:review o/r#5 if CI is green', '/ws:review lean o/r#5 focus on gas'):
+            self.assertEqual(self.posts(post, '/ws:review ai o/r#5', later), 2, f'{later} ends the word')
+        self.assertEqual(self.posts(post, '/ws:review ai o/r#4 if o/r#5 is merged', 'hi'), 2,
+                         'ai holds the target alone, never a pull request its condition names')
+
+    def test_review_ai_covers_one_unposted_draft_of_its_round(self):
+        later = ('/ws:review ai o/r#5', 'hi')
+        five = self.draft('o/r#5')
+        take2 = pathlib.Path(five).with_name('comment_m-take2.md')
+        take2.write_text(pathlib.Path(five).read_text())
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {take2} --as-ai', *later), 0)
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {five} --as-ai && ./scripts/post-review.sh {take2} --as-ai',
+                                    *later), 2, 'two drafts on one line wait for post')
+        for tree in (self.root / 'scratch' / '1-x', self.root / '.worktrees' / 'x' / 'projects' / 'r' / 'reviews' / '5' / '1-x'):
+            tree.mkdir(parents=True)
+            (tree / 'comment_m.md').write_text(take2.read_text())
+            self.assertEqual(self.posts(f'./scripts/post-review.sh {tree}/comment_m.md --as-ai', *later), 2,
+                             'a draft outside the workspace\'s projects/<repo>/reviews/ waits for post')
+        pathlib.Path(five).write_text(pathlib.Path(five).read_text() + 'Posted: https://github.com/o/r/pull/5#r1\n')
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {take2} --as-ai', *later), 2, 'a second post waits for post')
+
+    def test_review_ai_covers_a_draft_written_after_it(self):
+        post = f'./scripts/post-review.sh {self.draft("o/r#5")} --as-ai'
+        review = typed('/ws:review ai o/r#5', timestamp='2999-01-01T00:00:00.000Z')
+        self.assertEqual(self.posts(post, review, 'hi'), 2, 'a draft older than the review waits for post')
+
+    def test_review_ai_all_holds_each_round_the_session_starts_with_ai(self):
+        def starts(command, at='2000-01-01T00:00:00Z', call='t1'):
+            return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
+                {'type': 'tool_use', 'id': call, 'name': 'Bash', 'input': {'command': command}}]}}
+        five, six = self.draft('o/r#5'), self.draft('o/r#6')
+        every = '/ws:review ai all prs of someone we did not do'
+        start5 = starts('cd x && ./skills/scripts/review-start.sh --model m ai gnolang/x#1 2>&1 | tail\n'
+                        './skills/scripts/review-start.sh --model m \\\n  ai o/r#5')
+        post5, post6 = (f'./scripts/post-review.sh {d} --as-ai' for d in (five, six))
+        self.assertEqual(self.posts(post5, every, start5, 'what about the other one?'), 0, 'a round the session started with ai')
+        self.assertEqual(self.posts(post6, every, start5, 'hi'), 2, 'a target the session started no round on')
+        for call in ('./skills/scripts/review-start.sh --model m o/r#6', './skills/scripts/review-start.sh --help ai o/r#6',
+                     './skills/scripts/review-start.sh --model m plan ai o/r#6', 'grep -n review-start.sh ai o/r#6 notes.md',
+                     'echo ./review-start.sh ai o/r#6', 'cat > x <<EOF\n./review-start.sh ai o/r#6\nEOF',
+                     './skills/scripts/not-review-start.sh ai o/r#6', './review-start.sh --model m ai o/r#6 o/r#7'):
+            self.assertEqual(self.posts(post6, every, starts(call), 'hi'), 2, f'{call!r} starts no ai round on o/r#6')
+        rejected = {'type': 'user', 'message': {'role': 'user', 'content': [
+            {'type': 'tool_result', 'tool_use_id': 't1', 'is_error': True, 'content': 'The tool use was rejected'}]}}
+        self.assertEqual(self.posts(post5, every, start5, rejected, 'hi'), 2, 'a call the user rejected')
+        self.assertEqual(self.posts(post5, every, {**start5, 'isSidechain': True}, 'hi'), 2, 'a subagent\'s call')
+        self.assertEqual(self.posts(post5, every, starts(start5['message']['content'][0]['input']['command'],
+                                                         at='2999-01-01T00:00:00Z'), 'hi'), 2,
+                         'a draft written before the call that started its round')
+        self.assertEqual(self.posts(post5, start5, every, 'hi'), 2, 'a round started before review ai all')
+        self.assertEqual(self.posts(post5, every, '/ws:review all', start5, 'hi'), 2, 'review all without ai ends it')
+        self.assertEqual(self.posts(post5, every, start5, '/ws:review all prs of y'), 2, 'and the words it gave before')
+        self.assertEqual(self.posts(post5, every, start5, '/ws:review o/r#5'), 2, 'a review of the target without ai')
+
+    def test_review_ai_reads_the_link_post_review_posts_to(self):
+        five = pathlib.Path(self.draft('o/r#5'))
+        five.write_text('# PR [#5](https://github.com/o/r/pull/5): fix [#9](https://github.com/x/y/pull/9)\n')
+        self.assertEqual(self.posts(f'./scripts/post-review.sh {five} --as-ai', '/ws:review ai o/r#5', 'hi'), 2,
+                         'post-review.sh posts to the last link, x/y#9')
+
+    def test_ai_asks_for_the_marker(self):
+        post = './scripts/post-review.sh r/comment_m.md'
+        self.assertEqual(self.hook(post, prompt='/ws:post ai')[0], 2, 'post ai without --as-ai')
+        self.assertEqual(self.hook(post, prompt='/ws:review ai o/r#5')[0], 2, 'review ai without --as-ai')
+        self.assertEqual(self.hook(post + ' --as-ai', prompt='/ws:post ai')[0], 0)
+        self.assertEqual(self.hook(post, prompt='/ws:post')[0], 0, 'a plain post takes no marker')
+        self.assertEqual(self.hook(post + ' --dry-run', prompt='/ws:post ai')[0], 0, 'a dry run posts nothing')
+        self.assertEqual(self.hook(post, prompt='/ws:review ai o/r#6', queued=('/ws:post',))[0], 0,
+                         'a plain post beside another target\'s review ai takes no marker')
 
     def test_fix_ai_carries_the_push_and_the_replies(self):
         self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='/ws:fix ai o/r#5')[0], 0)

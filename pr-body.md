@@ -268,8 +268,8 @@ Lowercase after the scope, no trailing period. Name the outcome, not the edit:
 Match the target repo's titles, per *Measure first* in `skills/writing-style.md`,
 and its `.gitlint`.
 
-Where the consumer's `AGENTS.md` asks a repository's titles to carry the
-kind, they open on `[bug]` when the change repairs something that went wrong,
+On a repository the consumer's `workspace.json` lists under `title_kind_repos`,
+titles open on `[bug]` when the change repairs something that went wrong,
 a rule that said the wrong thing included, and on `[feature]` for anything
 else, ahead of the scope where there is one: `[bug] review: …`. The kind tag
 alone overrides the title match of *Measure first* in

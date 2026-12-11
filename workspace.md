@@ -180,9 +180,10 @@ trap into `projects/<repo>/AGENTS.md` per *A project's file* in
 by no command: a finding never goes there, since a private target named in it
 is disclosed.
 
-Where the consumer's `AGENTS.md` asks for hotfixes, a bug in the workflow's
-own rules or tooling, a rule, a script or a hook doing other than it says,
-gets a hotfix once `todo` has filed its issue or found an open one naming it.
+A bug in the workflow's own rules or tooling, a rule, a script or a hook
+doing other than it says, whose fix lands on a repository the consumer's
+`workspace.json` lists under `hotfix_repos`, gets a hotfix once `todo` has
+filed its issue or found an open one naming it.
 Every such bug gets one, and nothing but a bug does: a feature, an
 improvement or a suggestion never takes a hotfix and waits for the user's
 word. The hotfix is a session the user can open, which this session starts and

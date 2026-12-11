@@ -180,6 +180,16 @@ class PublishWords(GateCase):
                             ('gh api -X PUT repos/me/r/pulls/5/merge', '/ws:merge me/r#5')):
             self.assertEqual(self.hook(cmd, prompt=prompt)[0], 0, f'the user\'s own {prompt} merges now')
         self.assertEqual(self.hook('gh pr create -R me/r -t x -b y', prompt='/ws:post')[0], 0, 'every other publish stands')
+        edit = ("gh api graphql -f query='mutation($id:ID!,$b:String!){updatePullRequestReview(input:"
+                "{pullRequestReviewId:$id,body:$b}){pullRequestReview{state}}}' -f id=PRR_x -F b=@review.md")
+        self.assertEqual(self.hook(edit, prompt='/ws:post')[0], 0, 'a variable read from a file beside an inline query')
+        for cmd in ('gh api graphql -f query="`cat q.graphql`"', 'gh api graphql -F "query"=@q.graphql',
+                    'gh api graphql -F quer\\y=@q.graphql', 'gh api graphql -F "$K"=@q.graphql',
+                    'gh api graphql --field=query=@q.graphql', "gh api graphql -f query='mutation{'\"$(cat m.graphql)\"'}'",
+                    'gh api graphql $(cat args.txt)', edit + ' -F query=@q.graphql'):
+            rc, err = self.hook(cmd, prompt='/ws:merge post me/r#5')
+            self.assertEqual(rc, 2, f'a query the gate cannot read: {cmd}')
+            self.assertIn('"merges": false', err, cmd)
         self.assertEqual(self.hook('gh pr merge 5 -R me/r --disable-auto', prompt='/ws:merge me/r#5')[0], 0,
                          'turning auto-merge off is no merge')
         self.assertEqual(self.hook('grep -n "gh pr merge" notes.md', prompt='look')[0], 0, 'a read naming a merge')

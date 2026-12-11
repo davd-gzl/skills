@@ -157,6 +157,22 @@ A docs or test-only change runs every step below like a fix: a page's claims
 and examples meet the claims angle, step 10's round run with `+claims`, and each guard a test pins is
 mutated in the code under test per step 7.
 
+A fix the user calls a hotfix takes the hotfix form. This session builds it
+with no builder agent, its plan a few lines of the change's `README.md` in place
+of `spec.md` and `plan.md`, and its fixes share one branch and one pull request
+whatever their areas, overriding the one pull request per area of *Spec and
+plan*. Steps 1, 2, 4, 5, 7, 11 and 12 run as written, every guard mutated, and
+step 6 without its fresh agent. One fresh agent then reads the whole diff,
+returning findings and editing nothing: it stands for step 6's newcomer read,
+step 8's passes, step 9's cleanup, step 10's round and the `/simplify` run of
+*Editing this corpus* in `skills/authoring.md`, and it is the closing pass. Each finding
+this session confirms is applied with its guard mutated, and the fix is
+presented once they are. A change moving what an agent may push, post or delete
+unasked still takes that section's second fresh pass. A hotfix goes up on
+`push`, or on a standing word, and merges on the user's own `merge`: `fix quick`
+lands it only after step 10's round, which its conditions read. A step this
+form folds runs in full when the user asks for it.
+
 Steps 1 to 3 run in this session, on its model, which the `plan` task in the
 consumer's `models.json` names first: the plan settles the fix's
 shape, where its guard sits and every limit it claims, written as the bounds
@@ -360,8 +376,8 @@ file reads.
    nothing. A later pass carrying the plan's bounds runs as a critical pass,
    its bounds grouped per *The critical pass* in
    `skills/review/critical-pass.md`. Another model family the consumer's
-   config names reads the change as each code bundle's extra framing-A
-   finder, under `run-local.mjs`, per *Sizing* in `skills/review.md`. This
+   config names judges each batch a second time on setup's `--second-judge`,
+   under `run-local.mjs`, per *Judging* in `skills/review.md`. This
    session judges every finding a pass returns before anything is applied,
    refuting what the code contradicts, and the builder applies only what it
    confirmed, each fix landing with a test that turns from red to green.

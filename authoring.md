@@ -27,7 +27,8 @@ private lives in `skills/`, whichever tree it was first written in: one the
 Invariant 4 read of `skills/core.md` clears is one another workspace could use
 as it stands. Of those kinds, the consumer's tree keeps only what names it,
 its repositories, accounts, models, machines, people and standing words, and
-each value a generic file reads through a config key that file names. A
+each value a generic file reads through a config key that file names, per
+Invariant 15 of `skills/core.md`. A
 record is none of those kinds and stays where its row below puts it: a
 `plan.md`, a `claims.md`, a review round, and a `CONTEXT.md`, which Invariant 5
 never moves.
@@ -44,7 +45,7 @@ never moves.
 | The shape of a reply to the user | `skills/reply.md` |
 | What a claim must rest on, for every agent | `skills/claims.md` |
 | One repository: its merge style, its CI, its glossary, its boot recipe | `projects/<repo>/AGENTS.md` |
-| How a workspace runs: its layout, which skill a task takes, where a finding is logged, how a command is run | `skills/workspace.md`; what names one workspace, its repositories, its machine, its services, what its session start does, goes in that workspace's own `workspace.md` |
+| How a workspace runs: its layout, which skill a task takes, where a finding is logged, how a command is run | `skills/workspace.md`; what names one workspace, its repositories, its machine, its services, what its session start does, goes in that workspace's own `workspace.md`, and a value a generic skill reads in its config, per Invariant 15 of `skills/core.md` |
 | What this machine can do | No file. It is a command, see *Capabilities* in the workspace's own `workspace.md` |
 | A rule a harness offers to keep in its own memory store | No file it owns. The corpus holds every rule, so it takes whichever row here names its subject |
 | A measured fact, a decision, the state of the work, the user's priorities | The change's `plan.md`, the round's `claims.md`, a config doc: files the checkout carries to any device, never a harness store the next machine lacks. A fact about one repository takes the `projects/<repo>/AGENTS.md` row instead |
@@ -344,7 +345,8 @@ from it is measured here before it is trusted.
   absolute path in its argument and each new file `git add -N`'d so the diff
   shows it; a harness without `/simplify` hands the same cleanup to a fresh
   agent. Save the state before it and revert an edit no finding names, as step
-  9 of *Fix* in `skills/change.md` does.
+  9 of *Fix* in `skills/change.md` does. A hotfix's one fresh read stands for
+  it, per the hotfix form in that file.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
   `consent.md` and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns, so a rough rule lands and a later pass fixes it, and blocks only a

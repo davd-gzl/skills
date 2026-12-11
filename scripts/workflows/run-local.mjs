@@ -238,6 +238,9 @@ globalThis.agent = async (prompt, opts = {}) => {
   }
   const answer = await call(h, model, variant, label, body, opts)
   if (cached) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(cached, JSON.stringify({ answer })) }
+  // Marks an answer this call ran rather than replayed, under a symbol no model's JSON can carry: a disk
+  // answer marked live is the disk now, so the pipeline asks no higher Disk retry level.
+  if (answer && typeof answer === 'object') answer[Symbol.for('run-local.live')] = true
   return answer
 }
 

@@ -583,7 +583,8 @@ if (xf and not xf.startswith('claude-')) or any(off_claude(s) for s in stages_ru
     git('init', '-q', '--bare', bare)
     pack = subprocess.run(['git', '-C', head_wt, 'pack-objects', '-q', '--stdout'], input=git('-C', head_wt, 'rev-list', '--objects', head, base),
                           check=True, capture_output=True).stdout
-    git('--git-dir', bare, 'unpack-objects', '-q', input=pack)
+    # Kept as one pack: unpacking writes every object as a loose file, several times the time and disk on a large head.
+    git('--git-dir', bare, 'index-pack', '--stdin', input=pack)
     # A shallow source's history stops at its grafts; without them git walks to parents the copy never received.
     shallow = os.path.join(head_wt, git('-C', head_wt, 'rev-parse', '--git-common-dir', text=True).strip(), 'shallow')
     if os.path.exists(shallow):

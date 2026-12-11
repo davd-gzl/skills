@@ -46,8 +46,14 @@ Five rules that outrank every skill and come before every task.
   fix, a fix to a rule included, or a change that adds a file, a stage or a
   code path, the reply opens on the problem in one line, the smallest design
   that solves it and the check that shows it solved, unless the change's
-  `spec.md` and `plan.md` carry them; that design is
-  built, and grows only where that check fails or the user asks for more. No flag, helper,
+  `spec.md` and `plan.md` carry them. The design is built once the user accepts
+  it, so the reply naming it ends the turn, the same-turn fix of the first
+  Principle included; it grows only where that check fails or the user asks for more. A
+  trivial fix, a typo, a wrong value or a line whose every effect the diff
+  shows, is built at once and named as trivial. Work the user is not watching,
+  a night run or a sweep, builds on its own design and pushes nothing until the
+  user accepts it, but waits for the user's word before spending past the
+  ceiling in `skills/reply.md`. No flag, helper,
   mode or abstraction for a caller that does not exist yet, no rule for a case
   nobody has met, and no line a fix does not need: a tidy-up beside it, a
   payload trimmed of fields its receiver already ignores, is offered, never
@@ -227,7 +233,7 @@ the workspace's own files.
     of its own inside `./scripts/agent-sandbox.sh`, never through a tool
     that shares the session's process**, so no GitHub token, SSH agent, git
     credential or keyring reaches it and nothing it runs can push, post or
-    merge, whatever its tools or its prompt. The session runs every step
-    that needs a credential, a GitHub read included, before the launch or
-    after the return. A deny list on an agent's tools narrows what it asks
+    merge, whatever its tools or its prompt. The session, or a script it
+    runs, runs every step that needs a credential, a GitHub read included,
+    before the launch or after the return. A deny list on an agent's tools narrows what it asks
     for, never what its process reaches, and stands in for none of this.

@@ -182,7 +182,7 @@ read with its diff stat, this session hands that agent the diff, judges each
 line the agent returns against the code, and sends the ones that hold to the
 builder, which, continued by message rather than started again, rewrites them
 and runs step 7. Step 8 runs here; the builder, continued the same way, applies
-each finding this session confirmed and then runs step 9. A step whose
+each finding this session confirmed. A step whose
 check is refuted twice moves one profile up the `build` task's list, and past
 its end waits for the user on an `Upgrade:` line, per `skills/models.md`. A fix run in the session's
 own thread makes every later call in that thread re-read its test output and
@@ -395,9 +395,10 @@ file reads.
    the command and its hits written into `plan.md`. Each line the diff adds is
    read against the lead of the section it sits under, since the loop reads
    only the diff.
-9. **Simplify, last.** Once the loop closes, run the harness simplification
+9. **Simplify, once a pull request, before it leaves draft or merges, or when
+   the user asks.** No push before that runs it. Run the harness simplification
    pass, `/simplify` with the worktree's absolute path in its argument, over
-   the whole final diff: reuse, fewer lines for the same behaviour, a value
+   the whole branch's diff: reuse, fewer lines for the same behaviour, a value
    computed once. A hunk that undoes a step 6 rewrite is reverted, whichever
    finding made it. A subagent running the fix calls `/simplify` itself and
    follows it in its own thread: reviewer agents it launches in the background

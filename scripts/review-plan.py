@@ -292,7 +292,17 @@ def main():
               'with no dollar figure; set WORKSPACE_ROOT.\n')
     try:
         models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
-        if root: models.review_workspace(cfg, root)
+        if root:
+            # The consumer's workspace.json replaces a config key as setup's does at launch, so a --set it overrides is
+            # said, never shown as applied while the projection prices the workspace's value.
+            # Each key once, however many times --set names it, so its notice prints once.
+            keyed = list(dict.fromkeys(tuple(kv.split('=', 1)[0].split('.', 1)) for kv in sets))
+            was = [(s, k, (cfg.get(s) or {}).get(k)) for s, k in keyed]
+            models.review_workspace(cfg, root)
+            for s, k, x in was:
+                if (cfg.get(s) or {}).get(k) != x:
+                    print(f'{s}.{k}: {os.path.join(root, "workspace.json")} replaces the --set {x!r} with {cfg[s][k]!r}, '
+                          'as it does at launch; this projection prices the workspace\'s value\n')
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
     # The review_cross_family model runs only on --second-judge, as setup keeps it.
@@ -563,11 +573,18 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # each critical batch so cut takes its second judge. Each cap is read as the runner's capOf reads it: any value
     # Number() makes positive and finite, floored, never under one.
     def capn(x):
-        if isinstance(x, dict): x = x.get(run_on(v), x.get('default'))  # a map read at the verifier's model, as the runner does
+        # A map read at the verifier's model, else its default key where that key is missing or null, as the runner's ?? does.
+        if isinstance(x, dict): x = x.get(run_on(v)) if x.get(run_on(v)) is not None else x.get('default')
         try: f = float(x or 0)
         except (TypeError, ValueError): return None
         return max(1, math.floor(f)) if f > 0 and math.isfinite(f) else None
     gcap = capn(v.get('budget_candidates')); ccap = capn(v.get('budget_candidates_critical')) or gcap
+    jcap = gcap  # the most one judge holds, a file's candidates staying whole up to the cap whatever the target
+    # verifier.budget_candidates_target closes batches below either cap, as the runner's fill does. The count holds where
+    # each file carries one candidate: the plan sees no file's count, and files carrying more move the runner's batches
+    # either way, to the cap's count where each carries the cap, more where each carries just over half the target.
+    tcap = capn(v.get('budget_candidates_target'))
+    gcap, ccap = (min(c, tcap) if c and tcap else c or tcap for c in (gcap, ccap))
     crit, seconds = critical
     planned = max(1, bundles - seconds)
     nc = round(n * min(1.0, crit / planned)); ng = n - nc
@@ -619,7 +636,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # another, and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest
     # judge can hold that many run-shaped ones; a critical batch's second judge reruns the same checks after its first,
     # so it lengthens that chain rather than splitting the runs.
-    minutes_high = minutes + min(runs, gcap or runs) * (2 if seconds else 1) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
+    minutes_high = minutes + min(runs, jcap or runs) * (2 if seconds else 1) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
     # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs, and a
     # second judge's with the runs of the critical batches it reads again.
     turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})

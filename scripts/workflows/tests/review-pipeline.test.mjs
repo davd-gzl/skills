@@ -180,7 +180,8 @@ test('a code file a finder never read goes to the reflector as unread', async ()
   assert.match(p, /- A: pkg\/b\.go, no run of A read it/, 'xb.go is not b.go')
   assert.doesNotMatch(p, /no run of B read it/, 'a file named unfinished is not reported again')
   const none = await go(nargs(), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED] } }))
-  assert.doesNotMatch(none.by('reflect')[0].prompt, /no run of A read it/, 'a finder with no walked list leaves its reading unknown')
+  assert.ok(!(none.result.thin || []).some(t => /no run of A read it/.test(t.why)), 'a finder with no walked list leaves its reading unknown')
+  assert.equal(none.by('reflect').length, 0, 'and leaves the reflector nothing to read')
 })
 const lead = (file, question) => ({ file, line: 1, question })
 test('a lead the reflector settles or raises leaves thin, the settled one on the result with its line; one it leaves stays thin', async () => {
@@ -218,7 +219,7 @@ test('only_finders runs the finders it names and no other', async () => {
 })
 
 test('args.agent_type runs every stage as that type, each prompt naming core.md and claims.md first; without it neither', async () => {
-  const answer = ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') })
+  const answer = ans({ 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'judge*': echo('CONFIRMED') })
   const typed = await go(nargs({ agent_type: 'review-reader' }), answer)
   assert.ok(typed.calls.some(c => c.opts.label.startsWith('judge')) && typed.calls.some(c => nameOf(c.opts) === 'reflect'))
   for (const c of typed.calls) {
@@ -233,7 +234,7 @@ test('args.agent_type runs every stage as that type, each prompt naming core.md 
 })
 
 test('skip_judges runs the finders, the grouper and the reflector, judges nothing, and returns every candidate unjudged', async () => {
-  const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
+  const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 1); assert.equal(r.by('group').length, 1)
   assert.deepEqual(r.result.candidates.map(c => [c.file, c.line, c.by]), [['pkg/a.go', 10, 'find:pkg:A-lines+removed'], ['pkg/a.go', 20, 'find:pkg:A-lines+removed'], ['pkg/z.go', 4, 'reflect']])
@@ -256,6 +257,22 @@ test('the reflector asks each catalog line of a touched section, and a line\'s h
   assert.match(p, /Ask it of each catalog line below that no candidate covers[\s\S]*- VM:\n  - a cap one path skips/)
   assert.doesNotMatch(p, /a peer floods/, 'an untouched section stays out')
   assert.deepEqual(r.result.catalog_hits.map(h => [h.catalog_line, h.file, h.state]), [['a cap one path skips', 'pkg/a.go', 'CONFIRMED'], ['a cap one path skips', 'pkg/b.go', 'REFUTED']])
+})
+
+test('no reflector runs where the finders left no lead, no unfinished or unread cell and no bound, and no touched section has a catalog line; one lead brings it back', async () => {
+  const sections = { sections: [{ name: 'p2p', files: ['p2p/x.go'], lines: ['a peer floods'] }], unmapped: [] }
+  const clean = { 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }
+  const r = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans(clean))
+  assert.equal(r.by('reflect').length, 0, 'an untouched section gives it nothing either')
+  assert.ok(r.logs.some(l => /^reflect: skipped/.test(l)), r.logs.join('\n'))
+  assert.equal(r.result.confirmed, 1, 'the finders\' candidates are still judged')
+  const unjudged = await go(nargs({ skip_judges: true }), ans(clean))
+  assert.equal(unjudged.by('reflect').length, 0); assert.equal(unjudged.result.skip_judges, true)
+  assert.deepEqual(unjudged.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 10]], 'skip_judges returns the finders\' candidates with no reflector')
+  // B settles a row, so it is no shallow finder: the lead alone feeds the reflector.
+  const fed = await go(nargs(), ans({ ...clean, 'find#2': { candidates: [], unfinished: [], dropped: [SETTLED], leads: [lead('pkg/b.go', 'qb')] } }))
+  assert.equal(fed.by('reflect').length, 1)
+  assert.match(fed.by('reflect')[0].prompt, /- L1, qb: pkg\/b\.go, a lead/)
 })
 
 test('a finder reports Criticals and Warnings and the Nits it met, each quoted, and runs nothing; it gets the slice pack, the whole change\'s map and its share row', async () => {
@@ -296,7 +313,7 @@ test('the first judges start once the grouper returns, the reflector\'s candidat
   const gate = () => { let open; const p = new Promise(resolve => { open = resolve; setTimeout(resolve, 1000).unref() }); return { p, open } }
   const judgeStarted = gate(), secondStarted = gate()
   const answer = ans({
-    'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
+    'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] },
     'find#2': { candidates: [cand({ file: 'pkg/b.go', line: 35, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'r' })], unfinished: [] },
     group: () => { order.push('group'); return { groups: [] } },
     // The reflector answers only once a first judge has started: a pipeline waiting on it would judge after it.
@@ -423,7 +440,7 @@ test('an unfinished entry naming its files as one string still lets the finder\'
 test('a null among a finder\'s entries is dropped, its readable candidates still reach a judge, and the round reaches the reflector', async () => {
   const r = await go(nargs(), ans({
     'find:pkg:A-lines+removed': { candidates: [cand(), null], unfinished: [null] },
-    'find:pkg:B-reach': { candidates: [cand({ angle: 'B' })], unfinished: [] } }))
+    'find:pkg:B-reach': { candidates: [cand({ angle: 'B' })], unfinished: [], leads: [lead('pkg/a.go', 'q')] } }))
   assert.equal(r.by('reflect').length, 1)
   assert.ok(judges(r).length > 0, 'the candidate both finders raised is judged')
   assert.ok(r.logs.some(l => /find:pkg:A-lines\+removed returned 2 entries that are no object, dropped/.test(l)))
@@ -473,7 +490,7 @@ test('a judge call that throws runs once more, and one that throws twice keeps i
 })
 
 test('the reflector reads the union once the finders return: its additions are judged like the rest, and every judge files other bugs', async () => {
-  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'find#2': { candidates: [cand({ line: 20, angle: 'B', mechanism: 'm2' })], unfinished: [] },
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'find#2': { candidates: [cand({ line: 20, angle: 'B', mechanism: 'm2' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'a nil map write', check: 'go test -run TestNilMap ./pkg', mechanism: 'the unchecked length' }] },
     'judge*': echo('CONFIRMED') }))
   const p = r.by('reflect')[0].prompt
@@ -630,7 +647,7 @@ test('claims runs only on +claims, one finder over the files whose claims change
 
 test('every prompt opens on the user\'s own words where the master passes them', async () => {
   const words = 'review #1 deep, look at the cap'
-  const r = await go(nargs({ user_words: words }), ans({ 'find#1': { candidates: [cand()], unfinished: [] } }))
+  const r = await go(nargs({ user_words: words }), ans({ 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] } }))
   assert.ok(r.calls.some(c => /^judge/.test(c.opts.label)) && r.calls.some(c => nameOf(c.opts) === 'reflect'))
   for (const c of r.calls) assert.ok(c.prompt.startsWith(`The user's words for this review, verbatim: "${words}"\n`), c.opts.label)
   for (const c of (await go(nargs(), ans())).calls) assert.match(c.prompt, /^Target /)
@@ -701,7 +718,7 @@ test('a finder\'s leads and a shallow finder\'s cells go to the thin cells; no s
 })
 
 test('each finder, judge and the reflector launches with a label ending on the model and effort its options carry, a stage\'s own model winning over args.model', async () => {
-  const one = { 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }
+  const one = { 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'judge*': echo('CONFIRMED') }
   const runsOn = c => `@${(c.opts.model || 'claude-opus-5-5').replace(/^claude-/, '')}/${c.opts.effort}`
   const r = await go(nargs({ model: 'claude-opus-5-5' }), ans(one))
   assert.deepEqual(r.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@opus-5-5/high', 'reflect@opus-5-5/high'])

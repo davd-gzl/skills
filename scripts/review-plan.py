@@ -20,7 +20,8 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines times the preset's finder.bundle_scale, its tests riding with their code, each bundle read by one finder; claims on full or +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a grouper, grouping the candidates naming one defect, beside a reflector adding what the finders left; and a judge a bundle, its candidates in file order, a bundle split where its code files
+runner's label; a grouper, grouping the candidates naming one defect, beside a reflector adding what the finders left, priced
+only where the plan sees its input, a touched section's catalog lines or a finder with the bound angle; and a judge a bundle, its candidates in file order, a bundle split where its code files
 pass verifier.budget_lines, and the cross-family finders' tail cut the same way, each count read from the
 runner's own plan_only return. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
@@ -325,6 +326,11 @@ def main():
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
     plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
+    # Whether the plan sees the reflector's input before the finders run: a touched section's catalog lines, as the
+    # runner's CATALOG_LINES reads them, only where the finder's angles allow the catalog; or a finder packed with the
+    # bound angle, whose list fills the runner's BOUNDS.
+    reflector_of = lambda c: (bool(sections) and ((c.get('finder') or {}).get('angles') is None or 'catalog' in c['finder']['angles'])
+                              or any(p.get('bounds') for p in pack_of(c)))
     pack_of = lambda c: plan_of(c)[0]
     # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
     # cross-family finders' tail.
@@ -338,7 +344,7 @@ def main():
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
             # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
             c = apply(json.loads(json.dumps(cfg)), name, scope); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if not is_xf(x)]
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), bundles=judged(c), critical=crit_of(c))[1:]
+            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), bundles=judged(c), critical=crit_of(c), reflector=reflector_of(c))[1:]
             print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
         return
@@ -365,8 +371,8 @@ def main():
     n1 = len(own)
     # The runner caps a change with no code at high, so the projection prices the effort its map names.
     cfg['finder']['effort'] = next((p['effort'] for p in own if p.get('effort')), cfg['finder']['effort'])
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, bundles=judged(cfg), critical=crit_of(cfg))
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, bundles=judged(cfg), critical=crit_of(cfg))
+    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, bundles=judged(cfg), critical=crit_of(cfg), reflector=reflector_of(cfg))
+    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, bundles=judged(cfg), critical=crit_of(cfg), reflector=reflector_of(cfg))
     if xfs:
         rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
                         'a twin of each finder over a bundle, its framing and its job', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
@@ -533,10 +539,11 @@ def clock(mins):
     return f'~{low}' if high <= low else f'~{low} to ~{high}'
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, bundles=1, critical=(0, 0)):
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, bundles=1, critical=(0, 0), reflector=False):
     """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
     Every finder runs at finder.effort. bundles counts the judges' batches, second judges included;
-    critical is (the critical batches, the second judges among bundles)."""
+    critical is (the critical batches, the second judges among bundles); reflector, whether the plan sees the
+    reflector's input, a touched section's catalog lines or a finder with the bound angle."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
@@ -585,11 +592,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     j1, c1 = min(n, firsts), min(n, firsts, crit)
     v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
     xfm = (cfg.get('cross_family') or {}).get('model')
+    # The runner skips the grouper under two candidates, and the reflector where the finders leave it nothing to read.
+    # Of its input the plan sees a touched section's catalog lines and the bounds a finder with the bound angle lists, so
+    # a plan with neither prices no reflector; one a thin cell starts is one agent the projection leaves out.
+    extra = (1 if n >= 2 else 0) + (1 if reflector else 0)
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a grouper beside a reflector, then a judge a bundle, its candidates in file order, each run on its own',
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + min(n, 2) if n else 0),
+        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort,
+         ('a grouper beside a reflector' if reflector else 'a grouper, a reflector only on a cell the finders leave thin') + ', then a judge a bundle, its candidates in file order, each run on its own',
+         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + extra if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff

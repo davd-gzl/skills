@@ -214,7 +214,9 @@ class Packing(unittest.TestCase):
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
-            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 2
+            row = next(l for l in r.stdout.splitlines() if l.startswith('| verifier |'))
+            # The grouper, and the reflector where the plan prices one: a hot bundle's bounds feed it on the critical path.
+            return int(row.rstrip(' |').rsplit('|', 1)[1]) - (2 if 'a grouper beside a reflector' in row else 1)
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
@@ -237,6 +239,26 @@ class Packing(unittest.TestCase):
         self.assertIn(f'| standard | {agents} |', plan('--compare'), 'the same count in both')
         self.assertIn('The floor, one candidate per finder, is', one, 'one bundle, the floor shows by its output')
 
+    def test_a_reflector_is_priced_only_where_a_touched_section_s_catalog_lines_or_a_bound_finder_s_list_feed_it(self):
+        m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
+        risk = pathlib.Path(self.tmp.name) / 'risk.json'; risk.write_text(json.dumps(self.risk))
+        sec = pathlib.Path(self.tmp.name) / 'sections.json'
+        sec.write_text(json.dumps({'sections': [{'name': 'VM', 'files': ['p0/a.go'], 'lines': ['a cap one path skips']}], 'excluded': []}))
+        def row(*a):
+            r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk), '--candidates', '3', *a],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': self.tmp.name})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            line = next(l for l in r.stdout.splitlines() if l.startswith('| verifier |'))
+            return line, int(line.rstrip(' |').rsplit('|', 1)[1])
+        quick = ('--preset', 'light', '--scope', 'lean')  # setup's quick
+        (bare, n), (cat, nc) = row(*quick), row(*quick, '--sections', str(sec))
+        self.assertIn('a reflector only on a cell the finders leave thin', bare, 'no catalog line, no bound finder')
+        self.assertIn('a grouper beside a reflector', cat, 'a touched section\'s catalog lines')
+        self.assertEqual(nc, n + 1, 'one agent more, the reflector')
+        self.assertIn('a grouper beside a reflector', row(*quick, '--critical-path')[0], 'a bound finder\'s list')
+        # The critical preset packs bound finders by group and no code finder: no bound angle, no catalog, no reflector.
+        self.assertIn('a reflector only on a cell', row('--preset', 'critical', '--critical-path', '--sections', str(sec), '--group', 'g', '--topic', 't')[0])
+
 
 class Stages(unittest.TestCase):
     def cfg(self, preset):
@@ -249,11 +271,15 @@ class Stages(unittest.TestCase):
             self.assertEqual([r[0].split(' ')[0] for r in rows], ['finder', 'verifier'], preset)
             self.assertEqual(agents, sum(r[5] for r in rows), preset)
 
-    def test_a_reflector_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
+    def test_a_grouper_a_reflector_on_its_input_and_a_judge_per_bundle_and_every_split_keeps_every_band(self):
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'seven candidates in one bundle, three judges at three a judge, one grouper and one reflector')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'seven candidates in one bundle, three judges at three a judge, one grouper, no reflector with no catalog line')
+        rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, reflector=True)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'input the plan sees adds the reflector')
         rows = rp.project(self.cfg('standard'), 7, None, MAT, 0, 4, bundles=3)[0]
-        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 2, 'one judge a bundle')
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'one judge a bundle')
+        rows = rp.project(self.cfg('standard'), 1, None, MAT, 0, 4)[0]
+        self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 1, 'one candidate: no grouper and no reflector, one judge')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
@@ -267,8 +293,9 @@ class Stages(unittest.TestCase):
         b, v = CFG['_baseline'], cfg['verifier']
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
-        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
-        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 2, 4 + 2 + 2), 'a second judge on each critical batch, beside the grouper and the reflector')
+        # A critical bundle's finder takes the bound angle, whose list feeds the reflector.
+        crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True)
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 2 + 2), 'a second judge on each critical batch, beside the grouper and the reflector its bounds feed')
         self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
         (lo, hi), (clo, chi) = plain[4], crit[4]
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')

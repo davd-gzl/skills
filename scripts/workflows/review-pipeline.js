@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finder on skills/review-finder/SKILL.md, framings A then B and the catalog, craft on the full scope; bound finders on the critical preset; claims and page each in its own, on the full scope or where the user names +claims' },
-    { title: 'Verify', detail: 'once every finder returns, the grouper groups the candidates naming one defect while the reflector turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; judges on skills/review-judge/SKILL.md take the grouped candidates once the grouper returns, and the reflector\'s in a second wave beside them, one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'once every finder returns, the grouper groups the candidates naming one defect while the reflector, only where the finders left a thin cell or a bound or a touched section\'s catalog lines are asked, turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; judges on skills/review-judge/SKILL.md take the grouped candidates once the grouper returns, and the reflector\'s in a second wave beside them, one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -42,7 +42,7 @@ export const meta = {
 //                   never from the corpus, handed beside the folder skill
 //   user_words      the user's own words asking for the review, verbatim, set by the master: every prompt opens on them
 //   finders_only    true: stop once the finders return and judge nothing, returning their candidates
-//   skip_judges     true: run the finders, the grouper and the reflector, judge nothing, and return every candidate unjudged
+//   skip_judges     true: run the finders, the grouper and the reflector, each where it runs, judge nothing, and return every candidate unjudged
 //   only_finders    the labels of the finders to run, a measurement rerun of some of them; absent, every finder runs
 //   judge_from      {<job>: <the object candidates/find-<job>.json holds>}: no finder launches, each takes its saved
 //                   result, and the grouper, the reflector and the judges run over them, on a run with the same packing
@@ -925,7 +925,8 @@ const unjudged = mode => {
       ...(c.disclosure === true ? { disclosure: true } : {}), ...(c.disclosure === true && held ? {} : { summary: c.summary }), ...(c.catalog_line ? { catalog_line: c.catalog_line } : {}) })) }
 }
 if (A.finders_only === true) return unjudged('finders_only')
-// Two fresh agents read the finders' union at once. The grouper, per Group in skills/review-judge/SKILL.md, only groups
+// Two fresh agents read the finders' union at once, each where it has work: the grouper over two candidates or more,
+// the reflector where it has input, per REFLECT_INPUT below. The grouper, per Group in skills/review-judge/SKILL.md, only groups
 // the candidates naming one defect, and the judges start on its answer. The reflector, per Reflect there: each lead and
 // each unfinished cell it reads as real becomes a candidate with the check that settles it, and the completeness
 // question adds its own, each catalog line of the touched sections that no candidate covers asked of the changed code;
@@ -947,7 +948,11 @@ const GROUPING = cands.length < 2 ? Promise.resolve({ groups: [] }) : agent(`${c
 You are the grouper of this round: do *Group* in your skill and nothing else, no verdict, no run and no candidate of your own. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}:
 ${listed}
 Write the object you return, as JSON, to ${A.round_dir}/verdicts/group.json.`, withRunsOn({ label: 'group', phase: 'Verify', schema: GROUP, ...stageOpts('verifier') })).catch(() => null)
-const REFLECTING = agent(`${common('verifier', { who: 'reflect' })}
+// No reflector runs where it has nothing to read: no thin cell, whatever left it thin, no bound a finder listed and no
+// catalog line of a touched section the angles ask.
+const REFLECT_INPUT = THIN.length + BOUNDS.length + CATALOG_LINES.length
+if (!REFLECT_INPUT) log('reflect: skipped, the finders left no thin cell and no bound, and no catalog line of a touched section is asked')
+const REFLECTING = !REFLECT_INPUT ? Promise.resolve(null) : agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
 ${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Then answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)

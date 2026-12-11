@@ -260,9 +260,11 @@ REVIEW_SET_CALLS = ('./scripts/review-set.sh', 'scripts/review-set.sh', './skill
                     'skills/scripts/review-set.sh')
 
 
-def _runs_review_set(cmd):
+def _runs_review_set(cmd, cwd=None):
     """The line is the workspace's review-set.sh alone, its output whole: no other command, redirect or substitution,
-    and the script named as the workspace serves it, so no other program's output reads as the set it printed."""
+    and the script named as the workspace serves it, a relative name read from the call's cwd, so no other program's
+    output reads as the set it printed. A --help call prints the script's header, never a set, as _review_starts skips
+    one."""
     line = cmd.strip()
     if not line or re.search(r'&&|\|\||[;|&\n<>`$()]', line):
         return False
@@ -270,9 +272,13 @@ def _runs_review_set(cmd):
         t = shlex.split(line)
     except ValueError:
         return False
+    if {'-h', '--help'} & set(t[1:]):
+        return False
     here = root().resolve()
-    return t[0] in REVIEW_SET_CALLS or (os.path.isabs(t[0]) and Path(t[0]).resolve() in
-                                        (here / 'scripts' / 'review-set.sh', here / 'skills' / 'scripts' / 'review-set.sh'))
+    if not (t[0] in REVIEW_SET_CALLS or os.path.isabs(t[0])):
+        return False
+    return (Path(cwd or here) / t[0]).resolve() in (here / 'scripts' / 'review-set.sh',
+                                                    here / 'skills' / 'scripts' / 'review-set.sh')
 
 
 def _printed_targets(block):
@@ -329,7 +335,7 @@ def review_ai_targets(rows):
                 held[target] = _stamp(e)
                 ended.discard(target)
             elif rest:
-                found, ended = found if found is not None else set(), set()
+                found = found if found is not None else set()
             elif 'all' in led:
                 every, ended = _stamp(e), set()
         content = (e.get('message') or {}).get('content')
@@ -338,12 +344,14 @@ def review_ai_targets(rows):
                 continue
             if e.get('type') == 'user' and b.get('type') == 'tool_result' and b.get('tool_use_id') in sets - refused \
                     and found is not None:
-                found |= _printed_targets(b)
+                printed = _printed_targets(b)
+                found |= printed
+                ended -= printed
             if e.get('type') != 'assistant' or b.get('type') != 'tool_use' or b.get('name') != 'Bash' \
                     or b.get('id') in refused:
                 continue
             cmd = str((b.get('input') or {}).get('command', ''))
-            if found is not None and _runs_review_set(cmd):
+            if found is not None and _runs_review_set(cmd, e.get('cwd')):
                 sets.add(b.get('id'))
             for t, ai in _review_starts(cmd):
                 if not ai:

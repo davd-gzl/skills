@@ -267,11 +267,17 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post5, intent, listed[0], result('s1', 'o/r#5', err=True), start('o/r#5'), 'hi'), 2,
                          'a review-set call that failed')
         for other in ('echo review-set.sh', './scripts/review-set.sh o/r; echo o/r#5', 'cd x && ./scripts/review-set.sh o/r',
-                      '/tmp/review-set.sh o/r', './scripts/review-set.sh o/r > out', 'bash ./scripts/review-set.sh o/r'):
+                      '/tmp/review-set.sh o/r', './scripts/review-set.sh o/r > out', 'bash ./scripts/review-set.sh o/r',
+                      './scripts/review-set.sh --help'):
             self.assertEqual(self.posts(post5, intent, call(other, 's1'), result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 2,
                              f'{other!r}: no output but the workspace script\'s own, run alone, gives a set')
         self.assertEqual(self.posts(post5, intent, call(f'{self.root}/skills/scripts/review-set.sh o/r', 's1'),
                                     result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 0, 'the script by its absolute path')
+        (self.root / 'elsewhere' / 'scripts').mkdir(parents=True)
+        self.assertEqual(self.posts(post5, intent, {**call('./scripts/review-set.sh o/r', 's1'),
+                                                    'cwd': str(self.root / 'elsewhere')},
+                                    result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 2,
+                         'a relative name run from another tree\'s cwd')
         for typed_ in ('/ws:review ai 7', '/ws:review ai please'):
             self.assertEqual(self.posts(post5, typed_, *listed, start('o/r#5'), 'hi'), 0,
                              f'{typed_!r}: what the session found and started decides, never the shape of the words')
@@ -291,6 +297,13 @@ class PublishWords(GateCase):
         both = [listed[0], result('s1', 'o/r#4\no/r#5\n')]
         self.assertEqual(self.posts(post5, intent, *both, start('o/r#4'), '/ws:review ai prs of bob', start('o/r#5'),
                                     'hi'), 0, 'a second intent keeps the set the first one printed')
+        self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), '/ws:review o/r#5', '/ws:review ai prs of bob',
+                                    start('o/r#5', 't2'), 'hi'), 2, 'a second intent keeps what a review without ai ended')
+        self.assertEqual(self.posts(post5, '/ws:review ai all', '/ws:review o/r#5', '/ws:review ai prs of bob',
+                                    start('o/r#5'), 'hi'), 2, 'and so after a bare all')
+        self.assertEqual(self.posts(post5, intent, *listed, '/ws:review o/r#5', '/ws:review ai prs of bob',
+                                    call('./skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5'),
+                                    start('o/r#5'), 'hi'), 0, 'a set the later intent printed holds it again')
         self.assertEqual(self.posts(post5, intent, listed[0], '/ws:review all', listed[1], start('o/r#5'), 'hi'), 2,
                          'a set printed after review all without ai gives nothing, and reading it raises nothing')
         self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), start('o/r#5', 't2', ai=''), 'hi'), 2,

@@ -177,7 +177,8 @@ the workspace `AGENTS.md` adds:
   `skills/commands/ws/fix.md`, overriding the `Still waits` column of
   *Standing words* in the workspace `AGENTS.md` for that one merge. A
   condition that file names failing holds what has not yet gone and goes to
-  the user.
+  the user, save the push and the pull request that file's `fix_push_repos`
+  bullet lets past its one hold; the merge still waits for `merge`.
 - A `post` covers the push hosting what its draft links: the push first, then
   the publish, the text shown in the reply that named them. A `push` posts
   nothing that waits for `post`, a new pull request no standing word opens

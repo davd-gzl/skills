@@ -14,7 +14,7 @@ A post or a push waits for its word, the post through `./scripts/post-review.sh 
 
 - `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
 - `quick`: an alias of `lean light`.
-- `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
+- `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`; the judges, the reflector and a hot bundle step from it, per *Judging* in `skills/review.md`.
 - `mistral`: a twin of each finder over a bundle and a second judge on every hot batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
 - `light` or `heavy`: the importance, the round's preset, how many lines one finder reads, `standard` unless named.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user, but a disclosure on a repository the consumer's `disclosure_in_review` lists, which the draft carries per *Disclosures and older defects* in `skills/review.md`.

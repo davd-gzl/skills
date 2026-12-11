@@ -153,9 +153,9 @@ test('on a critical bundle B also checks the bounds against the catalog, and eac
   assert.deepEqual(finds(shipped).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined], ['find:pkg:mistral-AB-lines+removed+reach', 'mistral-large-4-0']], 'one finder a bundle takes one twin')
   const hot = await go(nargs({ risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }), ans())
   assert.deepEqual(finds(hot).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'],'a hot file is critical; no cross-family model, no extra finder')
-  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['high', 'high'], 'critical code runs at finder.effort like the rest')
+  assert.deepEqual(finds(hot).map(c => c.opts.effort), ['xhigh', 'xhigh'], 'critical code runs a step over finder.effort')
   const word = SHIPPED(); word.finder.effort = 'xhigh'
-  assert.deepEqual(finds(await go(nargs({ stages: word, ...HOT_A }), ans())).map(c => c.opts.effort), ['xhigh'], 'the effort word reaches every finder')
+  assert.deepEqual(finds(await go(nargs({ stages: word, ...HOT_A }), ans())).map(c => c.opts.effort), ['xhigh'], 'the effort word reaches every finder, a hot one held at xhigh')
   const plain = await go(nargs({ sections, catalog: '/s/catalog.md' }), ans())
   assert.match(plain.by('find:pkg:A-lines+removed+catalog')[0].prompt, /- a cap one path skips/, 'a bundle off the critical path gets the catalog too')
   const light = await go(nargs({ stages: SHIPPED(), preset: 'light', sections, catalog: '/s/catalog.md' }), ans())
@@ -704,10 +704,27 @@ test('finder.bundle_lines as a map takes the finder model\'s count, else its def
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
-  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false, cut: [] }])
+  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'xhigh', second_judge: false, cut: [] }])
+  assert.deepEqual(r.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh' }, 'each stage\'s rung, for the plan')
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)
+})
+
+test('the effort ladder: the word is the finder\'s, a judge never under verifier.effort, the reflector a step over the word, a hot bundle a step up, xhigh the top; effort_steps moves a rung', async () => {
+  const at = async (word, more = {}) => { const s = SHIPPED(); s.finder.effort = word; Object.assign(s, more)
+    const r = await go(nargs({ plan_only: true, stages: s }), ans()); return r.result.efforts }
+  assert.deepEqual(await at('medium'), { finder: 'medium', judge: 'high', judge_critical: 'xhigh', reflect: 'high' })
+  assert.deepEqual(await at('high'), { finder: 'high', judge: 'high', judge_critical: 'xhigh', reflect: 'xhigh' })
+  assert.deepEqual(await at('xhigh'), { finder: 'xhigh', judge: 'xhigh', judge_critical: 'xhigh', reflect: 'xhigh' })
+  assert.deepEqual(await at('high', { effort_steps: { reflect: 0, critical: 0 } }), { finder: 'high', judge: 'high', judge_critical: 'high', reflect: 'high' })
+  assert.deepEqual(await at('max'), { finder: 'max', judge: 'max', judge_critical: 'max', reflect: 'max' }, 'a step never lowers a rung over xhigh')
+  const docs = SHIPPED(); docs.finder.effort = 'xhigh'
+  const none = await go(nargs({ plan_only: true, stages: docs, file_lines: { 'docs/adr/x.md': 30 } }), ans())
+  assert.deepEqual(none.result.efforts, { finder: 'high', judge: 'high', judge_critical: 'high', reflect: 'high' }, 'a change with no code holds every stage at high')
+  const hot = SHIPPED(); hot.finder.effort = 'medium'
+  const r = await go(nargs({ stages: hot, ...HOT_A }), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual([...finds(r).map(c => c.opts.effort), ...r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.opts.effort)], ['high', 'xhigh'], 'a hot bundle on medium: its finder at high, its judge at xhigh')
 })
 
 test('a finder\'s leads and a shallow finder\'s cells go to the thin cells; no second wave runs', async () => {
@@ -721,11 +738,11 @@ test('each finder, judge and the reflector launches with a label ending on the m
   const one = { 'find#1': { candidates: [cand()], unfinished: [], leads: [lead('pkg/a.go', 'q')] }, 'judge*': echo('CONFIRMED') }
   const runsOn = c => `@${(c.opts.model || 'claude-opus-5-5').replace(/^claude-/, '')}/${c.opts.effort}`
   const r = await go(nargs({ model: 'claude-opus-5-5' }), ans(one))
-  assert.deepEqual(r.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@opus-5-5/high', 'reflect@opus-5-5/high'])
+  assert.deepEqual(r.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@opus-5-5/high', 'reflect@opus-5-5/xhigh'])
   for (const c of r.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
   const stages = CFG(); stages.verifier = { ...stages.verifier, model: 'claude-sonnet-5-0' }
   const own = await go(nargs({ model: 'claude-opus-5-5', stages }), ans(one))
-  assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/high'])
+  assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/xhigh'])
   for (const c of own.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
 })
 
@@ -741,11 +758,11 @@ const critical = (second, settle) => (p, o) => {
   return echo('CONFIRMED')(p)
 }
 
-test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge at verifier.effort_critical; without it none', async () => {
+test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge a step up the effort ladder; without it none', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))
   assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
-    ['judge:a.go:A-lines+removed', undefined, 'high'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
+    ['judge:a.go:A-lines+removed', undefined, 'xhigh'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
   assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
   assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'a bundle off the critical path takes none')
   assert.equal(judges(await go(nargs({ stages: CFG(), ...HOT }), critical('CONFIRMED'))).length, 1, 'no cross-family model, no second judge')

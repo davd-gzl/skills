@@ -722,6 +722,10 @@ def _gh_verb(t):
         if t[i] in ('-R', '--repo', '--hostname'):
             i += 2
             continue
+        # The joined forms, `--repo=x` and `-Rx`, carry their value in the same word.
+        if t[i].startswith(('--repo=', '--hostname=')) or (t[i].startswith('-R') and len(t[i]) > 2):
+            i += 1
+            continue
         rest.append(t[i])
         i += 1
     return rest
@@ -925,6 +929,34 @@ def _pr_argument(t):
     return m.group(1) if m else None
 
 
+def _body_edit_target(t, line=''):
+    """The one `owner/repo#n` a `gh issue edit <n> -R <owner/repo>` that sets only the body acts on, else None. It
+    walks the raw tokens as gh does: --body, -b, --body-file, -F, -R and --repo each take the next token whatever it
+    is, so a flag word given as a body hides nothing; any other flag, a second target, a URL or another host is None.
+    The tokens no longer show quoting, so a line with anything bash could expand or glob into another word is None."""
+    if t[:3] != ['gh', 'issue', 'edit'] or ELSEWHERE.search(re.sub(r'["\'\\]', '', line)) or re.search(r'[{}*?\[~]', line):
+        return None
+    repos, targets, i = [], [], 3
+    while i < len(t):
+        name, eq, value = t[i].partition('=')
+        if name in ('--body', '-b', '--body-file', '-F', '-R', '--repo'):
+            if not eq:
+                if i + 1 >= len(t):
+                    return None
+                value, i = t[i + 1], i + 1
+            if name in ('-R', '--repo'):
+                repos.append(value)
+        elif t[i].startswith('-') and t[i] != '-':
+            return None
+        else:
+            targets.append(t[i])
+        i += 1
+    if len(targets) != 1 or not targets[0].isdigit() or len(repos) != 1 \
+            or not re.fullmatch(r'[\w.-]+/[\w.-]+', repos[0]):
+        return None
+    return f'{norm_repo(repos[0])}#{targets[0]}'
+
+
 def _gh_target(t):
     """The pull request or issue number a gh verb names: its URL, or its first argument that no flag takes."""
     for x in t:
@@ -1097,10 +1129,8 @@ def publish_words(cmd, cwd=None, reviews=None):
                 continue
         if verb in {('pr', 'comment'), ('pr', 'edit'), ('issue', 'comment')} and _drafts_only(t, cwd, cmd):
             continue
-        if verb == ('issue', 'edit') and not _edits_beyond_body(t):
-            repos, number = _gh_repos(t, cwd, cmd), _gh_target(t)
-            if number and repos and all(f'{r}#{number}' in standing_issue_edit() for r in repos):
-                continue
+        if verb == ('issue', 'edit') and _body_edit_target(t, cmd) in standing_issue_edit():
+            continue
         if verb in {('pr', 'create'), ('pr', 'comment'), ('pr', 'review'), ('pr', 'reopen'), ('issue', 'create'),
                     ('issue', 'comment'), ('issue', 'reopen'), ('issue', 'edit'), ('issue', 'lock'), ('issue', 'transfer'),
                     ('release', 'create'), ('release', 'upload'), ('gist', 'create'), ('repo', 'create'), ('repo', 'edit')}:

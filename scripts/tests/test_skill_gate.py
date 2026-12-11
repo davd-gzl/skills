@@ -812,6 +812,16 @@ class PublishWordsEdges(PublishWords):
             self.assertEqual(self.hook(cmd)[0], 0, cmd)
         for cmd in ('gh issue edit 6 -R up/fixes --body-file b.md', 'gh issue edit 5 -R other/repo --body-file b.md',
                     'gh issue edit 5 -R up/fixes --title x', 'gh issue edit 5 -R up/fixes --add-label x',
+                    'gh issue edit 5 6 -R up/fixes -b x', 'gh issue edit 5 -R up/fixes -b x 6',
+                    "gh issue edit 5 '#6' -R up/fixes -b x", 'gh issue edit 5 https://github.com/up/fixes/issues/6 -R up/fixes -b x',
+                    'gh issue edit 5 -b -R https://github.com/up/fixes/issues/6 -R up/fixes',
+                    'gh issue edit 5 -b --hostname 6 -R up/fixes', 'gh issue edit 5 -b x -R up/fixes -R up/fixes',
+                    'GH_HOST=ghe.example gh issue edit 5 -R up/fixes -b x', 'gh --repo=up/fixes issue edit 6 -b x',
+                    'gh --repo=up/fixes issue close 5', 'gh -Rup/fixes issue edit 5 6 -b x',
+                    'gh issue edit 5 -R up/fixes -b $X', "X='x 6'; gh issue edit 5 -R up/fixes -b $X",
+                    'gh issue edit 5 -R up/fixes -b {x,6}', 'gh issue edit 5 -R up/fixes -b *', 'gh issue edit 5 -R up/fixes -b x?',
+                    'gh issue edit 5 -R up/fixes -F $F', 'export G"H_HOST"=ghe.example; gh issue edit 5 -R up/fixes -b x',
+                    'export G\\H_HOST=ghe.example; gh issue edit 5 -R up/fixes -b x', 'source env.sh; gh issue edit 5 -R up/fixes -b x',
                     'gh issue close 5 -R up/fixes', 'gh issue comment 5 -R up/fixes -b x'):
             self.assertEqual(self.hook(cmd)[0], 2, cmd)
 

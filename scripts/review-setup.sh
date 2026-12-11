@@ -646,11 +646,11 @@ for p in [x for x in (main_wt and project_of(main_wt), round_dir and project_of(
     break
 if repo: args['blob_url'] = f'https://github.com/{repo}/blob/{head}'
 # A repository the workspace's workspace.json lists under disclosure_in_review is itself the private tree a disclosure
-# goes to: the runner neither stops on one nor has round assemble refuse it, and the draft carries it. The reviewer's
-# own pull request keeps the hold, since its loop fixes what it finds and writes no draft.
+# goes to: the runner neither stops on one nor has round assemble refuse it, and the draft carries it; the reviewer's
+# own pull request fixes it as any finding.
 try: in_review = json.load(open(os.path.join(os.environ['ROOT'], 'workspace.json'))).get('disclosure_in_review')
 except (OSError, ValueError, AttributeError): in_review = None
-if isinstance(in_review, list) and repo in in_review and own_pr != 'yes': args['disclosure_in_review'] = True
+if isinstance(in_review, list) and repo in in_review: args['disclosure_in_review'] = True
 if os.path.exists(f'{S}/private-names.txt'): args['private_names'] = f'{S}/private-names.txt'
 if catalog: args['catalog'] = os.path.abspath(catalog)
 args['sections'] = json.load(open(f'{S}/sections.json'))

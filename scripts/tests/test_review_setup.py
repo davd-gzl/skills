@@ -496,6 +496,11 @@ class Setup(unittest.TestCase):
         r = self.setup('--repo', 'o/r', '--target', '7', env={'PATH': f'{b}:{os.environ["PATH"]}'})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIs(json.load(open(self.scratch / 'args.json'))['disclosure_in_review'], True)
+        # The reviewer's own pull request takes no hold either: its loop fixes the disclosure on the pull request.
+        r = self.setup('--repo', 'o/r', '--target', '7', '--own-pr', 'yes', env={'PATH': f'{b}:{os.environ["PATH"]}'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['own_pr'], True)
+        self.assertIs(json.load(open(self.scratch / 'args.json'))['disclosure_in_review'], True)
 
     def test_an_early_exit_leaves_no_forge_read_running(self):
         # A forge whose pull request matches the head, so both background reads start, and whose every other call hangs;

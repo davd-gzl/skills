@@ -356,6 +356,13 @@ class Stages(unittest.TestCase):
         word = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, efforts={'judge': 'xhigh', 'finders': ['xhigh', 'high']})
         self.assertEqual(word[0][1][2], 'xhigh'); self.assertEqual(word[0][0][2], 'xhigh x1, high x1', 'each finder at its own rung')
         self.assertGreater(word[2], plain[2], 'a judge over the measured high is priced over it')
+        # The second judges run at the judge line, never judge_hot: the cell counts them there, and their output scales with it.
+        self.assertEqual(crit[0][1][2], 'high x4, xhigh x2', 'two cold first judges and the two second judges at high, the two critical ones at xhigh')
+        hot = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True,
+                         efforts={'judge': 'xhigh', 'judge_critical': 'xhigh'})
+        self.assertEqual(hot[0][1][2], 'xhigh', 'every judge, the second ones included, at xhigh')
+        self.assertEqual(hot[2] - plain[2], round(jo * fo('xhigh') / fo('high') + jo / 2 * fo('xhigh') / fo('high')) - jo,
+                         'the second judges priced at the judge line too')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

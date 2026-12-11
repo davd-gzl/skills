@@ -620,7 +620,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # A stage's efforts as one cell: the one rung, or each with its count, the given one where the stage runs nobody.
     mix = lambda es, none: ', '.join(f'{x} x{es.count(x)}' for x in dict.fromkeys(es)) if len(set(es)) > 1 else (es[0] if es else none)
     j1, c1 = min(n, firsts), min(n, firsts, crit)
-    v_effort = mix([ve] * (j1 - c1) + [ec] * c1, ve)
+    # The second judges, which the model cell counts beside the first, run at the runner's judge line, never judge_hot.
+    v_effort = mix([ve] * (j1 - c1) + [ec] * c1 + [ve] * (min(n, seconds) if n else 0), ve)
     xfm = (cfg.get('cross_family') or {}).get('model')
     # The runner skips the grouper under two candidates, and the reflector where the finders leave it nothing to read.
     # Of its input the plan sees a touched section's catalog lines and the bounds a finder with the bound angle lists, so
@@ -644,7 +645,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # model, reads those critical candidates once more. Each finder is priced at its own rung.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
     first = jo * (1 - share) * fo(ve) / fo('high') + jo * share * fo(ec) / fo('high')
-    second = jo * reread
+    # The second judge runs at the judge line, the runner's JUDGE_EFFORT(false), so its output scales as a cold judge's.
+    second = jo * reread * fo(ve) / fo('high')
     per = [round(sum(fo(x) for x in fe) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)
     eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))

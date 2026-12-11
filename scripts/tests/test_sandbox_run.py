@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sandbox-run.sh: the command sees its tree and nothing beside it, writes nothing that outlives it, and keeps its exit status."""
-import hashlib, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
+import fcntl, hashlib, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
 from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPT = str(ROOT / 'scripts' / 'sandbox-run.sh')
@@ -216,23 +216,42 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(self.sh('mkdir -p /tmp/l/x && chmod 500 /tmp/l; exit 7', SANDBOX_BIN=str(mark.parent)).returncode, 7)
         self.assertEqual(list(STATE.glob(f'tmp.*/bin/{mark.name}')), [])
 
-    def test_no_cache_is_removed_however_old(self):
-        # Another key's cache, named as the script names one and a year old, and a recent one: each keeps a
-        # writable file, which a plain rm -rf would take, and a read-only one, which only a chmod first would.
+    def test_a_cache_unused_for_three_days_is_swept_and_a_recent_one_and_the_runs_own_stay(self):
+        # Another key's cache, named as the script names one, and a recent one, each keeping a read-only directory
+        # that only a chmod first lets rm take. 3.5 days for the stale one, so a sweep counting whole days past
+        # three would keep it. The low-disk sweep is off, so the disk this runs on decides nothing.
         stale, recent = (STATE / 'gocache' / hashlib.sha256(f'{self.d}\n{n}'.encode()).hexdigest()[:40] for n in ('stale', 'recent'))
         own = STATE / 'gocache' / hashlib.sha256(f'{self.tree}\n'.encode()).hexdigest()[:40]
-        for c, days in ((stale, 365), (recent, 2.5), (own, 5)):
-            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500); (c / 'zz').write_text('x')
+        for c, days in ((stale, 3.5), (recent, 2.5), (own, 5)):
+            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500)
             os.utime(c, (time.time() - days * 86400,) * 2)
+        # A test can take the read bit off its own cache, which the run opens to hold its lock.
+        own.chmod(0o300)
         try:
-            self.assertEqual(self.sh('true').returncode, 0)
-            for c in (stale, recent, own):
-                self.assertTrue((c / 'zz').exists() and (c / 'ro' / 'zz').exists(), c)
+            self.assertEqual(self.sh('true', SANDBOX_MIN_FREE_GB='0').returncode, 0)
+            self.assertFalse(stale.exists())
+            for c in (recent, own):
+                self.assertTrue((c / 'ro' / 'zz').exists(), c)
         finally:
             for c in (stale, recent):
                 subprocess.run(['chmod', '-R', 'u+w', str(c)], capture_output=True)
                 shutil.rmtree(c, ignore_errors=True)
-            subprocess.run(['chmod', '-R', 'u+w', str(own)], capture_output=True)
+            subprocess.run(['chmod', '-R', 'u+rwx', str(own)], capture_output=True)
+
+    def test_a_floor_that_is_no_whole_number_of_at_most_six_digits_skips_the_low_disk_sweep_and_the_run_goes_on(self):
+        # Another key's cache unused for two hours, and a df reporting no space free: any floor read as a number sweeps it.
+        idle = STATE / 'gocache' / hashlib.sha256(f'{self.d}\nidle'.encode()).hexdigest()[:40]; idle.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, idle, True)
+        stub = self.d / 'stub'; stub.mkdir()
+        (stub / 'df').write_text('#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "stub 0 0 0 0% /"\n')
+        (stub / 'df').chmod(0o755)
+        for v in ('abc', '1.5', '1234567'):
+            with self.subTest(v=v):
+                os.utime(idle, (time.time() - 2 * 3600,) * 2)
+                r = self.sh('echo ran', SANDBOX_MIN_FREE_GB=v, PATH=f'{stub}:{os.environ["PATH"]}')
+                self.assertEqual((r.returncode, r.stdout), (0, 'ran\n'), r.stderr)
+                self.assertIn('SANDBOX_MIN_FREE_GB is not a whole number of at most six digits', r.stderr)
+                self.assertTrue(idle.is_dir())
 
     def test_a_read_only_named_executable_keeps_its_mode(self):
         self.tools('named'); tool = self.d / 'named' / 'named-tool'; tool.chmod(0o555)
@@ -289,9 +308,14 @@ class Root(unittest.TestCase):
         self.d = pathlib.Path(tempfile.mkdtemp(prefix='sandbox-root-test-', dir=pathlib.Path.home() / '.cache')).resolve()
         self.addCleanup(lambda: (subprocess.run(['chmod', '-R', 'u+rwx', str(self.d)]), shutil.rmtree(self.d, True)))
 
-    def run_in(self, script, tree, cwd):
-        env = {k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}
-        return subprocess.run([str(script), str(tree), '--', 'sh', '-c', 'echo ok'], capture_output=True, text=True, cwd=cwd, env=env)
+    def env(self, **extra):
+        # Git stops its search at the test's directory: a home kept as a checkout would key each tree on that
+        # checkout's commit, never the empty one these tests hash.
+        return {**{k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}, 'GIT_CEILING_DIRECTORIES': str(self.d), **extra}
+
+    def run_in(self, script, tree, cwd, **extra):
+        return subprocess.run([str(script), str(tree), '--', 'sh', '-c', 'echo ok'], capture_output=True, text=True, cwd=cwd,
+                              env=self.env(**extra))
 
     def test_no_workspace_runs_nothing(self):
         tree = self.d / 'tree'; tree.mkdir()
@@ -331,6 +355,62 @@ class Root(unittest.TestCase):
         r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d)
         self.assertEqual(r.stdout, 'ok\n', r.stderr)
         self.assertTrue((ws / '.worktrees' / 'sandbox').is_dir())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_a_cache_marked_in_the_future_counts_as_unused(self):
+        # The sandbox owns its cache's mtime: a run can set it a century ahead, past every -mmin test.
+        ws = self.d / 'ws'; (ws / 'scripts').mkdir(parents=True)
+        (ws / 'scripts' / 'sandbox-run.sh').symlink_to(SCRIPT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        ahead = ws / '.worktrees' / 'sandbox' / 'gocache' / 'ahead'; ahead.mkdir(parents=True)
+        os.utime(ahead, (time.time() + 100 * 365 * 86400,) * 2)
+        # Floor 0 turns the low-disk sweep off, so the three-day sweep alone removes it.
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, SANDBOX_MIN_FREE_GB='0')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertFalse(ahead.exists())
+
+    @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
+    def test_a_short_disk_sweeps_caches_unused_for_an_hour_oldest_first_and_never_the_runs_own_or_a_held_one(self):
+        ws = self.d / 'ws'; (ws / 'scripts').mkdir(parents=True)
+        (ws / 'scripts' / 'sandbox-run.sh').symlink_to(SCRIPT)
+        tree = ws / '.worktrees' / 'tree'; tree.mkdir(parents=True)
+        cache = ws / '.worktrees' / 'sandbox' / 'gocache'
+        own = cache / hashlib.sha256(f'{tree}\n'.encode()).hexdigest()[:40]
+        # Hours since each cache's last use: the run's own is the oldest, so only its key keeps it.
+        hours = {own: 5, cache / 'a': 4, cache / 'b': 3, cache / 'c': 2, cache / 'recent': 0.5}
+        for c, h in hours.items():
+            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500)
+            os.utime(c, (time.time() - h * 3600,) * 2)
+        # A df whose free space is 6 GiB less 1 GiB per cache left, so each removal frees 1 GiB.
+        stub = self.d / 'bin'; stub.mkdir()
+        (stub / 'df').write_text(f'#!/bin/sh\nn=$(ls {cache} | wc -l)\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
+                                 'echo "stub 0 0 $(( (6 - n) * 1048576 )) 0% /"\n')
+        (stub / 'df').chmod(0o755)
+        path = f'{stub}:{os.environ["PATH"]}'
+        # 1 GiB free under a 2 GiB floor: the oldest other cache goes, which brings the disk to the floor.
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, SANDBOX_MIN_FREE_GB='2')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted([own.name, 'b', 'c', 'recent']))
+        # A sandbox still running on another tree, its cache marked days ago, as a long test run leaves it.
+        busy = ws / '.worktrees' / 'busy'; busy.mkdir()
+        held = cache / hashlib.sha256(f'{busy}\n'.encode()).hexdigest()[:40]
+        running = subprocess.Popen([str(ws / 'scripts' / 'sandbox-run.sh'), str(busy), '--', 'sleep', '30'], env=self.env(SANDBOX_MIN_FREE_GB='0'),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(running.wait); self.addCleanup(running.terminate)
+        while True:
+            if held.is_dir():
+                fd = os.open(held, os.O_RDONLY)
+                try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock(fd, fcntl.LOCK_UN)
+                except BlockingIOError: break
+                finally: os.close(fd)
+            self.assertIsNone(running.poll(), 'the busy sandbox ended before it held its cache')
+            time.sleep(0.05)
+        os.utime(held, (time.time() - 4 * 86400,) * 2)
+        # Under a 9 GiB floor every other cache unused for an hour goes, but the one the running sandbox holds,
+        # which four days put in reach of both sweeps.
+        r = self.run_in(ws / 'scripts' / 'sandbox-run.sh', tree, self.d, PATH=path, SANDBOX_MIN_FREE_GB='9')
+        self.assertEqual(r.stdout, 'ok\n', r.stderr)
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted([own.name, held.name, 'recent']))
 
     @unittest.skipUnless(usable(), 'bwrap cannot create namespaces here')
     def test_an_ancestor_mounting_this_skills_checkout_is_the_workspace(self):

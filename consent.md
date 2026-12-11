@@ -14,19 +14,35 @@ do it and report it after.
 A decision that stays local and can be redone is the agent's, and the work
 carries on: a design default, a name, a shape, a reading of the request, a
 measurement, a draft, a test, the next step the request needs, a run under the
-spend ceiling in `skills/reply.md`. Take the code's own default, else the option
-the agent would recommend, and name it on the `Decided:` line of the reply that
-finishes. Once the steps of Invariant 12 have run, a turn ends on a question to
-the user only for a word or a hold any rule keeps for the user, an unsure read,
-a disclosure and a second objection among them; a permission the harness asks
-or a refusal it, a gate or a hook leaves standing; a ceiling a rule or the task
-sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
-pick costs more than redoing the work; a step that already failed the same
-way on the same input; or a fix loop filling holes in one wide feature,
-where each review finds another hole of the same kind the last round's fixes
-did not close, which ends the turn on the user's opinion of the design
-before another fix of that feature. The tell is a reply closing on
-`say go` or `nothing is applied until you ask` over work that publishes nothing.
+spend ceiling in `skills/reply.md`. Take the entry of the user's decision
+record that covers it, the file the `user_decisions` key of the consumer's
+`workspace.json` names, which the consumer loads into each session, an entry
+scoped to named projects covering no question of another, else the
+code's own default, else the option the agent would recommend, and name it,
+an entry by its id, on the `Decided:` line of the reply that finishes. Once
+the steps of Invariant 12 have run, a turn ends on a question to the user only for a word or a hold
+any rule keeps for the user, an unsure read, a disclosure and a second
+objection among them; a permission the harness asks or a refusal it, a gate
+or a hook leaves standing; a ceiling a rule or the task sets, on spend or on
+rounds; a fact only the user holds; a choice whose wrong pick costs more than
+redoing the work; a step that already failed the same way on the same input;
+or a fix loop filling holes in one wide feature, where each review finds
+another hole of the same kind the last round's fixes did not close, which
+ends the turn on the user's opinion of the design before another fix of that
+feature. A fact, a choice or a design opinion of
+that list ends the turn only where no entry of the record covers it, and the
+user's answer to one goes into the record, per *Where it goes* in
+`skills/authoring.md`. An entry settles a choice, never a word: no publish, no
+model from another provider and no `Upgrade:` line. The tell is a
+reply closing on `say go` or `nothing is applied until you ask` over work that
+publishes nothing.
+A run nobody watches, `autopilot` or the consumer's night run, ends its turn
+on none of that list but a ceiling. It takes a choice, a design opinion and
+a fact the record holds as above, logs each pick no entry covers where the
+consumer's rules log a pick taken without the user, holds every word, hold,
+permission, disclosure, unknown fact and step failed twice the same way where
+those rules send a held step, and carries on with every step none of them
+blocks.
 A word, a fact or a choice the task needs mid-way, or a call the harness
 refused, is held whether or not the user is present: finish every part it does
 not block, then ask them all together in the reply that finishes the work, or

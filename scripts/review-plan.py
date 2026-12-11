@@ -20,7 +20,7 @@ repository's own scripts/workflows/review-pipeline.json, a public file: it saves
 The shape is review-pipeline.js's: no planner; the changed code of the risk table, --risk, cut into bundles of up to
 finder.bundle_lines times the preset's finder.bundle_scale, its tests riding with their code, each bundle read by one finder; claims on full or +claims, one finder
 over the files whose claims change; page in its own; one finder per topic group and per loose topic, each with the
-runner's label; a reflector, grouping the candidates naming one defect; and a judge a bundle, its candidates in file order, a bundle split where its code files
+runner's label; a grouper, grouping the candidates naming one defect, beside a reflector adding what the finders left; and a judge a bundle, its candidates in file order, a bundle split where its code files
 pass verifier.budget_lines, and the cross-family finders' tail cut the same way, each count read from the
 runner's own plan_only return. The master runs
 round assemble and writes the draft and the overview in the session, and the clock counts the draft at
@@ -576,8 +576,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a reflector, then a judge a bundle, its candidates in file order, each run on its own',
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + 1 if n else 0),
+        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a grouper beside a reflector, then a judge a bundle, its candidates in file order, each run on its own',
+         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + (2 if n >= 2 else 1) if n else 0),
     ]
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
@@ -597,10 +597,10 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # spends opening its context and reading its rules, about two fifths of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
     scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
-    # The chain is the finders with their runs, then the judges, which the runner starts only once the reflector returns,
-    # so the reflector and then the slowest judge overlap no finder, then the master's draft, none on an own pull request.
-    # The reflector is priced as reflector_min, else as one more verifier span: an upper bound until a reflector is
-    # measured.
+    # The chain is the finders with their runs, then the judges, which the runner starts once the grouper returns, the
+    # reflector running beside the grouper and its candidates' judges beside the first ones, so the grouper and then the
+    # slowest judge overlap no finder, then the master's draft, none on an own pull request. The grouper is priced as
+    # reflector_min, else as one more verifier span: an upper bound until a grouper is measured.
     minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + b.get('reflector_min', b.get('verifier_min', 15))
                      + b.get('verifier_min', 15)) * scale
                     + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)

@@ -283,6 +283,8 @@ const STEP = (e, n) => {
 }
 const atLeast = (e, floor) => effortRank(e) >= effortRank(floor) ? e : floor
 const WORD = stageOpts('finder').effort
+// A word off the ladder would rank -1, which a step clamps up to low, so a typo would run a hot finder at low unseen.
+if (!EFFORTS.includes(WORD)) throw new Error(`stages.finder.effort: ${JSON.stringify(WORD)} is not one of ${EFFORTS.join(', ')}`)
 // A line's rung: a step from the rung it stands on, or the effort it names.
 const RUNG = (line, from = WORD) => typeof ECFG[line] === 'number' ? STEP(from, ECFG[line]) : ECFG[line]
 // A finder's rung, read off its bundle: a bound or topic finder has none.

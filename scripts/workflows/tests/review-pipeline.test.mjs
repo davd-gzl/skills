@@ -723,6 +723,7 @@ test('the effort block: each agent\'s line, a number a step from the word, a _ho
   assert.deepEqual(await at('high', { finder_hot: 0, judge_hot: 0, reflector: 0 }), e('high', 'high', 'high', 'high'), 'each line at 0 runs at the word')
   assert.deepEqual(await at('low', { judge_min: 'low', judge: -1, reflector: 'xhigh', grouper: 'low' }), e('low', 'low', 'medium', 'xhigh', 'low'), 'a word fixes a line, a floor of low lets the judges down')
   assert.deepEqual(await at('high', { judge: 'medium', judge_min: 'medium', judge_hot: 'max' }), e('high', 'medium', 'max', 'xhigh'), 'each line on its own')
+  await assert.rejects(at('xhihg'), /stages\.finder\.effort: "xhihg" is not one of low, medium, high, xhigh, max/, 'a misspelt word fails rather than stepping to low')
   await assert.rejects(at('high', { judge: 'hgih' }), /stages\.effort\.judge: "hgih" is neither a whole step nor one of low, medium, high, xhigh, max/)
   for (const old of [s => { s.effort_steps = { reflect: 0 } }, s => { s.verifier.effort = 'xhigh' }]) {
     const s = SHIPPED(); old(s)

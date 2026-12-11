@@ -45,7 +45,9 @@ reviewed=$(
       | sed -nE 's#.*github\.com/([^/]+)/([^/]+)/pull/([0-9]+).*#\1/\2\#\3#p' || true
     # A slug directory, `<n>-<words>`, records a round whatever it holds, as review-start.sh reads it, at any depth of
     # a tree that is the repository's: the reviews/ of the project whose checkout has a remote on it, or one whose
-    # README.md links it, as review-start.sh writes one. Elsewhere it counts where one of its files names the repository.
+    # README.md links it, as review-start.sh writes one, unless it names only another repository's pull request of that
+    # number, since a checkout may serve several. Elsewhere it counts where one of its files names that pull request.
+    R=${REPO//./\\.}
     P=""
     for c in projects/*/checkout; do
       git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$REPO([.]git)?$" 'tolower($2) ~ r {f = 1} END {exit !f}' \
@@ -57,7 +59,12 @@ reviewed=$(
       find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' ! -regex '.*/[0-9]+-[0-9a-f]{7,40}' \
         | while read -r d; do
             n=${d##*/}; n=${n%%-*}
-            if [ -n "$own" ] || grep -rqiF -e "github.com/$REPO/" -e "$REPO#" "$d"; then echo "$REPO#$n"; fi
+            if grep -rqiE -e "github\.com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then
+              echo "$REPO#$n"
+            elif [ -n "$own" ] && ! grep -rqiE -e "github\.com/[^/]+/[^/]+/pull/$n([^0-9]|$)" \
+                   -e "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#$n([^0-9]|$)" "$d"; then
+              echo "$REPO#$n"
+            fi
           done || true
     done
   } | tr '[:upper:]' '[:lower:]' | sort -u
@@ -66,7 +73,7 @@ reviewed=$(
 ME=$(gh api user --jq .login) || exit 1
 ME=${ME,,}
 open=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq \
-  '.[] | [.number, (.user.login | ascii_downcase), .user.type, .draft, .author_association, .base.repo.full_name,
+  '.[] | select(.user != null) | [.number, (.user.login | ascii_downcase), .user.type, .draft, .author_association, .base.repo.full_name,
           (.title | gsub("[\t\n]"; " "))] | @tsv') || exit 1
 
 # A target prints as the forge spells its repository, so review-start.sh reuses the worktree a run made before.
@@ -84,7 +91,7 @@ while IFS=$'\t' read -r n login type draft assoc full title; do
   esac
   grep -qxF "${t,,}" <<<"$reviewed" && { drop "a round in the workspace's review trees names it"; continue; }
   # Its stderr carries a hint per call, which would bury the drop lines; a failed read still exits 1.
-  mine=$(gh api --paginate "repos/$REPO/pulls/$n/reviews" --jq "[.[] | select(.user.login | ascii_downcase == \"$ME\")] | length" \
+  mine=$(gh api --paginate "repos/$REPO/pulls/$n/reviews" --jq "[.[] | select(.user.login // \"\" | ascii_downcase == \"$ME\")] | length" \
     2>/dev/null | awk '{s += $1} END {print s + 0}') || { echo "review-set: reading the reviews of $t failed" >&2; exit 1; }
   [ "$mine" -eq 0 ] || { drop "the user reviewed it on the forge"; continue; }
   echo "$t"

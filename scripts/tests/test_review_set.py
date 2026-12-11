@@ -96,6 +96,26 @@ class ReviewSet(unittest.TestCase):
         for n in (14, 16):
             self.assertIn(f'drop o/r#{n}: a round', err)
 
+    def test_a_slug_naming_another_repositorys_pull_request_is_no_round_of_this_one(self):
+        tree = self.ws / 'projects' / 'q' / 'checkout' / 'reviews'
+        tree.mkdir(parents=True)
+        (tree / 'README.md').write_text('# Reviews\n\nReview rounds on [o/r](https://github.com/o/r).\n')
+        (tree / '18-w').mkdir()
+        (tree / '18-w' / 'overview.md').write_text('PR: [x/y#18](https://github.com/x/y/pull/18)\n')
+        (tree / '19-v').mkdir()
+        (tree / '19-v' / 'overview.md').write_text('PR: [x/y#19](https://github.com/x/y/pull/19), redone in o/r#19\n')
+        other = self.ws / 'projects' / 'p' / 'reviews' / '17-z'
+        other.mkdir(parents=True)
+        (other / 'overview.md').write_text('PR: [x/y#17](https://github.com/x/y/pull/17), see '
+                                           'https://github.com/o/r/blob/main/a.go and o/r#170\n')
+        rc, kept, err = self.run_set([pull(n, 'a') for n in (17, 18, 19)])
+        self.assertEqual((rc, kept), (0, ['o/r#17', 'o/r#18']), 'a link to the repository names none of its numbers')
+        self.assertIn('drop o/r#19: a round', err)
+
+    def test_a_pull_request_or_review_with_no_user_drops_nothing_else(self):
+        rc, kept, err = self.run_set([{**pull(1, 'a'), 'user': None}, pull(2, 'a')], {'2': [{'user': None}]})
+        self.assertEqual((rc, kept), (0, ['o/r#2']), err)
+
     def test_a_usage_error_exits_2(self):
         for args in ([], ['o/r', '--author'], ['o/r', 'author1'], ['not a repo']):
             r = subprocess.run([str(SCRIPT), *args], capture_output=True, text=True,

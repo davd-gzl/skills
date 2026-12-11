@@ -463,6 +463,8 @@ def apply(cfg, preset, scope='normal'):
         for k, v in entry.items():
             if not isinstance(v, dict): cfg[k] = v; continue  # a scalar knob of the word, budget_total, sits beside the stages
             cfg[k] = {**cfg.get(k, {}), **v}
+    # The word itself, which runner_plan hands the runner as setup does: the critical preset's second judge reads it.
+    cfg['_preset'] = preset
     return cfg
 
 
@@ -494,6 +496,8 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     args = {'target': 'plan', 'repo': 'plan', 'sha': 'head', 'base_sha': 'base', 'head_worktree': '/plan/head', 'base_worktree': '/plan/base',
             'round_dir': '/plan/round', 'scratch': '/plan/work', 'diff_file': '/plan/diff.md', 'diff_file_blank': '/plan/diff-blank.md',
             'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
+            # The preset, as setup hands it: the runner's SECOND_ON takes a second judge on every batch under critical.
+            **({'preset': cfg['_preset']} if cfg.get('_preset') else {}),
             # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
             **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
             'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
@@ -620,9 +624,17 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # A stage's efforts as one cell: the one rung, or each with its count, the given one where the stage runs nobody.
     mix = lambda es, none: ', '.join(f'{x} x{es.count(x)}' for x in dict.fromkeys(es)) if len(set(es)) > 1 else (es[0] if es else none)
     j1, c1 = min(n, firsts), min(n, firsts, crit)
-    # The second judges, which the model cell counts beside the first, run at the runner's judge line, never judge_hot.
-    v_effort = mix([ve] * (j1 - c1) + [ec] * c1 + [ve] * (min(n, seconds) if n else 0), ve)
-    xfm = (cfg.get('cross_family') or {}).get('model')
+    # The second judges, which the model cell counts beside the first, run at the runner's judge line, never judge_hot,
+    # as run-local reads it on the cross-family harness: one other than claude takes the lowest variant its profile lists
+    # at or above that line, else its top one, as variantFor does; claude, or no variant listed, the line itself.
+    xf = cfg.get('cross_family') or {}; xv = xf.get('variants') or []
+    ladder = ['low', 'medium', 'high', 'xhigh', 'max']
+    takes_effort = (xf.get('harness') or ('claude' if str(xf.get('model') or '').startswith('claude-') else None)) == 'claude'
+    se = ve if takes_effort or not xv or ve not in ladder else next(
+        (x for x in xv if x in ladder and ladder.index(x) >= ladder.index(ve)), xv[-1])
+    se = se if se in ladder else ve
+    v_effort = mix([ve] * (j1 - c1) + [ec] * c1 + [se] * (min(n, seconds) if n else 0), ve)
+    xfm = xf.get('model')
     # The runner skips the grouper under two candidates, and the reflector where the finders leave it nothing to read.
     # Of its input the plan sees a touched section's catalog lines and the bounds a finder with the bound angle lists, so
     # a plan with neither prices no reflector; one a thin cell starts is one agent the projection leaves out.
@@ -645,8 +657,9 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # model, reads those critical candidates once more. Each finder is priced at its own rung.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
     first = jo * (1 - share) * fo(ve) / fo('high') + jo * share * fo(ec) / fo('high')
-    # The second judge runs at the judge line, the runner's JUDGE_EFFORT(false), so its output scales as a cold judge's.
-    second = jo * reread * fo(ve) / fo('high')
+    # The second judge runs at the judge line, the runner's JUDGE_EFFORT(false), as its harness takes it, so its output
+    # scales as a judge's at that rung.
+    second = jo * reread * fo(se) / fo('high')
     per = [round(sum(fo(x) for x in fe) + running * b.get('finder_run_out', 15000)), round(first + second)]
     out = sum(per)
     eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))

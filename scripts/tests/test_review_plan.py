@@ -363,6 +363,17 @@ class Stages(unittest.TestCase):
         self.assertEqual(hot[0][1][2], 'xhigh', 'every judge, the second ones included, at xhigh')
         self.assertEqual(hot[2] - plain[2], round(jo * fo('xhigh') / fo('high') + jo / 2 * fo('xhigh') / fo('high')) - jo,
                          'the second judges priced at the judge line too')
+        # On a harness other than claude the second judges run at the variant their profile lists, high at the top.
+        capped = copy.deepcopy(cfg); capped['cross_family'] = {'model': 'other-large', 'harness': 'opencode', 'variants': ['low', 'medium', 'high']}
+        top = rp.project(capped, 20, None, MAT, 0, 2, bundles=3, critical=(1, 1), reflector=True, efforts={'judge': 'xhigh', 'judge_critical': 'xhigh'})
+        self.assertEqual(top[0][1][2], 'xhigh x4, high x2', 'the second judges at the high variant their harness runs')
+        self.assertEqual(top[2] - plain[2], round(jo * fo('xhigh') / fo('high') + jo / 2) - jo, 'and priced there')
+
+    def test_the_plan_hands_the_runner_the_preset_so_the_critical_preset_s_second_judge_on_every_batch_is_counted(self):
+        cfg = rp.apply(copy.deepcopy(CFG), 'critical'); cfg['cross_family'] = {'model': 'xf-model'}
+        risk = {'files': [{'path': 'pkg/a.go', 'kind': 'code', 'tier': 'cold', 'added': 10, 'deleted': 0}], 'hot': [], 'warm': [], 'cold': ['pkg/a.go']}
+        _, judges, (crit, seconds), _, _ = rp.runner_plan(cfg, None, False, 1, (), risk)
+        self.assertEqual((judges, crit, seconds), (2, 0, 1), 'one cold batch, its second judge counted under the critical preset')
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

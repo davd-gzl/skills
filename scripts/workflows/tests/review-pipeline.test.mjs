@@ -51,7 +51,7 @@ test('a change under the bundle cap is one bundle read by one finder carrying fr
   assert.equal(r.calls.filter(c => c.opts.label === 'planner').length, 0)
   assert.match(finds(r)[0].prompt, /Your framing: What the change does wrong/)
   assert.match(finds(r)[1].prompt, /Your framing: Who the change reaches/)
-  assert.match(finds(r)[0].prompt, /Another finder reads these files with another framing/)
+  assert.match(finds(r)[0].prompt, /Another finder reads these files: walk them whole on your own framing/)
   for (const preset of ['light', 'standard', 'heavy']) {
     const one = await go(nargs({ stages: SHIPPED(), preset }), ans())
     assert.deepEqual(finds(one).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach'], preset)
@@ -131,14 +131,15 @@ test('+claims on the critical preset turns no code finder on', async () => {
   assert.deepEqual(finds(r).filter(c => /^find:pkg:/.test(c.opts.label)).map(c => c.opts.label), [], 'no framing finder')
 })
 
-test('on a critical bundle B also checks the bounds against the catalog, and a cross-family finder on framing A runs that the reflector waits on; elsewhere framing A reads the catalog', async () => {
+test('on a critical bundle B also checks the bounds against the catalog, and each finder has a cross-family twin on its framing that the reflector waits on; elsewhere framing A reads the catalog', async () => {
   const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
   const sections = { sections: [{ name: 'VM', files: ['pkg/a.go'], lines: ['a cap one path skips'] }], unmapped: [] }
   const order = []
   const r = await go(nargs({ stages, critical_path: true, sections, catalog: '/s/catalog.md' }), ans({
     'find:pkg:mistral-A-lines+removed': async () => { await new Promise(res => setTimeout(res, 30)); order.push('xf'); return { candidates: [], unfinished: [], dropped: [SETTLED] } },
     reflect: () => { order.push('reflect'); return { other_bugs: [] } } }))
-  assert.deepEqual(finds(r).map(c => [c.opts.label, c.opts.model]), [['find:pkg:A-lines+removed', undefined], ['find:pkg:B-reach+bounds+catalog', undefined], ['find:pkg:mistral-A-lines+removed', 'mistral-large-4-0']])
+  assert.deepEqual(finds(r).map(c => [c.opts.label, c.opts.model]), [['find:pkg:A-lines+removed', undefined], ['find:pkg:B-reach+bounds+catalog', undefined], ['find:pkg:mistral-A-lines+removed', 'mistral-large-4-0'], ['find:pkg:mistral-B-reach+bounds+catalog', 'mistral-large-4-0']])
+  assert.match(r.by('find:pkg:mistral-B-reach+bounds+catalog')[0].prompt, /Your framing: Who the change reaches[^\n]*also take the bound angle[\s\S]*- a cap one path skips/, 'a twin takes the framing, the bounds and the catalog of the finder it doubles')
   const b = r.by('find:pkg:B-reach+bounds+catalog')[0].prompt
   assert.match(b, /Your framing: Who the change reaches[^\n]*This bundle is on the critical path, so also take the bound angle\. 1\. List under bounds every bound/)
   assert.match(b, /each a question to ask of the changed code[\s\S]*under catalog_line:\n  - VM:\n    - a cap one path skips/)
@@ -146,10 +147,10 @@ test('on a critical bundle B also checks the bounds against the catalog, and a c
   assert.doesNotMatch(r.by('find:pkg:mistral-A-lines+removed')[0].prompt, /a cap one path skips/)
   assert.deepEqual(order, ['xf', 'reflect'], 'the reflector waits for every finder, the cross-family one included')
   const offCritical = await go(nargs({ stages }), ans())
-  assert.deepEqual(finds(offCritical).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:mistral-A-lines+removed'], 'every code bundle takes the cross-family finder')
+  assert.deepEqual(finds(offCritical).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach', 'find:pkg:mistral-A-lines+removed', 'find:pkg:mistral-B-reach'], 'every finder takes a twin')
   const oneXf = SHIPPED(); oneXf.cross_family = { model: 'mistral-large-4-0' }
   const shipped = await go(nargs({ stages: oneXf }), ans())
-  assert.deepEqual(finds(shipped).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined]], 'one finder a bundle takes no cross-family finder')
+  assert.deepEqual(finds(shipped).map(c => [c.opts.label, c.opts.model]), [['find:pkg:AB-lines+removed+reach', undefined], ['find:pkg:mistral-AB-lines+removed+reach', 'mistral-large-4-0']], 'one finder a bundle takes one twin')
   const hot = await go(nargs({ risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }), ans())
   assert.deepEqual(finds(hot).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'],'a hot file is critical; no cross-family model, no extra finder')
   assert.deepEqual(finds(hot).map(c => c.opts.effort), ['high', 'high'], 'critical code runs at finder.effort like the rest')
@@ -201,7 +202,7 @@ test('a cross-family finder that returns nothing after its retry leaves a thin c
   assert.equal(r.by('find:pkg:mistral-A-lines+removed').length, 2, 'it runs once more first')
   const cell = r.result.thin.find(c => /xf/.test(c.unit))
   assert.equal(cell.unit, 'A:xf on mistral-large-4-0')
-  assert.equal(cell.why, 'the cross-family finder on mistral-large-4-0 returned nothing after its retry, 404 model_not_found, so bundle 1 ran without its extra finder')
+  assert.equal(cell.why, 'the cross-family finder on mistral-large-4-0 returned nothing after its retry, 404 model_not_found, so bundle 1 ran without that twin')
   assert.ok(r.logs.some(l => l === `find:pkg:mistral-A-lines+removed: ${cell.why}`), r.logs.join('\n'))
 })
 
@@ -357,7 +358,7 @@ test('candidates the reflector groups as one defect are judged once, the others 
   assert.equal(r.result.confirmed, 1)
 })
 
-test('a cross-family finder returning after the reflector still leaves its unread file on thin', async () => {
+test('a twin that returns last still leaves its unread file on thin, apart from the finder it doubles', async () => {
   const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
   const r = await go(nargs({ stages }), ans({
     'find:pkg:mistral-A-lines+removed': async () => { await new Promise(res => setTimeout(res, 30)); return { candidates: [], unfinished: [], dropped: [SETTLED], walked: ['pkg/a.go'] } },
@@ -366,7 +367,7 @@ test('a cross-family finder returning after the reflector still leaves its unrea
 })
 
 test('under run-local\'s slots the cross-family finders hold none, so the session\'s finders never queue behind them', async () => {
-  // Five bundles of one 300-line file, three finders each; one slot, as run-local.mjs serves parallel().
+  // Five bundles of one 300-line file, two finders and their two twins each; one slot, as run-local.mjs serves parallel().
   const stages = CFG(); stages.cross_family = { model: 'mistral-large-4-0' }
   const file_lines = Object.fromEntries('abcde'.split('').map(d => [`${d}/x.go`, 300]))
   let own = 0, release
@@ -707,18 +708,33 @@ const critical = (second, settle) => (p, o) => {
   return echo('CONFIRMED')(p)
 }
 
-test('where setup keeps the cross-family model each batch takes a second judge on it, a critical one\'s first judge at verifier.effort_critical; without it none', async () => {
+test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge at verifier.effort_critical; without it none', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))
   assert.deepEqual(js.map(c => [nameOf(c.opts), c.opts.model, c.opts.effort]).sort(), [
     ['judge:a.go:A-lines+removed', undefined, 'high'], ['judge:a.go:A-lines+removed:second', 'mistral-large-4-0', 'high']])
   assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
-  assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 2, 'a bundle off the critical path takes one too')
+  assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'a bundle off the critical path takes none')
   assert.equal(judges(await go(nargs({ stages: CFG(), ...HOT }), critical('CONFIRMED'))).length, 1, 'no cross-family model, no second judge')
   const one = SHIPPED(); one.cross_family = { model: 'mistral-large-4-0' }; one.finder.effort = 'xhigh'
   assert.equal(judges(await go(nargs({ stages: one, preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 2, 'one finder a bundle takes it')
   const docs = await go(nargs({ stages: one, file_lines: { 'docs/adr/x.md': 30 } }), critical('CONFIRMED'))
-  assert.deepEqual([finds(docs).map(c => c.opts.effort), judges(docs).length], [['high'], 1], 'a change with no code runs at high and takes none')
+  assert.deepEqual([finds(docs).map(c => c.opts.effort), judges(docs).length], [['high', 'high'], 1], 'a change with no code runs at high, its twin too, and takes no second judge')
+})
+
+test('plan_only counts a twin for each finder and a second judge for each critical batch alone', async () => {
+  const plan = async extra => (await go(nargs({ plan_only: true, stages: XFS(), ...extra }), ans())).result
+  const off = await plan({})
+  assert.deepEqual(off.finders.map(f => f.slot), ['A', 'B', 'A:xf', 'B:xf'], 'as many twins as the session\'s finders')
+  assert.deepEqual([off.bundles.map(u => u.second_judge), off.second_judges, off.judges], [[false], 0, 1])
+  const hot = await plan(HOT)
+  assert.deepEqual([hot.bundles.map(u => u.second_judge), hot.second_judges, hot.judges], [[true], hot.critical_judges, 2 * hot.critical_judges])
+  const pass = await plan({ preset: 'critical', topics: ['A holds'], topic_groups: [{ group: 'g', topics: ['A holds'] }] })
+  assert.deepEqual([pass.bundles.map(u => u.second_judge), pass.second_judges, pass.judges], [[true], 1, 2], 'a critical pass judges every batch twice, hot or not')
+  const capped = XFS(); capped.finder.max_per_bundle = 3
+  const cut = await go(nargs({ plan_only: true, stages: capped }), ans())
+  assert.deepEqual(cut.result.finders.map(f => f.slot), ['A', 'B', 'A:xf'])
+  assert.ok(cut.logs.some(l => l === 'bundle 1: finder.max_per_bundle 3 cuts B:xf'), cut.logs.join('\n'))
 })
 
 test('a stage\'s own harness and variants reach its agents and never the cross-family finder or the second judge', async () => {
@@ -727,7 +743,7 @@ test('a stage\'s own harness and variants reach its agents and never the cross-f
   const r = await go(nargs({ stages, ...HOT }), critical('CONFIRMED'))
   const opts = r.calls.filter(c => /^(find|judge)/.test(c.opts.label)).map(c => [nameOf(c.opts), c.opts.model, c.opts.harness, c.opts.variants])
   assert.deepEqual(opts.filter(([l]) => /mistral|:second$/.test(l)).map(o => o.slice(1)),
-    [['mistral-large-4-0', undefined, undefined], ['mistral-large-4-0', undefined, undefined]])
+    [['mistral-large-4-0', undefined, undefined], ['mistral-large-4-0', undefined, undefined], ['mistral-large-4-0', undefined, undefined]])
   assert.ok(opts.filter(([l]) => !/mistral|:second$/.test(l)).every(([, m, h, v]) => m === 'opencode/glm-5.3' && h === 'opencode' && v.join() === 'low,high'))
 })
 

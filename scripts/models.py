@@ -64,8 +64,8 @@ TIERS = ('light', 'critical')
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
     model, the harness its profile names where not claude and its variants where the model runs off claude,
-    review_cross_family the model of each batch's second judge, and of each code bundle's extra framing-A finder where
-    finder.second is true, as stages.cross_family.
+    review_cross_family the model of each finder's twin and of each critical batch's second judge, as
+    stages.cross_family.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
     no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
     before."""

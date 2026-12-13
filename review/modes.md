@@ -26,7 +26,8 @@ Check the forge itself per target, not only the review directory, and drop on
 any hit. Confirm the final list with the user before reviewing more than one
 target, naming what was dropped and why. A set the user's words name, an
 author or a repository, runs per `skills/commands/ws/review.md` through
-`./scripts/review-set.sh` instead of this section.
+`<workspace>/scripts/review-set.sh`, run by its absolute path, instead of this
+section.
 
 - A listing that returns exactly its `--limit` was clipped, not exhausted. Re-run higher before treating the set as complete.
 - A security fix in the set leaves the batch and runs alone, first: a batch spends one budget per target, and a fix earns its own.

@@ -148,6 +148,8 @@ class ReviewSet(unittest.TestCase):
         tree = self.ws / 'projects' / 'q' / 'checkout' / 'reviews'
         (tree / '40-slug' / '3-abc1234-rerun').mkdir(parents=True)
         (tree / '5' / '1-abc1234').mkdir(parents=True)
+        (tree / 'some-branch' / '1-abc1234').mkdir(parents=True)
+        (tree / 'some-branch' / '1-abc1234' / 'notes.md').write_text('x\n')
         (tree / '41-deadbeef-cache').mkdir()
         (tree / 'pr' / '4xxx' / '42-defaced-page' / '1-abc1234').mkdir(parents=True)
         (tree / 'README.md').write_text('# Reviews\n\nReview rounds on [o/r](https://github.com/o/r).\n')

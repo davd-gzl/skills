@@ -5,7 +5,9 @@
 # review-start.sh and loads no review rule. It reads the forge and the workspace's review directories and writes
 # nothing.
 #
-#   ./scripts/review-set.sh <owner/repo> [--author <login>]...
+#   <workspace>/scripts/review-set.sh <owner/repo> [--author <login>]...
+#
+# Run by its absolute path, alone on its line: the gate counts no other call's output as the set it printed.
 #
 # Kept: an open pull request on <owner/repo> that is no draft, no bot's, no WIP, not the user's own and not yet
 # reviewed; each prints as `owner/repo#n` on stdout, and each other one it reads as `drop owner/repo#n: <reason>` on
@@ -22,7 +24,7 @@ set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-set: no workspace found" >&2; exit 2; }
-usage() { echo "usage: ./scripts/review-set.sh <owner/repo> [--author <login>]..." >&2; exit 2; }
+usage() { echo "usage: $ROOT/scripts/review-set.sh <owner/repo> [--author <login>]..." >&2; exit 2; }
 [[ ${1:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
 REPO=${1,,}; shift
 AUTHORS=" "
@@ -57,11 +59,16 @@ reviewed=$(
     for t in "${trees[@]}"; do
       own=""
       { [ "$t" = "$P/reviews" ] || head -n5 "$t/README.md" 2>/dev/null | grep -qiF "github.com/$REPO)"; } && own=1
-      # A round directory, `<n>-<sha>` with a suffix or none, sits under its slug, whose name opens on a number; a slug
-      # whose title opens on a hex word sits under reviews/ or a grouping directory, and stays one.
+      # A round directory, `<n>-<sha>` with a suffix or none, sits under its slug, whose name opens on a number or on
+      # none, as a branch's does; a slug whose title opens on a hex word sits at the tree's top or holds rounds of its
+      # own, and stays one.
       find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' \
           ! -regex '.*/[0-9]+(-[^/]*)?/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' \
         | while read -r d; do
+            if [[ ${d##*/} =~ ^[0-9]+-[0-9a-f]{7,40}(-.*)?$ ]] && [ "${d%/*}" != "$t" ] && [ -z "$(find "$d" -mindepth 1 \
+                 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' -print -quit)" ]; then
+              continue
+            fi
             n=${d##*/}; n=${n%%-*}
             if grep -rqiE -e "github\.com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then
               echo "$REPO#$n"

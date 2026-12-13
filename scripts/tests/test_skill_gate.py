@@ -244,7 +244,6 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post5, every, '/ws:review all', start5, 'hi'), 2, 'review all without ai ends it')
         self.assertEqual(self.posts(post5, every, start5, '/ws:review all prs of y'), 2, 'and the words it gave before')
         self.assertEqual(self.posts(post5, every, start5, '/ws:review o/r#5'), 2, 'a review of the target without ai')
-
     def test_review_ai_intent_holds_only_what_review_set_printed(self):
         def call(command, cid, at='2000-01-01T00:00:00Z'):
             return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
@@ -308,6 +307,31 @@ class PublishWords(GateCase):
                          'a set printed after review all without ai gives nothing, and reading it raises nothing')
         self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), start('o/r#5', 't2', ai=''), 'hi'), 2,
                          'a round started without ai ends its target')
+        again = [call('./skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5')]
+        self.assertEqual(self.posts(post5, intent, *listed, '/ws:review o/r#5', *again, start('o/r#5'), 'hi'), 2,
+                         'a set run under the intent a review without ai came after keeps what that review ended')
+        self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5', 't2', ai=''), *again, start('o/r#5', 't3'),
+                                    'hi'), 2, 'and so a round started without ai')
+        self.assertEqual(self.posts(post5, intent, again[0], '/ws:review o/r#5', '/ws:review ai prs of bob', again[1],
+                                    start('o/r#5'), 'hi'), 2, 'a set called before the end counts at its call, not its result')
+
+    def test_a_relative_review_set_after_a_cd_in_the_same_message_names_no_set(self):
+        def row(block, mid):
+            return {'type': 'assistant', 'timestamp': '2000-01-01T00:00:00Z', 'cwd': str(self.root),
+                    'message': {'id': mid, 'role': 'assistant', 'content': [block]}}
+
+        def bash(command, cid):
+            return {'type': 'tool_use', 'id': cid, 'name': 'Bash', 'input': {'command': command}}
+        (self.root / 'elsewhere' / 'scripts').mkdir(parents=True)
+        post5 = f'./scripts/post-review.sh {self.draft("o/r#5")} --as-ai'
+        printed = {'type': 'user', 'message': {'role': 'user', 'content': [
+            {'type': 'tool_result', 'tool_use_id': 's1', 'content': 'o/r#5'}]}}
+        begin = row(bash('./skills/scripts/review-start.sh --model m ai o/r#5', 't1'), 'm2')
+        listing = row(bash('./scripts/review-set.sh o/r', 's1'), 'm1')
+        intent = '/ws:review ai prs of someone'
+        self.assertEqual(self.posts(post5, intent, row(bash('cd elsewhere', 'c1'), 'm1'), listing, printed, begin, 'hi'),
+                         2, 'the row keeps the cwd from before the cd, so the name resolves against no known tree')
+        self.assertEqual(self.posts(post5, intent, listing, printed, begin, 'hi'), 0, 'with no cd before it, it does')
 
     def test_a_publish_word_inside_an_intent_gives_nothing(self):
         for typed_ in ('/ws:review lean prs of x then post them', '/ws:fix the push path and merge it',

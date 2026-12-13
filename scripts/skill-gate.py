@@ -260,11 +260,11 @@ REVIEW_SET_CALLS = ('./scripts/review-set.sh', 'scripts/review-set.sh', './skill
                     'skills/scripts/review-set.sh')
 
 
-def _runs_review_set(cmd, cwd=None):
+def _runs_review_set(cmd, cwd):
     """The line is the workspace's review-set.sh alone, its output whole: no other command, redirect or substitution,
     and the script named as the workspace serves it, a relative name read from the call's cwd, so no other program's
-    output reads as the set it printed. A --help call prints the script's header, never a set, as _review_starts skips
-    one."""
+    output reads as the set it printed. A relative name with no cwd known, None, names no set. A --help call prints the
+    script's header, never a set, as _review_starts skips one."""
     line = cmd.strip()
     if not line or re.search(r'&&|\|\||[;|&\n<>`$()]', line):
         return False
@@ -275,7 +275,7 @@ def _runs_review_set(cmd, cwd=None):
     if {'-h', '--help'} & set(t[1:]):
         return False
     here = root().resolve()
-    if not (t[0] in REVIEW_SET_CALLS or os.path.isabs(t[0])):
+    if not (t[0] in REVIEW_SET_CALLS and cwd is not None or os.path.isabs(t[0])):
         return False
     return (Path(cwd or here) / t[0]).resolve() in (here / 'scripts' / 'review-set.sh',
                                                     here / 'skills' / 'scripts' / 'review-set.sh')
@@ -307,10 +307,16 @@ def review_ai_targets(rows):
     or was rejected aside. `review ai` before words naming no target, an intent per skills/shortcuts.md, holds only
     those of them that a review-set.sh call the session runs alone after it printed. A `review all` without `ai` ends
     every word, any other review without `ai` naming no target ends what review-set.sh printed, and neither a target such
-    a review names nor one the session starts a round on without `ai` is held again but by a `review ai` typed later."""
-    held, every, refused = {}, None, _refused_calls(rows)
-    found, sets = None, set()  # the targets review-set.sh printed since a `review ai <intent>`, and those calls' ids
-    ended = set()  # the targets a review without `ai` named since, which no later round started with `ai` holds again
+    a review names nor one the session starts a round on without `ai` is held again but by a `review ai` typed later.
+
+    Every word and every end takes the clock of its line or its call, counted in transcript order, and a grant counts for a target only where the
+    word behind it came after the target's last end: a listing counts with the clock of the intent it ran under."""
+    held, refused = {}, _refused_calls(rows)
+    every = intent = None  # the clock of the live bare `review ai all`, and of the latest live `review ai <intent>`
+    found, calls = {}, {}  # each target review-set.sh printed, and each such call, with the clock of its intent
+    ended = {}  # the clock of each target's last end
+    moved = set()  # the messages a Bash block ran a cd in, whose later blocks' rows still carry the cwd before it
+    clock = 0
     for e in rows:
         if e.get('isSidechain'):
             continue
@@ -319,6 +325,7 @@ def review_ai_targets(rows):
             name, *args = line[len(COMMAND):].split() if line.startswith(COMMAND) else ['']
             if _command(name.lower()) != 'review':
                 continue
+            clock += 1
             led, target = _review_words(args)
             rest = args[len(led):]
             rest = rest[:next((i for i, w in enumerate(rest) if w.lower() in ('if', 'when')), len(rest))]
@@ -328,36 +335,40 @@ def review_ai_targets(rows):
                     held.clear()
                 for t in named:
                     held.pop(t, None)
-                ended |= named
+                    ended[t] = clock
                 if 'all' in led or not (named or rest[:1] == ['set']):
-                    every, found, sets = None if 'all' in led else every, None, set()
+                    every, intent, found, calls = None if 'all' in led else every, None, {}, {}
             elif target:
                 held[target] = _stamp(e)
-                ended.discard(target)
+                ended.pop(target, None)
             elif rest:
-                found = found if found is not None else set()
+                intent = clock
             elif 'all' in led:
-                every, ended = _stamp(e), set()
+                every = clock
         content = (e.get('message') or {}).get('content')
+        mid = (e.get('message') or {}).get('id')
         for b in content if isinstance(content, list) else []:
             if not isinstance(b, dict):
                 continue
-            if e.get('type') == 'user' and b.get('type') == 'tool_result' and b.get('tool_use_id') in sets - refused \
-                    and found is not None:
-                printed = _printed_targets(b)
-                found |= printed
-                ended -= printed
+            clock += 1
+            cid = b.get('tool_use_id')
+            if e.get('type') == 'user' and b.get('type') == 'tool_result' and cid in calls and cid not in refused:
+                for t in _printed_targets(b):
+                    found[t] = max(found.get(t, -1), calls[cid])
             if e.get('type') != 'assistant' or b.get('type') != 'tool_use' or b.get('name') != 'Bash' \
                     or b.get('id') in refused:
                 continue
             cmd = str((b.get('input') or {}).get('command', ''))
-            if found is not None and _runs_review_set(cmd, e.get('cwd')):
-                sets.add(b.get('id'))
+            if intent is not None and _runs_review_set(cmd, None if mid and mid in moved else e.get('cwd') or root()):
+                calls[b.get('id')] = intent
+            if re.search(r'(^|[;&|(\n])\s*(cd|pushd)\b', cmd):
+                moved.add(mid)
             for t, ai in _review_starts(cmd):
+                grant = max(-1 if every is None else every, -1 if intent is None else found.get(t, -1))
                 if not ai:
                     held.pop(t, None)
-                    ended.add(t)
-                elif t not in ended and (every is not None or (found is not None and t in found)):
+                    ended[t] = clock
+                elif grant > ended.get(t, -1):
                     held[t] = _stamp(e)
     return held
 

@@ -47,12 +47,15 @@ for w in "${@:1:$#-1}"; do
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done
-[[ $TARGET =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) || $TARGET =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] \
+[[ $TARGET =~ github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+) || $TARGET =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$ ]] \
   || { echo "review-start: '$TARGET' is no owner/repo#n or pull request URL" >&2; exit 2; }
 OWNER=${BASH_REMATCH[1]} REPO=${BASH_REMATCH[2]} N=${BASH_REMATCH[3]}
 
-read -r ASSOC AUTHOR BASE HEAD_OID TITLE < <(gh api "repos/$OWNER/$REPO/pulls/$N" \
-  --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")')
+# A read that fails, or answers something other than a pull request, stops here under its own name.
+PULL=$(gh api "repos/$OWNER/$REPO/pulls/$N" --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")') \
+  || { echo "review-start: the read of pull request $OWNER/$REPO#$N failed" >&2; exit 1; }
+read -r ASSOC AUTHOR BASE HEAD_OID TITLE <<< "$PULL"
+[ -n "$BASE" ] && [ -n "$HEAD_OID" ] || { echo "review-start: $OWNER/$REPO#$N answered no pull request" >&2; exit 1; }
 [ "$AUTHOR" != "$(gh api user --jq .login)" ] || { echo "review-start: the user's own pull request takes the loop of skills/review/own-pr.md" >&2; exit 2; }
 
 # The checkout and its remote for the target's repository, its dots matching a dot alone: a bracket, since awk -v

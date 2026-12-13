@@ -55,10 +55,11 @@ read -r ASSOC AUTHOR BASE HEAD_OID TITLE < <(gh api "repos/$OWNER/$REPO/pulls/$N
   --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")')
 [ "$AUTHOR" != "$(gh api user --jq .login)" ] || { echo "review-start: the user's own pull request takes the loop of skills/review/own-pr.md" >&2; exit 2; }
 
-# The checkout and its remote for the target's repository.
-CO="" REMOTE=""
+# The checkout and its remote for the target's repository, its dots matching a dot alone: a bracket, since awk -v
+# reads \. as a plain dot.
+CO="" REMOTE="" RX="$OWNER/$REPO"; RX=${RX//./[.]}
 for c in projects/*/checkout; do
-  REMOTE=$(git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$OWNER/$REPO([.]git)?$" 'tolower($2) ~ tolower(r) {print $1; exit}') || true
+  REMOTE=$(git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$RX([.]git)?$" 'tolower($2) ~ tolower(r) {print $1; exit}') || true
   [ -n "$REMOTE" ] && { CO=$c; break; }
 done
 [ -n "$CO" ] || { echo "review-start: no projects/*/checkout has a remote on $OWNER/$REPO" >&2; exit 2; }

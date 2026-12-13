@@ -107,7 +107,9 @@ const SERIOUS = new Set(['Critical', 'Warning'])
 // finder.serious_only, which the lean scope sets: every candidate below Warning is dropped, a finder's Nits included.
 // finder.missing_test keeps Missing tests.
 const CRIT_ONLY = () => FCFG.serious_only === true
-const isDoc = f => /\.(md|mdx|rst|adoc|txt)$/i.test(f) || /(^|\/)(docs|adr|documentation)\//i.test(f)
+// A doc, by the risk table's own kind where setup passed args.file_kinds, else by its path: code under a docs/
+// directory stays code once setup names it so.
+const isDoc = f => (A.file_kinds && A.file_kinds[f]) ? A.file_kinds[f] === 'doc' : /\.(md|mdx|rst|adoc|txt)$/i.test(f) || /(^|\/)(docs|adr|documentation)\//i.test(f)
 // What reaches the judge: a disclosure and every Critical and Warning; below Warning, nothing on a round keeping those
 // alone, a Missing test only where finder.missing_test keeps them, and every Nit a finder returns: one left unjudged in
 // its finder's file could take a judged neighbour's verdict when round assemble joins them by line. No count caps any.

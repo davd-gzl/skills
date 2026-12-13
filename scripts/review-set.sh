@@ -56,7 +56,7 @@ reviewed=$(
     for t in "${trees[@]}"; do
       own=""
       { [ "$t" = "$P/reviews" ] || head -n5 "$t/README.md" 2>/dev/null | grep -qiF "github.com/$REPO)"; } && own=1
-      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' ! -regex '.*/[0-9]+-[0-9a-f]{7,40}' \
+      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' ! -regex '.*/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' \
         | while read -r d; do
             n=${d##*/}; n=${n%%-*}
             if grep -rqiE -e "github\.com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then
@@ -73,8 +73,8 @@ reviewed=$(
 ME=$(gh api user --jq .login) || exit 1
 ME=${ME,,}
 open=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq \
-  '.[] | select(.user != null) | [.number, (.user.login | ascii_downcase), .user.type, .draft, .author_association, .base.repo.full_name,
-          (.title | gsub("[\t\n]"; " "))] | @tsv') || exit 1
+  '.[] | [.number, (.user.login // "-" | ascii_downcase), .user.type // "-", .draft, .author_association,
+          .base.repo.full_name, (.title | gsub("[\t\n]"; " "))] | @tsv') || exit 1
 
 # A target prints as the forge spells its repository, so review-start.sh reuses the worktree a run made before.
 drop() { echo "drop $t: $1" >&2; }
@@ -82,6 +82,8 @@ while IFS=$'\t' read -r n login type draft assoc full title; do
   [ -n "$n" ] || continue
   t="$full#$n"
   [ "$AUTHORS" != " " ] && [[ $AUTHORS != *" $login "* ]] && continue
+  # A login holds no hyphen first, so `-` stands for the author the forge no longer names.
+  [ "$login" = - ] && { drop "no author on the forge"; continue; }
   [ "$draft" = true ] && { drop "a draft"; continue; }
   { [ "$type" = Bot ] || [[ $login == *'[bot]' ]]; } && { drop "a bot's, $login"; continue; }
   [[ ${title,,} =~ ^[[:space:]]*[\[\(]?wip([^a-z]|$) ]] && { drop "a WIP title"; continue; }

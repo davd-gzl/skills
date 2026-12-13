@@ -8,9 +8,9 @@ FAKE_GH = """#!/usr/bin/env bash
 jqf=${@: -1}
 case "$*" in
   "api user --jq .login") echo me ;;
-  "api --paginate repos/o/r/pulls?state=open&per_page=100 --jq "*) printf '%s' "$GH_PULLS" | jq -r "$jqf" ;;
-  "api --paginate repos/o/r/pulls/"*"/reviews --jq "*)
-    n=${3#repos/o/r/pulls/}; n=${n%/reviews}
+  "api --paginate repos/$GH_REPO/pulls?state=open&per_page=100 --jq "*) printf '%s' "$GH_PULLS" | jq -r "$jqf" ;;
+  "api --paginate repos/$GH_REPO/pulls/"*"/reviews --jq "*)
+    n=${3#repos/"$GH_REPO"/pulls/}; n=${n%/reviews}
     printf '%s' "$GH_REVIEWS" | jq -c --arg n "$n" '.[$n] // []' | jq -r "$jqf" ;;
   *) exit 9 ;;
 esac
@@ -38,10 +38,10 @@ class ReviewSet(unittest.TestCase):
             (d / name).parent.mkdir(parents=True, exist_ok=True)
             (d / name).write_text(text)
 
-    def run_set(self, pulls, reviews=None, *args):
+    def run_set(self, pulls, reviews=None, *args, repo='o/r'):
         env = dict(os.environ, PATH=f"{self.d / 'bin'}:{os.environ['PATH']}", WORKSPACE_ROOT=str(self.ws),
-                   GH_PULLS=json.dumps(pulls), GH_REVIEWS=json.dumps(reviews or {}))
-        r = subprocess.run([str(SCRIPT), 'o/r', *args], capture_output=True, text=True, env=env)
+                   GH_PULLS=json.dumps(pulls), GH_REVIEWS=json.dumps(reviews or {}), GH_REPO=repo)
+        r = subprocess.run([str(SCRIPT), repo, *args], capture_output=True, text=True, env=env)
         return r.returncode, r.stdout.split(), r.stderr
 
     def test_an_author_intent_resolves_to_their_unreviewed_pull_requests(self):
@@ -108,13 +108,36 @@ class ReviewSet(unittest.TestCase):
         other.mkdir(parents=True)
         (other / 'overview.md').write_text('PR: [x/y#17](https://github.com/x/y/pull/17), see '
                                            'https://github.com/o/r/blob/main/a.go and o/r#170\n')
-        rc, kept, err = self.run_set([pull(n, 'a') for n in (17, 18, 19)])
-        self.assertEqual((rc, kept), (0, ['o/r#17', 'o/r#18']), 'a link to the repository names none of its numbers')
+        (other.parent / '20-u').mkdir()
+        (other.parent / '20-u' / 'notes.md').write_text('About xo/r#20.\n')
+        (other.parent / '21-t').mkdir()
+        (other.parent / '21-t' / 'notes.md').write_text('About https://github.com/o/r/pull/210.\n')
+        rc, kept, err = self.run_set([pull(n, 'a') for n in (17, 18, 19, 20, 21)])
+        self.assertEqual((rc, kept), (0, ['o/r#17', 'o/r#18', 'o/r#20', 'o/r#21']),
+                         'a link to the repository, another repository ending in its name or a longer number names none')
         self.assertIn('drop o/r#19: a round', err)
+
+    def test_a_dotted_repository_matches_its_own_name_alone(self):
+        self.round('5-x', {'notes.md': 'About a.b/c.d#5.\n'})
+        self.round('6-y', {'notes.md': 'About aXb/cXd#6.\n'})
+        self.round('7-z', {'notes.md': 'See https://github.com/A.B/c.d/pull/7 here.\n'})
+        self.round('8-w', {'notes.md': 'See https://github.com/aXb/cXd/pull/8 here.\n'})
+        rc, kept, err = self.run_set([pull(n, 'a', repo='a.b/c.d') for n in (5, 6, 7, 8)], repo='a.b/c.d')
+        self.assertEqual((rc, kept), (0, ['a.b/c.d#6', 'a.b/c.d#8']), 'a dot in the name matches a dot alone: ' + err)
+        for n in (5, 7):
+            self.assertIn(f'drop a.b/c.d#{n}: a round', err)
 
     def test_a_pull_request_or_review_with_no_user_drops_nothing_else(self):
         rc, kept, err = self.run_set([{**pull(1, 'a'), 'user': None}, pull(2, 'a')], {'2': [{'user': None}]})
         self.assertEqual((rc, kept), (0, ['o/r#2']), err)
+        self.assertIn('drop o/r#1: no author on the forge', err)
+
+    def test_a_round_directory_with_a_suffix_is_no_slug(self):
+        tree = self.ws / 'projects' / 'q' / 'checkout' / 'reviews'
+        (tree / '40-slug' / '3-abc1234-rerun').mkdir(parents=True)
+        (tree / 'README.md').write_text('# Reviews\n\nReview rounds on [o/r](https://github.com/o/r).\n')
+        rc, kept, err = self.run_set([pull(n, 'a') for n in (3, 40)])
+        self.assertEqual((rc, kept), (0, ['o/r#3']), err)
 
     def test_a_usage_error_exits_2(self):
         for args in ([], ['o/r', '--author'], ['o/r', 'author1'], ['not a repo']):

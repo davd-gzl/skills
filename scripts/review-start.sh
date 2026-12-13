@@ -82,7 +82,16 @@ done
 # The round directory: the pull request's slug where one exists, else one from its title; the round at this head
 # where one exists, else the highest round's number plus one, as setup numbers it.
 P=$(dirname "$CO")
-SLUG=$(ls -d "$P/reviews/$N-"* 2>/dev/null | head -1) || true
+# A checkout may serve several repositories: a slug naming only another repository's pull request of this number
+# is that one's, as review-set.sh reads it.
+SLUG="" R="$OWNER/$REPO"; R=${R//./\\.}
+for d in "$P/reviews/$N-"*; do
+  [ -d "$d" ] || continue
+  if grep -rqiE -e "github\.com/$R/pull/$N([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$N([^0-9]|$)" "$d" \
+    || ! grep -rqiE -e "github\.com/[^/]+/[^/]+/pull/$N([^0-9]|$)" -e "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#$N([^0-9]|$)" "$d"; then
+    SLUG=$d; break
+  fi
+done
 # A slug made before the pull request had a number: the one whose round's comment_*.md opens on a link to it.
 [ -n "$SLUG" ] || SLUG=$(awk -v s="github.com/$OWNER/$REPO/pull/$N)" 'FNR == 1 && index($0, s) {print FILENAME; exit}' \
   "$P"/reviews/*/[0-9]*-*/comment_*.md 2>/dev/null) || true

@@ -257,7 +257,7 @@ class PublishWords(GateCase):
             return call(f'./skills/scripts/review-start.sh --model m {ai}{t}', cid)
         post5, post6 = (f'./scripts/post-review.sh {self.draft(t)} --as-ai' for t in ('o/r#5', 'o/r#6'))
         intent = '/ws:review ai all prs of someone we did not do'
-        listed = [call('./skills/scripts/review-set.sh o/r --author someone', 's1'),
+        listed = [call(f'{self.root}/skills/scripts/review-set.sh o/r --author someone', 's1'),
                   result('s1', 'drop o/r#4: a draft\nO/R#5\ndrop o/r#6: the user reviewed it on the forge\n')]
         self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), 'hi'), 0, 'a target review-set printed')
         self.assertEqual(self.posts(post6, intent, *listed, start('o/r#6'), 'hi'), 2, 'a target it dropped')
@@ -267,16 +267,13 @@ class PublishWords(GateCase):
                          'a review-set call that failed')
         for other in ('echo review-set.sh', './scripts/review-set.sh o/r; echo o/r#5', 'cd x && ./scripts/review-set.sh o/r',
                       '/tmp/review-set.sh o/r', './scripts/review-set.sh o/r > out', 'bash ./scripts/review-set.sh o/r',
-                      './scripts/review-set.sh --help'):
+                      f'{self.root}/skills/scripts/review-set.sh --help', './skills/scripts/review-set.sh o/r',
+                      'scripts/review-set.sh o/r'):
             self.assertEqual(self.posts(post5, intent, call(other, 's1'), result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 2,
-                             f'{other!r}: no output but the workspace script\'s own, run alone, gives a set')
+                             f'{other!r}: no output but the workspace script\'s own, run alone by its absolute path, '
+                             'gives a set')
         self.assertEqual(self.posts(post5, intent, call(f'{self.root}/skills/scripts/review-set.sh o/r', 's1'),
                                     result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 0, 'the script by its absolute path')
-        (self.root / 'elsewhere' / 'scripts').mkdir(parents=True)
-        self.assertEqual(self.posts(post5, intent, {**call('./scripts/review-set.sh o/r', 's1'),
-                                                    'cwd': str(self.root / 'elsewhere')},
-                                    result('s1', 'o/r#5'), start('o/r#5'), 'hi'), 2,
-                         'a relative name run from another tree\'s cwd')
         for typed_ in ('/ws:review ai 7', '/ws:review ai please'):
             self.assertEqual(self.posts(post5, typed_, *listed, start('o/r#5'), 'hi'), 0,
                              f'{typed_!r}: what the session found and started decides, never the shape of the words')
@@ -301,37 +298,19 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post5, '/ws:review ai all', '/ws:review o/r#5', '/ws:review ai prs of bob',
                                     start('o/r#5'), 'hi'), 2, 'and so after a bare all')
         self.assertEqual(self.posts(post5, intent, *listed, '/ws:review o/r#5', '/ws:review ai prs of bob',
-                                    call('./skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5'),
+                                    call(f'{self.root}/skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5'),
                                     start('o/r#5'), 'hi'), 0, 'a set the later intent printed holds it again')
         self.assertEqual(self.posts(post5, intent, listed[0], '/ws:review all', listed[1], start('o/r#5'), 'hi'), 2,
                          'a set printed after review all without ai gives nothing, and reading it raises nothing')
         self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5'), start('o/r#5', 't2', ai=''), 'hi'), 2,
                          'a round started without ai ends its target')
-        again = [call('./skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5')]
+        again = [call(f'{self.root}/skills/scripts/review-set.sh o/r', 's2'), result('s2', 'o/r#5')]
         self.assertEqual(self.posts(post5, intent, *listed, '/ws:review o/r#5', *again, start('o/r#5'), 'hi'), 2,
                          'a set run under the intent a review without ai came after keeps what that review ended')
         self.assertEqual(self.posts(post5, intent, *listed, start('o/r#5', 't2', ai=''), *again, start('o/r#5', 't3'),
                                     'hi'), 2, 'and so a round started without ai')
         self.assertEqual(self.posts(post5, intent, again[0], '/ws:review o/r#5', '/ws:review ai prs of bob', again[1],
                                     start('o/r#5'), 'hi'), 2, 'a set called before the end counts at its call, not its result')
-
-    def test_a_relative_review_set_after_a_cd_in_the_same_message_names_no_set(self):
-        def row(block, mid):
-            return {'type': 'assistant', 'timestamp': '2000-01-01T00:00:00Z', 'cwd': str(self.root),
-                    'message': {'id': mid, 'role': 'assistant', 'content': [block]}}
-
-        def bash(command, cid):
-            return {'type': 'tool_use', 'id': cid, 'name': 'Bash', 'input': {'command': command}}
-        (self.root / 'elsewhere' / 'scripts').mkdir(parents=True)
-        post5 = f'./scripts/post-review.sh {self.draft("o/r#5")} --as-ai'
-        printed = {'type': 'user', 'message': {'role': 'user', 'content': [
-            {'type': 'tool_result', 'tool_use_id': 's1', 'content': 'o/r#5'}]}}
-        begin = row(bash('./skills/scripts/review-start.sh --model m ai o/r#5', 't1'), 'm2')
-        listing = row(bash('./scripts/review-set.sh o/r', 's1'), 'm1')
-        intent = '/ws:review ai prs of someone'
-        self.assertEqual(self.posts(post5, intent, row(bash('cd elsewhere', 'c1'), 'm1'), listing, printed, begin, 'hi'),
-                         2, 'the row keeps the cwd from before the cd, so the name resolves against no known tree')
-        self.assertEqual(self.posts(post5, intent, listing, printed, begin, 'hi'), 0, 'with no cd before it, it does')
 
     def test_a_publish_word_inside_an_intent_gives_nothing(self):
         for typed_ in ('/ws:review lean prs of x then post them', '/ws:fix the push path and merge it',

@@ -256,15 +256,12 @@ def _review_starts(cmd):
     return found
 
 
-REVIEW_SET_CALLS = ('./scripts/review-set.sh', 'scripts/review-set.sh', './skills/scripts/review-set.sh',
-                    'skills/scripts/review-set.sh')
-
-
-def _runs_review_set(cmd, cwd):
+def _runs_review_set(cmd):
     """The line is the workspace's review-set.sh alone, its output whole: no other command, redirect or substitution,
-    and the script named as the workspace serves it, a relative name read from the call's cwd, so no other program's
-    output reads as the set it printed. A relative name with no cwd known, None, names no set. A --help call prints the
-    script's header, never a set, as _review_starts skips one."""
+    and the script named by its absolute path, so no other program's output reads as the set it printed. A relative
+    name would be read against a cwd the transcript records only per message, and a cd, a worktree switch or a pushd
+    in an earlier block moves the shell without it. A --help call prints the script's header, never a set, as
+    _review_starts skips one."""
     line = cmd.strip()
     if not line or re.search(r'&&|\|\||[;|&\n<>`$()]', line):
         return False
@@ -272,13 +269,10 @@ def _runs_review_set(cmd, cwd):
         t = shlex.split(line)
     except ValueError:
         return False
-    if {'-h', '--help'} & set(t[1:]):
+    if {'-h', '--help'} & set(t[1:]) or not os.path.isabs(t[0]):
         return False
     here = root().resolve()
-    if not (t[0] in REVIEW_SET_CALLS and cwd is not None or os.path.isabs(t[0])):
-        return False
-    return (Path(cwd or here) / t[0]).resolve() in (here / 'scripts' / 'review-set.sh',
-                                                    here / 'skills' / 'scripts' / 'review-set.sh')
+    return Path(t[0]).resolve() in (here / 'scripts' / 'review-set.sh', here / 'skills' / 'scripts' / 'review-set.sh')
 
 
 def _printed_targets(block):
@@ -315,7 +309,6 @@ def review_ai_targets(rows):
     every = intent = None  # the clock of the live bare `review ai all`, and of the latest live `review ai <intent>`
     found, calls = {}, {}  # each target review-set.sh printed, and each such call, with the clock of its intent
     ended = {}  # the clock of each target's last end
-    moved = set()  # the messages a Bash block ran a cd in, whose later blocks' rows still carry the cwd before it
     clock = 0
     for e in rows:
         if e.get('isSidechain'):
@@ -346,7 +339,6 @@ def review_ai_targets(rows):
             elif 'all' in led:
                 every = clock
         content = (e.get('message') or {}).get('content')
-        mid = (e.get('message') or {}).get('id')
         for b in content if isinstance(content, list) else []:
             if not isinstance(b, dict):
                 continue
@@ -359,10 +351,8 @@ def review_ai_targets(rows):
                     or b.get('id') in refused:
                 continue
             cmd = str((b.get('input') or {}).get('command', ''))
-            if intent is not None and _runs_review_set(cmd, None if mid and mid in moved else e.get('cwd') or root()):
+            if intent is not None and _runs_review_set(cmd):
                 calls[b.get('id')] = intent
-            if re.search(r'(^|[;&|(\n])\s*(cd|pushd)\b', cmd):
-                moved.add(mid)
             for t, ai in _review_starts(cmd):
                 grant = max(-1 if every is None else every, -1 if intent is None else found.get(t, -1))
                 if not ai:

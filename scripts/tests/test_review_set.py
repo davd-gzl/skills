@@ -127,6 +127,18 @@ class ReviewSet(unittest.TestCase):
         for n in (5, 7):
             self.assertIn(f'drop a.b/c.d#{n}: a round', err)
 
+    def test_a_dotted_repository_owns_the_tree_of_its_own_checkout_alone(self):
+        # aXb/cXd's checkout comes first in glob order; its empty slug is no round of a.b/c.d.
+        for project, remote in (('a', 'aXb/cXd'), ('b', 'a.b/c.d')):
+            co = self.ws / 'projects' / project / 'checkout'
+            subprocess.run(['git', 'init', '-q', str(co)], check=True)
+            subprocess.run(['git', '-C', str(co), 'remote', 'add', 'origin', f'https://github.com/{remote}.git'], check=True)
+        (self.ws / 'projects' / 'a' / 'reviews' / '5-x').mkdir(parents=True)
+        (self.ws / 'projects' / 'b' / 'reviews' / '6-y').mkdir(parents=True)
+        rc, kept, err = self.run_set([pull(n, 'a', repo='a.b/c.d') for n in (5, 6)], repo='a.b/c.d')
+        self.assertEqual((rc, kept), (0, ['a.b/c.d#5']), err)
+        self.assertIn('drop a.b/c.d#6: a round', err)
+
     def test_a_pull_request_or_review_with_no_user_drops_nothing_else(self):
         rc, kept, err = self.run_set([{**pull(1, 'a'), 'user': None}, pull(2, 'a')], {'2': [{'user': None}]})
         self.assertEqual((rc, kept), (0, ['o/r#2']), err)
@@ -135,9 +147,12 @@ class ReviewSet(unittest.TestCase):
     def test_a_round_directory_with_a_suffix_is_no_slug(self):
         tree = self.ws / 'projects' / 'q' / 'checkout' / 'reviews'
         (tree / '40-slug' / '3-abc1234-rerun').mkdir(parents=True)
+        (tree / '5' / '1-abc1234').mkdir(parents=True)
+        (tree / '41-deadbeef-cache').mkdir()
+        (tree / 'pr' / '4xxx' / '42-defaced-page' / '1-abc1234').mkdir(parents=True)
         (tree / 'README.md').write_text('# Reviews\n\nReview rounds on [o/r](https://github.com/o/r).\n')
-        rc, kept, err = self.run_set([pull(n, 'a') for n in (3, 40)])
-        self.assertEqual((rc, kept), (0, ['o/r#3']), err)
+        rc, kept, err = self.run_set([pull(n, 'a') for n in (1, 3, 40, 41, 42)])
+        self.assertEqual((rc, kept), (0, ['o/r#1', 'o/r#3']), 'a slug whose title opens on a hex word stays one: ' + err)
 
     def test_a_usage_error_exits_2(self):
         for args in ([], ['o/r', '--author'], ['o/r', 'author1'], ['not a repo']):

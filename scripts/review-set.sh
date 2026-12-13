@@ -49,14 +49,18 @@ reviewed=$(
     # number, since a checkout may serve several. Elsewhere it counts where one of its files names that pull request.
     R=${REPO//./\\.}
     P=""
+    # A bracket, since awk -v reads \. as a plain dot.
     for c in projects/*/checkout; do
-      git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$REPO([.]git)?$" 'tolower($2) ~ r {f = 1} END {exit !f}' \
+      git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]${REPO//./[.]}([.]git)?$" 'tolower($2) ~ r {f = 1} END {exit !f}' \
         && { P=${c%/checkout}; break; }
     done
     for t in "${trees[@]}"; do
       own=""
       { [ "$t" = "$P/reviews" ] || head -n5 "$t/README.md" 2>/dev/null | grep -qiF "github.com/$REPO)"; } && own=1
-      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' ! -regex '.*/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' \
+      # A round directory, `<n>-<sha>` with a suffix or none, sits under its slug, whose name opens on a number; a slug
+      # whose title opens on a hex word sits under reviews/ or a grouping directory, and stays one.
+      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' \
+          ! -regex '.*/[0-9]+(-[^/]*)?/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' \
         | while read -r d; do
             n=${d##*/}; n=${n%%-*}
             if grep -rqiE -e "github\.com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then

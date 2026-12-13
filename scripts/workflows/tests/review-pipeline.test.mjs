@@ -719,6 +719,15 @@ test('finder.bundle_lines as a map takes the finder model\'s count, else its def
   assert.deepEqual(await cut('big'), [60])
 })
 
+test('setup\'s file_kinds wins over the docs/ path rule: code under a docs/ directory sizes its bundle', async () => {
+  const kinds = { 'src/features/docs/a.ts': 'code', 'src/features/docs/b.ts': 'code' }
+  const r = await go(nargs({ plan_only: true, file_lines: { 'src/features/docs/a.ts': 30, 'src/features/docs/b.ts': 10 }, file_kinds: kinds }), ans())
+  assert.deepEqual(r.result.bundles.map(u => u.code_lines), [40])
+  assert.match(r.result.table, /^find:[^,]+, code: 2 files, 40 changed lines of code;/)
+  const doc = await go(nargs({ plan_only: true, file_lines: { 'pkg/a.go': 20, 'pkg/notes.go': 20 }, file_kinds: { 'pkg/a.go': 'code', 'pkg/notes.go': 'doc' } }), ans())
+  assert.deepEqual(doc.result.bundles.map(u => u.code_lines), [20], 'a file setup marks doc counts toward no bundle')
+})
+
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)

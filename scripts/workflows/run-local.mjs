@@ -93,6 +93,8 @@ const SLOTS = Math.max(1, Number(flag('slots', (A.stages || {}).slots || 8)))
 A.slots = SLOTS
 const ROUND = A.round_dir
 fs.mkdirSync(ROUND, { recursive: true })
+// A shell step runs in the head worktree, so it reaches the round directory by this absolute path.
+process.env.REVIEW_ROUND_DIR = path.resolve(ROUND)
 const LOG = path.join(ROUND, 'run-local.log')
 const say = s => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.error(line); fs.appendFileSync(LOG, line + '\n') }
 

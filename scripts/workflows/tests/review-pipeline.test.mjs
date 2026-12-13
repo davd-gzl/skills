@@ -17,7 +17,7 @@ const CFG = () => { const c = SHIPPED(); c.finder.second = true; for (const p of
 const NO_SCOPE = () => { const c = CFG(); delete c.finder.angles; return c }
 const HOT_A = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }
 // r.by(label) matches a label without the @<model>/<effort> it ends on.
-const go = (args, answer) => run(args, answer, SRC).then(r => ({ ...r, by: label => r.calls.filter(c => nameOf(c.opts) === label) }))
+const go = (args, answer, extra = {}) => run(args, answer, SRC, extra).then(r => ({ ...r, by: label => r.calls.filter(c => nameOf(c.opts) === label) }))
 
 const MATERIAL = { files: 2, added_lines: 40, deleted_lines: 5, test_files: 0, prose_lines: 0, doc_files: 0, page_files: 0, rollout_files: 0 }
 const nargs = (o = {}) => baseArgs({ stages: CFG(), preset: 'standard', material: MATERIAL, file_lines: { 'pkg/a.go': 20, 'pkg/b.go': 20 },
@@ -232,10 +232,10 @@ test('args.agent_type runs every stage as that type, each prompt naming core.md 
   }
 })
 
-test('skip_judges runs the finders, the grouper and the reflector, judges nothing, and returns every candidate unjudged', async () => {
+test('skip_judges runs the finders and the reflector, judges nothing, and returns every candidate unjudged', async () => {
   const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))
-  assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 1); assert.equal(r.by('group').length, 1)
+  assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 1); assert.equal(r.by('group').length, 0)
   assert.deepEqual(r.result.candidates.map(c => [c.file, c.line, c.by]), [['pkg/a.go', 10, 'find:pkg:A-lines+removed'], ['pkg/a.go', 20, 'find:pkg:A-lines+removed'], ['pkg/z.go', 4, 'reflect']])
   assert.equal(r.result.skip_judges, true)
 })
@@ -289,7 +289,7 @@ test('the critical preset runs bound finders by group, each covered only by a qu
   assert.match(pass.result.assemble, /round assemble \/w\/reviews\/1-r\/1-abc1234\/critical-2 /)
 })
 
-test('the first judges start once the grouper returns, the reflector\'s candidates judged in a second wave beside them; one judge takes a bundle\'s candidates in file and line order, across finders, a file outside every bundle joining the nearest one, and a bundle splits only past verifier.budget_lines, never inside a file', async () => {
+test('the first judges start once the reflector has written its groups, its candidates judged in a second wave beside them; one judge takes a bundle\'s candidates in file and line order, across finders, a file outside every bundle joining the nearest one, and a bundle splits only past verifier.budget_lines, never inside a file', async () => {
   const order = []
   // A gate opened by a step of the run, or after a second where that step never comes, so a wrong order fails the
   // assertion below rather than hanging the suite.
@@ -298,7 +298,6 @@ test('the first judges start once the grouper returns, the reflector\'s candidat
   const answer = ans({
     'find#1': { candidates: [cand({ line: 40, mechanism: 'p' }), cand({ line: 10 }), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
     'find#2': { candidates: [cand({ file: 'pkg/b.go', line: 35, mechanism: 'o' }), cand({ file: 'pkg/b.go', line: 30, mechanism: 'r' })], unfinished: [] },
-    group: () => { order.push('group'); return { groups: [] } },
     // The reflector answers only once a first judge has started: a pipeline waiting on it would judge after it.
     reflect: async () => { await judgeStarted.p; order.push('reflect')
       return { other_bugs: [{ file: 'pkg/c.go', line: 8, summary: 'u', check: 'go test ./pkg', mechanism: 'u' }, { file: 'pkg/c.go', line: 5, summary: 'v', check: 'go test ./pkg', mechanism: 'v' }] } },
@@ -306,11 +305,13 @@ test('the first judges start once the grouper returns, the reflector\'s candidat
     'judge*': async p => {
       if (/pkg\/c\.go/.test(p)) { order.push('judge c'); secondStarted.open(); return echo('CONFIRMED')(p) }
       order.push('judge'); judgeStarted.open(); await secondStarted.p; order.push('judge done'); return echo('CONFIRMED')(p) } })
+  // The reflector's group file parses at once, as one written before its leads: the wait on it returns.
+  const sh = async cmd => { if (/until g=/.test(cmd)) { order.push('group'); return { code: 0, out: '{"groups":[]}\n' } } return { code: 0, out: '' } }
   const uncapped = CFG(); uncapped.verifier = { ...uncapped.verifier, budget_candidates: null }
-  const r = await go(nargs({ stages: uncapped }), answer)
+  const r = await go(nargs({ stages: uncapped }), answer, { sh })
   assert.equal(CFG().verifier.budget_lines, null, 'the judges\' budget follows finder.bundle_lines')
   assert.deepEqual(r.result.group_sizes, [5, 2], 'one bundle: the finders\' five on one judge, the reflector\'s two, pkg/c.go outside the diff, on the second wave\'s')
-  assert.deepEqual(order, ['group', 'judge', 'reflect', 'judge c', 'judge done'], 'the first judge launches on the grouper\'s answer, before the reflector returns, and the second wave beside it')
+  assert.deepEqual(order, ['group', 'judge', 'reflect', 'judge c', 'judge done'], 'the first judge launches on the reflector\'s group file, before the reflector returns, and the second wave beside it')
   const [p, q] = r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => c.prompt)
   assert.match(p, /You are the judge of 5 candidates on pkg\/a\.go, pkg\/b\.go[\s\S]*: pkg\/a\.go:10\n[\s\S]*: pkg\/a\.go:20\n[\s\S]*: pkg\/a\.go:40\n[\s\S]*: pkg\/b\.go:30\n[\s\S]*: pkg\/b\.go:35\n/)
   assert.match(q, /You are the judge of 2 candidates on pkg\/c\.go[\s\S]*: pkg\/c\.go:5\n[\s\S]*: pkg\/c\.go:8\n/)
@@ -348,11 +349,11 @@ test('a judge that settles part of its batch hands the rest to a continuation, a
 })
 
 
-test('candidates the grouper groups as one defect are judged once, the others absorbed into the lowest number at the highest band', async () => {
+test('candidates the reflector groups as one defect are judged once, the others absorbed into the lowest number at the highest band', async () => {
   const r = await go(nargs(), ans({
     'find#1': { candidates: [cand({ line: 10, band: 'Nit' })], unfinished: [] },
     'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded', catalog_line: 'a cap one path skips' })], unfinished: [] },
-    group: { groups: [[{ index: 2, file: 'pkg/a.go', line: 30 }, { index: 1, file: 'pkg/a.go', line: 10 }]] },
+    reflect: { groups: [[{ index: 2, file: 'pkg/a.go', line: 30 }, { index: 1, file: 'pkg/a.go', line: 10 }]], other_bugs: [] },
     'judge*': echo('CONFIRMED') }))
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt
@@ -361,16 +362,50 @@ test('candidates the grouper groups as one defect are judged once, the others ab
   const m = (index, line) => ({ index, file: 'pkg/a.go', line })
   const chained = await go(nargs(), ans({
     'find#1': { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ line: 30, mechanism: 'o' }), cand({ line: 40, mechanism: 'p' })], unfinished: [] },
-    group: { groups: [[m(2, 20), m(3, 30)], [m(1, 10), m(2, 20)], [m(4, 99)], [m(4, 40)]] },
+    reflect: { groups: [[m(2, 20), m(3, 30)], [m(1, 10), m(2, 20)], [m(4, 99)], [m(4, 40)]], other_bugs: [] },
     'judge*': echo('CONFIRMED') }))
   const q = chained.by('judge:a.go:A-lines+removed')[0].prompt
   assert.match(q, /You are the judge of 2 candidates on pkg\/a\.go[\s\S]*Candidate #1: [^\n]*\n[\s\S]*Also raised as #2 [\s\S]*Also raised as #3 [\s\S]*Candidate #4: pkg\/a\.go:40/, 'groups sharing #2 join; a member listed at another line and a group of one fold nothing')
   assert.ok(r.logs.some(l => /group: 1 candidate folded into another naming the same defect/.test(l)), r.logs.join('\n'))
-  const g = r.by('group')[0]
-  assert.match(g.prompt, /You are the grouper of this round: do \*Group\* in your skill and nothing else/)
-  assert.match(g.prompt, /verdicts\/group\.json/)
-  const one = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
-  assert.equal(one.by('group').length, 0, 'one candidate has nothing to group with: no grouper runs')
+  assert.equal(r.by('group').length, 0, 'no agent but the reflector groups')
+  assert.match(r.by('reflect')[0].prompt, /First, group: [^\n]*verdicts\/group\.json before anything else/)
+  // Under a runner with sh(), the wave starts on the group file the reflector wrote, a file an earlier run left cleared first.
+  const cmds = []
+  const sh = async cmd => { cmds.push(cmd); return /until g=/.test(cmd) ? { code: 0, out: JSON.stringify({ groups: [[{ index: 2, file: 'pkg/a.go', line: 30 }, { index: 1, file: 'pkg/a.go', line: 10 }]] }) } : { code: 0, out: '' } }
+  const filed = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10, band: 'Nit' })], unfinished: [] },
+    'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded' })], unfinished: [] },
+    reflect: { groups: [], other_bugs: [] }, 'judge*': echo('CONFIRMED') }), { sh })
+  assert.deepEqual(judges(filed), ['judge:a.go:A-lines+removed'], 'the file\'s groups fold the two, whatever the reflector returns later')
+  assert.match(cmds[0], /rm -f "\$REVIEW_ROUND_DIR\/verdicts\/group\.json"/)
+  assert.ok(cmds.some(c => /touch "\$REVIEW_ROUND_DIR\/verdicts\/\.reflect-done"/.test(c)), 'the reflector\'s end ends the wait')
+  // Once the reflector ends, the groups the wave folded by are written back as group.json, the file round assemble
+  // reads, and the end mark leaves the round.
+  const wrote = cmds.find(c => /base64 -d > "\$REVIEW_ROUND_DIR\/verdicts\/group\.json" && rm -f "\$REVIEW_ROUND_DIR\/verdicts\/\.reflect-done"/.test(c))
+  assert.ok(wrote, cmds.join('\n'))
+  assert.ok(cmds.indexOf(wrote) > cmds.findIndex(c => /touch /.test(c)), 'written after the reflector has ended')
+  assert.deepEqual(JSON.parse(Buffer.from(wrote.match(/printf '%s' '([^']*)'/)[1], 'base64').toString()),
+    { groups: [[{ index: 2, file: 'pkg/a.go', line: 30 }, { index: 1, file: 'pkg/a.go', line: 10 }]] })
+  // A file that parses with no groups array, a bare [] among them, falls back on the groups the reflector returned,
+  // and a group that is no list folds nothing rather than stopping the run.
+  const pair = { 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded' })], unfinished: [] }, 'judge*': echo('CONFIRMED') }
+  const both = [{ index: 1, file: 'pkg/a.go', line: 10 }, { index: 2, file: 'pkg/a.go', line: 30 }]
+  const bare = await go(nargs(), ans({ ...pair, reflect: { groups: [both], other_bugs: [] } }), { sh: async c => ({ code: 0, out: /until g=/.test(c) ? '[]\n' : '' }) })
+  assert.deepEqual(judges(bare), ['judge:a.go:A-lines+removed'], 'a bare [] is no group file: the returned groups fold the two')
+  const flat = await go(nargs(), ans({ ...pair, reflect: { groups: both, other_bugs: [] } }))
+  assert.deepEqual(judges(flat), ['judge:a.go:2'], 'a flat list of members groups nothing and the run goes on')
+  assert.deepEqual(flat.by('reflect')[0].opts.schema.required, ['other_bugs'], 'an answer leaving groups out keeps its other bugs')
+  // A wait that ends with no file, the reflector done without writing one, falls back on the groups it returned.
+  const none = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 })], unfinished: [] },
+    'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded' })], unfinished: [] },
+    reflect: { groups: [[{ index: 1, file: 'pkg/a.go', line: 10 }, { index: 2, file: 'pkg/a.go', line: 30 }]], other_bugs: [] }, 'judge*': echo('CONFIRMED') }),
+    { sh: async () => ({ code: 1, out: '' }) })
+  assert.deepEqual(judges(none), ['judge:a.go:A-lines+removed'])
+  const quiet = []
+  const one = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': echo('CONFIRMED') }), { sh: async c => { quiet.push(c); return { code: 0, out: '' } } })
+  assert.deepEqual(quiet, [], 'one candidate has nothing to group with: no wait on a group file')
+  assert.equal(one.result.confirmed, 1)
   assert.equal(r.result.confirmed, 1)
 })
 
@@ -479,7 +514,7 @@ test('the reflector reads the union once the finders return: its additions are j
   const p = r.by('reflect')[0].prompt
   assert.match(p, /You are the reflector of this round: do \*Reflect\* in your skill and nothing else/)
   assert.match(p, /#1 pkg\/a\.go:10 \[A\] Warning: s Mechanism: m\n#2 pkg\/a\.go:20 \[B\] Warning: s Mechanism: m2/)
-  assert.doesNotMatch(p, /group the duplicates/, 'the grouper groups, the reflector never')
+  assert.match(p, /First, group: /, 'the reflector groups before its leads')
   assert.deepEqual(judges(r), ['judge:a.go:2', 'judge:z.go:reflect'], 'the finders\' candidates on one judge, the reflector\'s on the second wave\'s')
   assert.match(r.by('judge:z.go:reflect')[0].prompt, /pkg\/z\.go:4\n[\s\S]*Mechanism: the unchecked length[\s\S]*Check named by the finder: go test -run TestNilMap/)
   assert.ok(r.by('judge:z.go:reflect')[0].opts.schema.required.includes('other_bugs'))

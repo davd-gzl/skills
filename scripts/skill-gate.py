@@ -263,7 +263,7 @@ def _runs_review_set(cmd):
     in an earlier block moves the shell without it. A --help call prints the script's header, never a set, as
     _review_starts skips one."""
     line = cmd.strip()
-    if not line or re.search(r'&&|\|\||[;|&\n<>`$()]', line):
+    if not line or re.search(r'[;|&\n<>`$()]', line):
         return False
     try:
         t = shlex.split(line)
@@ -279,7 +279,7 @@ def _printed_targets(block):
     """The `owner/repo#n` lines of a tool result's text, lowercased: the targets review-set.sh prints on stdout."""
     c = block.get('content')
     text = c if isinstance(c, str) else '\n'.join(str(x.get('text', '')) for x in c or [] if isinstance(x, dict))
-    return {_target(w) for line in text.splitlines() if re.fullmatch(r'[\w.-]+/[\w.-]+#\d+', w := line.strip())}
+    return {w.lower() for line in text.splitlines() if re.fullmatch(r'[\w.-]+/[\w.-]+#\d+', w := line.strip())}
 
 
 def _refused_calls(rows):
@@ -326,11 +326,12 @@ def review_ai_targets(rows):
                 named = set(filter(None, map(_target, args)))
                 if 'all' in led:
                     held.clear()
+                    every = None
                 for t in named:
                     held.pop(t, None)
                     ended[t] = clock
                 if 'all' in led or not (named or rest[:1] == ['set']):
-                    every, intent, found, calls = None if 'all' in led else every, None, {}, {}
+                    intent, found, calls = None, {}, {}
             elif target:
                 held[target] = _stamp(e)
                 ended.pop(target, None)
@@ -344,7 +345,7 @@ def review_ai_targets(rows):
                 continue
             clock += 1
             cid = b.get('tool_use_id')
-            if e.get('type') == 'user' and b.get('type') == 'tool_result' and cid in calls and cid not in refused:
+            if e.get('type') == 'user' and b.get('type') == 'tool_result' and cid in calls:
                 for t in _printed_targets(b):
                     found[t] = max(found.get(t, -1), calls[cid])
             if e.get('type') != 'assistant' or b.get('type') != 'tool_use' or b.get('name') != 'Bash' \
@@ -353,8 +354,9 @@ def review_ai_targets(rows):
             cmd = str((b.get('input') or {}).get('command', ''))
             if intent is not None and _runs_review_set(cmd):
                 calls[b.get('id')] = intent
-            for t, ai in _review_starts(cmd):
-                grant = max(-1 if every is None else every, -1 if intent is None else found.get(t, -1))
+            # Only a line naming review-start.sh starts a round, so the parse runs on those alone.
+            for t, ai in _review_starts(cmd) if 'review-start.sh' in cmd else ():
+                grant = max(-1 if every is None else every, found.get(t, -1))
                 if not ai:
                     held.pop(t, None)
                     ended[t] = clock

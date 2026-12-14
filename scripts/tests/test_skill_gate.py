@@ -37,6 +37,12 @@ def typed(prompt, **row):
     return {'type': 'user', 'message': {'role': 'user', 'content': prompt}, 'origin': {'kind': 'human'}, **row}
 
 
+def bash_call(command, cid='t1', at='2000-01-01T00:00:00Z'):
+    """The row of an assistant message making one Bash call."""
+    return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
+        {'type': 'tool_use', 'id': cid, 'name': 'Bash', 'input': {'command': command}}]}}
+
+
 class GateCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -218,9 +224,7 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post, review, 'hi'), 2, 'a draft older than the review waits for post')
 
     def test_review_ai_all_holds_each_round_the_session_starts_with_ai(self):
-        def starts(command, at='2000-01-01T00:00:00Z', call='t1'):
-            return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
-                {'type': 'tool_use', 'id': call, 'name': 'Bash', 'input': {'command': command}}]}}
+        starts = bash_call
         five, six = self.draft('o/r#5'), self.draft('o/r#6')
         every = '/ws:review ai all'
         start5 = starts('cd x && ./skills/scripts/review-start.sh --model m ai gnolang/x#1 2>&1 | tail\n'
@@ -245,9 +249,7 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(post5, every, start5, '/ws:review all prs of y'), 2, 'and the words it gave before')
         self.assertEqual(self.posts(post5, every, start5, '/ws:review o/r#5'), 2, 'a review of the target without ai')
     def test_review_ai_intent_holds_only_what_review_set_printed(self):
-        def call(command, cid, at='2000-01-01T00:00:00Z'):
-            return {'type': 'assistant', 'timestamp': at, 'message': {'role': 'assistant', 'content': [
-                {'type': 'tool_use', 'id': cid, 'name': 'Bash', 'input': {'command': command}}]}}
+        call = bash_call
 
         def result(cid, text, err=False):
             return {'type': 'user', 'message': {'role': 'user', 'content': [

@@ -49,11 +49,11 @@ reviewed=$(
     # a tree that is the repository's: the reviews/ of the project whose checkout has a remote on it, or one whose
     # README.md links it, as review-start.sh writes one, unless it names only another repository's pull request of that
     # number, since a checkout may serve several. Elsewhere it counts where one of its files names that pull request.
-    R=${REPO//./\\.}
-    P=""
     # A bracket, since awk -v reads \. as a plain dot.
+    R=${REPO//./[.]}
+    P=""
     for c in projects/*/checkout; do
-      git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]${REPO//./[.]}([.]git)?$" 'tolower($2) ~ r {f = 1} END {exit !f}' \
+      git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$R([.]git)?$" 'tolower($2) ~ r {f = 1} END {exit !f}' \
         && { P=${c%/checkout}; break; }
     done
     for t in "${trees[@]}"; do
@@ -62,15 +62,13 @@ reviewed=$(
       # A round directory, `<n>-<sha>` with a suffix or none, sits under its slug, whose name opens on a number or on
       # none, as a branch's does; a slug whose title opens on a hex word sits at the tree's top or holds rounds of its
       # own, and stays one.
-      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' \
-          ! -regex '.*/[0-9]+(-[^/]*)?/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' \
-        | while read -r d; do
+      find "$t" -type d -regextype posix-extended -regex '.*/[0-9]+-[^/]+' | while read -r d; do
             if [[ ${d##*/} =~ ^[0-9]+-[0-9a-f]{7,40}(-.*)?$ ]] && [ "${d%/*}" != "$t" ] && [ -z "$(find "$d" -mindepth 1 \
                  -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]+-[0-9a-f]{7,40}(-[^/]*)?' -print -quit)" ]; then
               continue
             fi
             n=${d##*/}; n=${n%%-*}
-            if grep -rqiE -e "github\.com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then
+            if grep -rqiE -e "github[.]com/$R/pull/$n([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$n([^0-9]|$)" "$d"; then
               echo "$REPO#$n"
             elif [ -n "$own" ] && ! grep -rqiE -e "github\.com/[^/]+/[^/]+/pull/$n([^0-9]|$)" \
                    -e "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#$n([^0-9]|$)" "$d"; then
@@ -80,6 +78,9 @@ reviewed=$(
     done
   } | tr '[:upper:]' '[:lower:]' | sort -u
 )
+
+declare -A seen
+while read -r r; do [ -n "$r" ] && seen[$r]=1; done <<<"$reviewed"
 
 ME=$(gh api user --jq .login) || exit 1
 ME=${ME,,}
@@ -102,7 +103,7 @@ while IFS=$'\t' read -r n login type draft assoc full title; do
   case "$assoc" in OWNER|MEMBER|COLLABORATOR) ;;
     *) [[ $AUTHORS == *" $login "* ]] || { drop "an external contributor, $login, reviewed only when named"; continue; };;
   esac
-  grep -qxF "${t,,}" <<<"$reviewed" && { drop "a round in the workspace's review trees names it"; continue; }
+  [ -n "${seen[${t,,}]:-}" ] && { drop "a round in the workspace's review trees names it"; continue; }
   # Its stderr carries a hint per call, which would bury the drop lines; a failed read still exits 1.
   mine=$(gh api --paginate "repos/$REPO/pulls/$n/reviews" --jq "[.[] | select(.user.login // \"\" | ascii_downcase == \"$ME\")] | length" \
     2>/dev/null | awk '{s += $1} END {print s + 0}') || { echo "review-set: reading the reviews of $t failed" >&2; exit 1; }

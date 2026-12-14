@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Runs one review round on a pull request end to end, so the session that typed /ws:review loads no review rule:
+# Runs a review round on a pull request until the orchestrator's report, so the session that typed /ws:review loads
+# no review rule while this script runs:
 # the worktrees, the GitHub reads the round needs, the orchestrator's planning run, review-setup.sh, the runner and
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.

@@ -193,6 +193,15 @@ def run_on(stage):
     return stage.get('model') or SESSION[0]
 
 
+def harness_for(stage, model):
+    """The stage profile wins, then the selection used by run-local's default launch."""
+    if stage.get('harness'):
+        return stage['harness']
+    if model == 'session':
+        return 'resolved at launch'
+    return 'claude' if model.startswith('claude-') else 'opencode'
+
+
 def is_xf(finder):
     """A finder the runner packed as a twin on the cross-family model."""
     return bool(finder.get('xf'))
@@ -378,22 +387,27 @@ def main():
     rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, bundles=judged(cfg), critical=crit_of(cfg))
     low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, bundles=judged(cfg), critical=crit_of(cfg))
     if xfs:
-        rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
+        rows.insert(1, (f'cross-family finder x{len(xfs)}', cfg['cross_family']['model'], cfg['finder']['effort'],
                         'a twin of each finder over a bundle, its framing and its job', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
     b = cfg.get('_baseline', {})
-    print('| Stage | Model | Effort | Knob | Reads | Agents |')
-    print('| --- | --- | --- | --- | --- | --- |')
-    for r in rows: print('| ' + ' | '.join(str(x) for x in r) + ' |')
+    print('| Stage | Model | Harness | Effort | Knob | Reads | Agents |')
+    print('| --- | --- | --- | --- | --- | --- | --- |')
+    for name, model, effort, knob, reads, count in rows:
+        stage = 'cross_family' if name.startswith('cross-family ') else name.split()[0]
+        harness = harness_for(cfg[stage], model)
+        print(f'| {name} | {model} | {harness} | {effort} | {knob} | {reads} | {count} |')
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
-    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for k, p in enumerate(packing, 1):
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
         second = '' if p.get('second_judge') is None else 'yes' if p['second_judge'] else 'no'
+        stage = cfg['cross_family'] if is_xf(p) else cfg['finder']
+        model = run_on(stage)
         print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
-              f'{len(p["files"])} | {p["lines"]} | {p.get("effort") or ""} | {second} | {framing} |')
+              f'{len(p["files"])} | {p["lines"]} | {model} | {harness_for(stage, model)} | {p.get("effort") or ""} | {second} | {framing} |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -602,12 +616,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     j1, c1 = min(n, firsts), min(n, firsts, crit)
     v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
     xfm = (cfg.get('cross_family') or {}).get('model')
+    second_count = min(n, seconds)
     rows = [
         (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a reflector grouping first, then a judge a bundle, its candidates in file order, each run on its own',
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + min(n, 1) if n else 0),
+        ('verifier', run_on(v), v_effort, 'a reflector grouping first, then a judge a bundle, its candidates in file order, each run on its own',
+         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges - second_count + min(n, 1)),
     ]
+    if second_count:
+        rows.append(('cross-family verifier', xfm, v['effort'], 'a second judge on each selected batch',
+                     'skills/review-judge/SKILL.md and the same candidates as the first judge', second_count))
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per

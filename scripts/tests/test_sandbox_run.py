@@ -238,6 +238,14 @@ class Sandbox(unittest.TestCase):
                 shutil.rmtree(c, ignore_errors=True)
             subprocess.run(['chmod', '-R', 'u+rwx', str(own)], capture_output=True)
 
+    def test_the_warm_cache_a_run_reads_is_marked_used(self):
+        # Marked four days ago, as a round resumed days after its setup finds it; review-setup sweeps an unmarked one.
+        warm = self.d / 'warm'; warm.mkdir()
+        os.utime(warm, (time.time() - 4 * 86400,) * 2)
+        r = self.sh('true', SANDBOX_GOCACHE=str(warm))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(time.time() - warm.stat().st_mtime, 600)
+
     def test_a_floor_that_is_no_whole_number_of_at_most_six_digits_skips_the_low_disk_sweep_and_the_run_goes_on(self):
         # Another key's cache unused for two hours, and a df reporting no space free: any floor read as a number sweeps it.
         idle = STATE / 'gocache' / hashlib.sha256(f'{self.d}\nidle'.encode()).hexdigest()[:40]; idle.mkdir(parents=True)

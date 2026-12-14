@@ -727,18 +727,31 @@ esac
         (self.head / 'go.mod').write_text('module "example.com/x y/m" // the module\n\ngo 1.25.9\n')
         self.fake_test_check(0)
         warm = self.root.resolve() / '.worktrees' / 'gocache-warm' / 'example.com_x'
+        # Built by a round four days ago, which the sweep takes unless this round marks it; beside it another module's
+        # cache unmarked for 3.5 days, with a read-only directory only a chmod lets rm take, and one marked 2.5 days ago.
         warm.mkdir(parents=True); (warm / 'kept').write_text('an earlier round built this\n')
+        stale, recent = warm.parent / 'stale', warm.parent / 'recent'
+        self.addCleanup(subprocess.run, ['chmod', '-R', 'u+rwx', str(self.dir)])
+        for c, days in ((warm, 4), (stale, 3.5), (recent, 2.5)):
+            (c / 'ro').mkdir(parents=True); (c / 'ro' / 'zz').write_text('x'); (c / 'ro').chmod(0o500)
+            os.utime(c, (time.time() - days * 86400,) * 2)
         for scratch in ('scratch', 'scratch2'):
             self.scratch = self.dir / scratch
             r = self.setup()
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(f'--warm {warm} --warm-only', (self.dir / 'tc.args').read_text())
         self.assertTrue((warm / 'kept').is_file(), 'a later round keeps what an earlier one built')
-        # Another module gets a cache of its own, and a name that would climb out of the directory gets a fixed one.
-        (self.head / 'go.mod').write_text('module ..\n\ngo 1.25.9\n')
-        r = self.setup()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f'--warm {warm.parent}/unnamed --warm-only', (self.dir / 'tc.args').read_text())
+        self.assertLess(time.time() - warm.stat().st_mtime, 600, 'the round marks the cache it uses')
+        self.assertFalse(stale.exists(), 'a module cache unmarked for three days is swept')
+        self.assertTrue(recent.is_dir())
+        self.assertEqual(list(warm.parent.glob('.trash.*')), [], 'what the sweep renamed is deleted')
+        # Another module gets a cache of its own, and a name with a leading dot, which could climb out of the
+        # directory or name one the sandbox deletes, gets a fixed one.
+        for name in ('..', '.trash.x'):
+            (self.head / 'go.mod').write_text(f'module {name}\n\ngo 1.25.9\n')
+            r = self.setup()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f'--warm {warm.parent}/unnamed --warm-only', (self.dir / 'tc.args').read_text())
 
     def test_the_open_and_the_closed_pull_requests_are_read_at_once(self):
         b = self.dir / 'fakebin'; b.mkdir(); log = self.dir / 'gh.log'

@@ -95,6 +95,8 @@ warm=""
 if [ -n "${SANDBOX_GOCACHE:-}" ]; then
   warm=$(cd "$SANDBOX_GOCACHE" 2>/dev/null && pwd -P) || { echo "sandbox-run: no directory at SANDBOX_GOCACHE $SANDBOX_GOCACHE" >&2; exit 2; }
   showable "$warm" || { echo "sandbox-run: $warm in SANDBOX_GOCACHE holds the home, the workspace or a socket" >&2; exit 2; }
+  # Marked as read, on either backend, so a sweep of unused warm caches, review-setup's, keeps one a round still reads.
+  touch -c "$warm" 2>/dev/null || true
 fi
 
 # The workspace's scratch for this run: a bin directory of named executables, a /tmp on the home

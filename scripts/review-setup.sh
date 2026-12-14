@@ -284,9 +284,22 @@ test_check() {
 GOWARM=""
 if [ -f "$HEAD_WT/go.mod" ]; then
   mod=$(sed -n 's/^module[[:space:]]\+"\{0,1\}\([^[:space:]"]*\).*/\1/p' "$HEAD_WT/go.mod" | head -1 | tr -c 'A-Za-z0-9._\n-' _)
-  case $mod in ''|.|..) mod=unnamed;; esac
-  mkdir -p "$ROOT/.worktrees/gocache-warm/$mod"
-  GOWARM=$(cd "$ROOT/.worktrees/gocache-warm/$mod" && pwd -P)
+  # A leading dot would name . or .., or a .trash. directory the sweep below deletes.
+  case $mod in ''|.*) mod=unnamed;; esac
+  # This module's cache is marked, as sandbox-run marks the one it reads, since Go never changes its mtime; every other
+  # module's unmarked for three days goes. One setup at a time, so none sweeps a cache another is marking.
+  warmdir="$ROOT/.worktrees/gocache-warm"; mkdir -p "$warmdir"
+  (
+    flock 9
+    mkdir -p "$warmdir/$mod" && touch "$warmdir/$mod"
+    find -P "$warmdir" -mindepth 1 -maxdepth 1 -type d ! -name '.trash.*' -mmin +4320 \
+      -exec sh -c 'mv -T "$1" "$(mktemp -u "${1%/*}/.trash.XXXXXX")"' _ {} \; 2>/dev/null || true
+  ) 9> "$warmdir/.lock"
+  # What the sweep renamed goes with no lock held. u+rwx first: a read-only directory in a cache stops rm.
+  for d in "$warmdir"/.trash.*; do
+    if [ -d "$d" ] && [ ! -L "$d" ]; then chmod -R u+rwx "$d" 2>/dev/null || true; rm -rf "$d" 2>/dev/null || true; fi
+  done
+  GOWARM=$(cd "$warmdir/$mod" && pwd -P)
   exec {warm_fd}< <(test_check "$(cd "$SCRATCH" && pwd -P)" --warm "$GOWARM" --warm-only 2>&1 || echo ":: warm: no Go cache built, test-check exit $?")
   warm_pid=$!
 fi

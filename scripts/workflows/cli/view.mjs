@@ -66,7 +66,7 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   const TOOLCHAINS = [...String(A.toolchain_env || '').matchAll(/[^\s:=]*\.worktrees\/toolchain\/[^/\s:]+/g)].map(m => path.resolve(ROOT, m[0]))
   const TOOLS = [...['round', 'prose-check.py', 'sandbox-run.sh', 'keyring-filter.py'].map(s => path.join(ROOT, 'scripts', s)),
     path.join(ROOT, 'skills'), ...TOOLCHAINS, path.join(path.dirname(path.resolve(A.scratch)), 'bin'),
-    ...[...String(A.toolchain_env || '').matchAll(/\bGNOROOT=['"]?([^\s;'"]+)/g)].map(m => path.resolve(ROOT, m[1]))]
+    ...[...String(A.toolchain_env || '').matchAll(/\b(?:GNOROOT|SANDBOX_GOCACHE)=['"]?([^\s;'"]+)/g)].map(m => path.resolve(ROOT, m[1]))]
     // A GNOROOT inside a tree under review is shown with that tree, whose writes a read-only mount would refuse.
     .filter(p => fs.existsSync(p) && !inOut(p) && !TREES.some(t => under(t, p)))
   // The private-names list names exactly what a stage on another provider must not learn, so a round whose list sits in

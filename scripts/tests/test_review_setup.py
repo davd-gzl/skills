@@ -660,16 +660,19 @@ esac
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')), 'no go.mod, no test-check')
         self.assertFalse((self.dir / 'tc.args').exists())
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
-        # A Go head runs no test without --coverage, the round's +coverage.
+        # A Go head runs no test without --coverage, the round's +coverage: test-check builds the warm cache alone.
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(':: test-check: not run, the round names no +coverage', r.stdout)
-        self.assertFalse((self.dir / 'tc.args').exists())
+        self.assertIn(':: test-check: no coverage run, the round names no +coverage; it builds the warm Go cache alone', r.stdout)
+        self.assertIn('--warm-only', (self.dir / 'tc.args').read_text())
+        self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
+        (self.dir / 'tc.args').unlink()
         r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['test_candidates'], [c])
         self.assertIn(':: test-check: 1 candidate over the change\'s own tests go to the judges', r.stdout)
         self.assertIn(f'--sandbox {self.root}/skills/scripts/sandbox-run.sh', (self.dir / 'tc.args').read_text())
+        self.assertNotIn('--warm-only', (self.dir / 'tc.args').read_text())
         self.fake_test_check(3)
         r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -697,9 +700,13 @@ esac
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
         self.fake_test_check(2)
         warm = self.scratch.resolve() / 'gocache'
-        # With no +coverage nothing builds it, and it exists all the same.
+        # With no +coverage test-check builds it alone; a build that fails is named, the launch goes on, and it exists
+        # all the same.
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'--warm {warm}', (self.dir / 'tc.args').read_text())
+        self.assertIn('--warm-only', (self.dir / 'tc.args').read_text())
+        self.assertIn('its last line\n:: warm: no Go cache built, test-check exit 2\n', r.stdout)
         self.assertTrue(warm.is_dir())
         r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)

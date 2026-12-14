@@ -138,8 +138,9 @@ def warm(sandbox, tree, pkgs, cache):
     for pkg in pkgs:
         mod = module_root(tree, pkg)
         if mod is not None: by_mod.setdefault(mod, []).append(pkg_arg(mod, pkg))
-    # No SANDBOX_GOCACHE: this run fills it, and would seed the head's own cache with it still empty.
-    env = {k: v for k, v in os.environ.items() if k != 'SANDBOX_GOCACHE'}
+    # No SANDBOX_GOCACHE: this run fills it, and would seed the head's own cache with it still empty. No SANDBOX_BIN: a
+    # binary there, which a head can build, would come before the toolchain on PATH and write a cache later callers read.
+    env = {k: v for k, v in os.environ.items() if k not in ('SANDBOX_GOCACHE', 'SANDBOX_BIN')}
     env['SANDBOX_RW'] = ':'.join(x for x in (env.get('SANDBOX_RW'), cache) if x)
     script = 'c=$1; shift; f=0; for p; do GOCACHE=$c go test -c -o /dev/null "$p" >/dev/null 2>&1 || f=$((f+1)); done; echo "$f"'
     for mod, args in sorted(by_mod.items()):

@@ -67,7 +67,8 @@ class TestCheck(unittest.TestCase):
         write, and runs the command in place. Returns the log, the sandbox and a warm cache path."""
         log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
         sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo {backend}; exit 0; }}\n'
-                           f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+                           f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\necho "bin=$SANDBOX_BIN" >> {log}.bin\n'
+                           'shift 2\nexec "$@"\n'); sandbox.chmod(0o755)
         return log, sandbox, warm
 
     def test_uncovered_branch_and_unpinned_test(self):
@@ -121,13 +122,15 @@ class TestCheck(unittest.TestCase):
 
     def test_warm_only_builds_the_cache_and_runs_no_test(self):
         log, sandbox, warm = self.fake_sandbox('bwrap')
+        # A caller's bin directory, which the build must not put before the toolchain.
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST},
-                                  '--sandbox', str(sandbox), '--warm', str(warm), '--warm-only')
+                                  '--sandbox', str(sandbox), '--warm', str(warm), '--warm-only', env={**ENV, 'SANDBOX_BIN': str(self.dir)})
         self.assertEqual((r.returncode, cands), (0, None), r.stderr)
         self.assertIn(':: warm: go test -c over 1 package(s)\n', r.stderr)
         self.assertTrue(any(p.is_file() for p in warm.rglob('*-a')), 'the build left no action output in the cache')
         # The build alone ran: no coverage run read the cache after it.
         self.assertEqual(log.read_text().splitlines(), [f'read= write={warm}'])
+        self.assertEqual(pathlib.Path(f'{log}.bin').read_text().splitlines(), ['bin='])
         r = subprocess.run([str(SCRIPT), str(self.dir), str(self.dir), str(self.dir), '--sandbox', str(sandbox), '--warm-only'],
                            capture_output=True, text=True, env=ENV)
         self.assertEqual(r.returncode, 2, 'a warm-only run with no cache to build')

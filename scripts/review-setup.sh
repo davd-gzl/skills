@@ -54,8 +54,9 @@
 # section touched, args.sections is empty, no catalog angle runs and setup says so.
 # On a Go head, with --coverage alone, ./scripts/test-check runs the change's own tests under the sandbox, its
 # candidates landing in args.test_candidates for the judges the same way; a run that ran nothing is named and the
-# launch goes on. Without it setup runs no test, since a package's tests can take half an hour of CPU, and test-check
-# --warm-only builds the judges' warm Go cache alone.
+# launch goes on. Without it setup runs no test, since a package's tests can take half an hour of CPU. On every Go
+# head test-check --warm-only builds the judges' warm Go cache, one per Go module under .worktrees/gocache-warm/ kept
+# across rounds, in the background while setup's other steps run.
 # --notes and --blind fill args.notes and args.blind; args.threads says there are none when the forge shows no
 # comment, review or inline comment; a slug holding earlier rounds gets round prior run over it, and the args.js the
 # workflow loads is written last, so the launch is the Workflow call alone.
@@ -173,7 +174,7 @@ fi
 # replace setup's own exit status.
 reap() { local p k; for p; do k=$(pgrep -P "$p" || true); kill "$p" 2>/dev/null || true; reap $k; done; }
 reap_reads() { local p; for p; do [ "$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')" != $$ ] || reap "$p"; done; }
-trap 'reap_reads ${threads_pid-} ${related_pid-}' EXIT
+trap 'reap_reads ${threads_pid-} ${related_pid-} ${warm_pid-}' EXIT
 # Where the threads sit: a pull request with none says so, so no stage spends a call finding out.
 exec {threads_fd}< <(
   if [ -n "$PR_HEAD" ] && [ -z "$BLIND" ]; then
@@ -270,6 +271,25 @@ if [ -n "$LOOP" ] && [ -n "$BASE_TIP" ]; then
   else BEHIND=unfetched; fi
 fi
 mkdir -p "$SCRATCH"
+# The warm Go cache, which exists whether or not anything built it, since sandbox-run refuses a missing one. It sits
+# outside the sandbox's own caches, which a sweep can take mid-round. Every head naming the module writes it through a
+# build that runs none of its code, so it crosses sandbox-run's one cache per tree and commit by that trust alone.
+# Each path resolves from the workspace root before the cd, since one given relative names a directory there.
+test_check() {
+  local head base scratch
+  head=$(cd "$HEAD_WT" && pwd -P); base=$(cd "$BASE_WT" && pwd -P); scratch=$(cd "$SCRATCH" && pwd -P)
+  (cd / && PATH="${GO_BIN:+$GO_BIN:}$PATH" WORKSPACE_ROOT="$ROOT" SANDBOX_BIN="$scratch/bin" SANDBOX_GOCACHE="$GOWARM" \
+    "$HERE/test-check" "$head" "$base" "$@" --sandbox "$HERE/sandbox-run.sh")
+}
+GOWARM=""
+if [ -f "$HEAD_WT/go.mod" ]; then
+  mod=$(sed -n 's/^module[[:space:]]\+"\{0,1\}\([^[:space:]"]*\).*/\1/p' "$HEAD_WT/go.mod" | head -1 | tr -c 'A-Za-z0-9._\n-' _)
+  case $mod in ''|.|..) mod=unnamed;; esac
+  mkdir -p "$ROOT/.worktrees/gocache-warm/$mod"
+  GOWARM=$(cd "$ROOT/.worktrees/gocache-warm/$mod" && pwd -P)
+  exec {warm_fd}< <(test_check "$(cd "$SCRATCH" && pwd -P)" --warm "$GOWARM" --warm-only 2>&1 || echo ":: warm: no Go cache built, test-check exit $?")
+  warm_pid=$!
+fi
 echo ":: head $HEAD_SHA base $BASE_SHA"
 [ -n "$PR_HEAD" ] && [ "$PR_HEAD" != "$HEAD_SHA" ] && echo ":: pull request head $PR_HEAD differs from the head worktree's $HEAD_SHA"
 # The pull requests changing a file this diff changes, the open ones first, then the closed and merged ones, then those
@@ -513,7 +533,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -548,7 +568,7 @@ cap = f'ulimit -d {mem_kb // 5}; ' if mem_kb else ''
 args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
-    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.path.abspath(S) + "/gocache")}' if os.path.exists(f'{head_wt}/go.mod') else ''),
+    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.environ["GOWARM"])}' if os.environ.get('GOWARM') else ''),
     'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
     'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
@@ -701,25 +721,13 @@ dirty = subprocess.run(['git', '-C', skills, 'status', '--porcelain'], capture_o
 if rev: args['skills_sha'] = rev + ('+dirty' if dirty else '')
 json.dump(args, open(f'{S}/args.json', 'w'), indent=1)
 PY
-# test-check, on a Go head. Under bwrap it first builds the warm Go cache every agent's sandbox reads through
-# toolchain_env's SANDBOX_GOCACHE, which exists whether or not anything built it. Each judge worktree's own cache starts
-# empty and copies this one once, on its first run, so it is built before the launch on every round, by --warm-only
-# alone without +coverage. With it, the change's own tests run under the sandbox at the head, what they leave uncovered
-# written by it to the round's candidates/tests.json and folded here into args.test_candidates, which the judges take
-# like an analyzer's. The finders carry no tests angle.
-# Each path resolves from the workspace root before the cd, since one given relative names a directory there.
-test_check() {
-  local head base scratch
-  head=$(cd "$HEAD_WT" && pwd -P); base=$(cd "$BASE_WT" && pwd -P); scratch=$(cd "$SCRATCH" && pwd -P)
-  (cd / && PATH="${GO_BIN:+$GO_BIN:}$PATH" WORKSPACE_ROOT="$ROOT" SANDBOX_BIN="$scratch/bin" "$HERE/test-check" "$head" "$base" "$@" \
-    --sandbox "$HERE/sandbox-run.sh" --warm "$scratch/gocache")
-}
-[ -f "$HEAD_WT/go.mod" ] && mkdir -p "$SCRATCH/gocache"
-if [ -f "$HEAD_WT/go.mod" ] && [ -z "$COVERAGE" ]; then
-  echo ":: test-check: no coverage run, the round names no +coverage; it builds the warm Go cache alone"
-  test_check "$(cd "$SCRATCH" && pwd -P)" --warm-only 2>&1 || echo ":: warm: no Go cache built, test-check exit $?"
-fi
-if [ -f "$HEAD_WT/go.mod" ] && [ -n "$COVERAGE" ]; then
+# The warm build ends here, before anything reads the cache: a judge copies it once.
+if [ -n "$GOWARM" ]; then cat <&"$warm_fd"; exec {warm_fd}<&-; unset warm_pid; fi
+# test-check, on a Go head with --coverage alone: the change's own tests run under the sandbox at the head, reading the
+# warm cache, what they leave uncovered written by it to the round's candidates/tests.json and folded here into
+# args.test_candidates, which the judges take like an analyzer's. The finders carry no tests angle.
+if [ -n "$GOWARM" ] && [ -z "$COVERAGE" ]; then echo ":: test-check: no coverage run, the round names no +coverage"
+elif [ -n "$GOWARM" ]; then
   tc_round=$(python3 -I -c 'import json, os, sys; a = json.load(open(sys.argv[1])); print(os.path.join(a["parent_round"], "critical-%d" % a["critical_pass"]) if a.get("parent_round") else a["round_dir"])' "$SCRATCH/args.json")
   tc_round=$(cd "$tc_round" && pwd -P)
   # Marks the run's start: a tests.json an earlier setup of this round left is older, and stands in for no run.

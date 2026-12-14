@@ -514,9 +514,13 @@ class Setup(unittest.TestCase):
         self.assertIs(json.load(open(self.scratch / 'args.json'))['own_pr'], True)
         self.assertIs(json.load(open(self.scratch / 'args.json'))['disclosure_in_review'], True)
 
-    def test_an_early_exit_leaves_no_forge_read_running(self):
+    def test_an_early_exit_leaves_no_forge_read_or_warm_build_running(self):
         # A forge whose pull request matches the head, so both background reads start, and whose every other call hangs;
-        # an own commit that resolves to nothing then stops setup before either read is drained.
+        # a Go head whose warm build hangs too; an own commit that resolves to nothing then stops setup before any of
+        # them is drained.
+        (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
+        tc = self.root / 'skills' / 'scripts' / 'test-check'; tc.unlink()
+        tc.write_text('#!/bin/sh\nexec sleep 31.7\n'); tc.chmod(0o755)
         b = self.dir / 'fakebin'; b.mkdir()
         head = git(self.head, 'rev-parse', 'HEAD')
         (b / 'gh').write_text(f'#!/bin/sh\ncase "$1 $2" in "pr view") echo "alice fix/x {head} t";; '
@@ -539,7 +543,7 @@ class Setup(unittest.TestCase):
             left = False
         self.assertEqual(rc, 2, out.read_text())
         self.assertIn('own commit nosuchsha resolves to nothing', out.read_text())
-        self.assertFalse(left, 'a forge read outlived setup')
+        self.assertFalse(left, 'a forge read or the warm build outlived setup')
 
     def test_related_pull_requests_are_searched_open_first_then_closed_then_in_full_text(self):
         # A forge holding an open pull request on the changed file, a merged and a closed one, one on another file, and
@@ -645,11 +649,12 @@ esac
         self.assertIn(f'export GNOROOT={root.resolve()}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
 
     def fake_test_check(self, code, candidates=(), writes=True):
-        # A test-check that logs its arguments, writes its candidates to the round's candidates/tests.json unless writes
-        # is false, as a crash writes nothing, and exits code.
+        # A test-check that logs its arguments and the warm cache its sandbox reads, writes its candidates to the round's
+        # candidates/tests.json unless writes is false, as a crash writes nothing, and exits code.
         tc = self.root / 'skills' / 'scripts' / 'test-check'; tc.unlink()
         write = f"printf '%s' '{json.dumps({'candidates': list(candidates)})}' > \"$3/candidates/tests.json\"\n" if writes else ''
-        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\nmkdir -p "$3/candidates"\n{write}echo \'its last line\'\nexit {code}\n')
+        tc.write_text(f'#!/bin/sh\necho "$@" > {self.dir}/tc.args\necho "$SANDBOX_GOCACHE" > {self.dir}/tc.cache\n'
+                      f'mkdir -p "$3/candidates"\n{write}echo \'its last line\'\nexit {code}\n')
         tc.chmod(0o755)
 
     def test_a_go_head_runs_test_check_under_the_sandbox_and_its_candidates_reach_the_judges(self):
@@ -663,7 +668,7 @@ esac
         # A Go head runs no test without --coverage, the round's +coverage: test-check builds the warm cache alone.
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(':: test-check: no coverage run, the round names no +coverage; it builds the warm Go cache alone', r.stdout)
+        self.assertIn(':: test-check: no coverage run, the round names no +coverage', r.stdout)
         self.assertIn('--warm-only', (self.dir / 'tc.args').read_text())
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
         (self.dir / 'tc.args').unlink()
@@ -699,7 +704,7 @@ esac
     def test_a_go_head_s_warm_cache_is_built_by_test_check_and_named_to_every_sandbox_even_where_nothing_built_it(self):
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
         self.fake_test_check(2)
-        warm = self.scratch.resolve() / 'gocache'
+        warm = self.root.resolve() / '.worktrees' / 'gocache-warm' / 'a'
         # With no +coverage test-check builds it alone; a build that fails is named, the launch goes on, and it exists
         # all the same.
         r = self.setup()
@@ -710,10 +715,30 @@ esac
         self.assertTrue(warm.is_dir())
         r = self.setup('--coverage')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f'--warm {warm}', (self.dir / 'tc.args').read_text())
+        # The coverage run reads the warm cache the warm build left, and builds none of its own.
+        self.assertNotIn('--warm', (self.dir / 'tc.args').read_text())
+        self.assertEqual((self.dir / 'tc.cache').read_text(), f'{warm}\n')
         self.assertIn(f'SANDBOX_GOCACHE={warm}', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
         # The fake built nothing, and sandbox-run refuses a SANDBOX_GOCACHE that does not exist.
         self.assertTrue(warm.is_dir())
+
+    def test_the_warm_cache_is_one_per_go_module_and_kept_across_rounds(self):
+        # A module line with quotes, a comment and a character no directory name should carry.
+        (self.head / 'go.mod').write_text('module "example.com/x y/m" // the module\n\ngo 1.25.9\n')
+        self.fake_test_check(0)
+        warm = self.root.resolve() / '.worktrees' / 'gocache-warm' / 'example.com_x'
+        warm.mkdir(parents=True); (warm / 'kept').write_text('an earlier round built this\n')
+        for scratch in ('scratch', 'scratch2'):
+            self.scratch = self.dir / scratch
+            r = self.setup()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f'--warm {warm} --warm-only', (self.dir / 'tc.args').read_text())
+        self.assertTrue((warm / 'kept').is_file(), 'a later round keeps what an earlier one built')
+        # Another module gets a cache of its own, and a name that would climb out of the directory gets a fixed one.
+        (self.head / 'go.mod').write_text('module ..\n\ngo 1.25.9\n')
+        r = self.setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'--warm {warm.parent}/unnamed --warm-only', (self.dir / 'tc.args').read_text())
 
     def test_the_open_and_the_closed_pull_requests_are_read_at_once(self):
         b = self.dir / 'fakebin'; b.mkdir(); log = self.dir / 'gh.log'

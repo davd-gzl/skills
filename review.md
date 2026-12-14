@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use whenever a branch, a working diff or a red CI is to be reviewed, in any project, or the user asks why CI is red, and for a pull request's round that scripts/review-start.sh refuses; a `/ws:review` of a pull request, or its URL pasted alone, goes through skills/commands/ws/review.md and never loads this file in the session. The master of the round, run by the session or the review orchestrator: the presets, the design question, the launch, the finders and judges it launches on `review-finder` and `review-judge`, the disclosure path, the verdict, the draft and the handover, producing claims.md, findings.md, overview.md and comment_<model>.md per skills/review-comment.md. Several targets, a blind round and a target the reviewer wrote are skills/review/modes.md and skills/review/own-pr.md.
+description: Use whenever a branch, a working diff or a red CI is to be reviewed, in any project, or the user asks why CI is red, and for a pull request's round that scripts/review-start.sh refuses; a `/ws:review` of a pull request, or its URL pasted alone, goes through skills/commands/ws/review.md and loads this file in the session only where that command file sends it on an exit of scripts/review-start.sh. The master of the round, run by the session or the review orchestrator: the presets, the design question, the launch, the finders and judges it launches on `review-finder` and `review-judge`, the disclosure path, the verdict, the draft and the handover, producing claims.md, findings.md, overview.md and comment_<model>.md per skills/review-comment.md. Several targets, a blind round and a target the reviewer wrote are skills/review/modes.md and skills/review/own-pr.md.
 argument-hint: <repo>#<pr-number> | <url> | <repo> <subject>
 ---
 
@@ -56,7 +56,7 @@ targets wrap this per *Several targets* in `review/modes.md`.
 12. Write the draft and `overview.md`, per *The draft*.
 13. Run the *Final check* of `skills/review-comment.md`, then the `skills/writing-style.md` Pass over `overview.md` and the draft, again after any later edit to either, per *The draft*.
 14. Read the finished round back as its critic before the commit: every section of the draft, `SKIP` ones included, against its row in `claims.md` and the tree it names; the findings ranked against one another by their measured cost, so no held section outweighs a posted one; every `Not posted:` reason against the project's delta and the scope rules the judge bands by; every fact naming a revision, read at that revision. Fix what the read finds, re-running where a claim changes, before the handover.
-15. One commit covering everything, to the repository holding the round directory, plus the workspace commit recording its gitlink where that repository is a submodule, pushed as *Standing words* in the workspace `AGENTS.md` says for that repository. Under the orchestrator, the session makes them once it returns.
+15. One commit covering everything, to the repository holding the round directory, plus the workspace commit recording its gitlink where that repository is a submodule, pushed as *Standing words* in the workspace `AGENTS.md` says for that repository. Under the orchestrator, the session makes them once it returns, after steps 16 and 17, per *The orchestrator agent*.
 16. Retro, per *Retro*.
 17. Hand over, per *Handover*.
 
@@ -76,9 +76,10 @@ not carry the session's chat. It runs on the consumer's
 On a `/ws:review` of a pull request, `./scripts/review-start.sh`, per
 `skills/commands/ws/review.md`, runs the worktrees, the GitHub reads, the
 orchestrator's planning run, setup, the runner and the orchestrator's
-drafting run; the session reads none of this file, and runs step 15 and the
-post on the user's word. The planning run answers *Design first*, per that
-section. Step 3 runs there only in the planning run, after the danger pass, for an
+drafting run. The session reads this file only where the command file's
+bullet for the script's exit sends it, and posts only on the user's word.
+The planning run answers *Design first*, per that section. Step 3 runs there
+only in the planning run, after the danger pass, for an
 author from outside the project, per *Prepare*: elsewhere the judges run each
 check a candidate names. A round the script refuses runs as below.
 
@@ -87,9 +88,12 @@ among them, and resumes a run its return shows `stopped` on the disk floor.
 It then launches the orchestrator, naming the target, the word, the round
 directory and `result.json`, and waits on that exit. The orchestrator runs
 steps 9 to 14 and returns at the finished draft, or on the user's own pull
-request at `findings.md`, where the session goes on per *Own PR*. The session
-runs each GitHub read the report lists, steps 12 to 14 again over each section
-a read changes, then steps 15 to 17, the head check of *Handover* first.
+request at `findings.md`, where the session goes on per *Own PR*.
+
+On either path, once the orchestrator returns with a draft, the session runs
+each GitHub read the report lists, steps 12 to 14 again over each section a
+read changes, then steps 16 and 17, the head check of *Handover* first, and
+the commit of step 15 last, so it carries the retro and the `settled` lines.
 
 ## Presets
 

@@ -62,6 +62,14 @@ class TestCheck(unittest.TestCase):
         cands = json.loads(path.read_text())['candidates'] if path.exists() else None
         return r, cands
 
+    def fake_sandbox(self, backend):
+        """A stand-in sandbox of backend that logs the warm cache it is given to read and the directories it may
+        write, and runs the command in place. Returns the log, the sandbox and a warm cache path."""
+        log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
+        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo {backend}; exit 0; }}\n'
+                           f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        return log, sandbox, warm
+
     def test_uncovered_branch_and_unpinned_test(self):
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST,
                                    'calc/double_test.go': DOUBLE_TEST}, '--pin')
@@ -93,11 +101,7 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(cands, [])
 
     def test_a_warm_cache_is_built_first_and_named_to_every_sandboxed_run(self):
-        # A stand-in bwrap sandbox that logs the warm cache it is given to read and the directories it may write, and
-        # runs the command in place.
-        log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
-        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo bwrap; exit 0; }}\n'
-                           f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        log, sandbox, warm = self.fake_sandbox('bwrap')
         # Two packages sharing a last path element, which one go test -c -o refuses together.
         util = 'package util\n\nfunc F() int {\n\treturn 1\n}\n'
         util_test = 'package util\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n'
@@ -113,17 +117,30 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(set(runs[1:]), {f'read={warm} write='})
         r = subprocess.run([str(SCRIPT), str(self.dir), str(self.dir), str(self.dir), '--warm', str(warm)], capture_output=True, text=True, env=ENV)
         self.assertEqual(r.returncode, 2, 'a warm cache with no sandbox to read it')
+        self.assertIn('./scripts/test-check <head worktree>', r.stderr, 'refused as a usage error')
+
+    def test_warm_only_builds_the_cache_and_runs_no_test(self):
+        log, sandbox, warm = self.fake_sandbox('bwrap')
+        r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST},
+                                  '--sandbox', str(sandbox), '--warm', str(warm), '--warm-only')
+        self.assertEqual((r.returncode, cands), (0, None), r.stderr)
+        self.assertIn(':: warm: go test -c over 1 package(s)\n', r.stderr)
+        self.assertTrue(any(p.is_file() for p in warm.rglob('*-a')), 'the build left no action output in the cache')
+        # The build alone ran: no coverage run read the cache after it.
+        self.assertEqual(log.read_text().splitlines(), [f'read= write={warm}'])
+        r = subprocess.run([str(SCRIPT), str(self.dir), str(self.dir), str(self.dir), '--sandbox', str(sandbox), '--warm-only'],
+                           capture_output=True, text=True, env=ENV)
+        self.assertEqual(r.returncode, 2, 'a warm-only run with no cache to build')
+        self.assertIn('./scripts/test-check <head worktree>', r.stderr, 'refused as a usage error')
 
     def test_no_warm_cache_is_built_under_docker(self):
-        log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
-        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo docker; exit 0; }}\n'
-                           f'echo "write=$SANDBOX_RW" >> {log}\nshift 2\nexec "$@"\n'); sandbox.chmod(0o755)
+        log, sandbox, warm = self.fake_sandbox('docker')
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
                                   '--sandbox', str(sandbox), '--warm', str(warm), '--pin')
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
         self.assertIn(':: warm: skipped, the Docker sandbox reads no warm cache\n', r.stderr)
         self.assertEqual(list(warm.iterdir()), [])
-        self.assertNotIn(f'write={warm}', log.read_text().splitlines())
+        self.assertFalse(any(l.endswith(f'write={warm}') for l in log.read_text().splitlines()))
 
     def test_a_test_that_never_ends_at_the_base_times_out_and_pins(self):
         # Spin loops forever at the base; the head returns, so the changed test passes there and hangs at the base.

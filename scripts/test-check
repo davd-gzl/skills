@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The tests angle of a review, run rather than read: what a Go change's own tests cover, and with --pin what they pin.
 
-    ./scripts/test-check <head worktree> <base worktree> <round dir> [--pin] [--sandbox <sandbox-run.sh> [--warm <dir>]]
+    ./scripts/test-check <head worktree> <base worktree> <round dir> [--pin] [--sandbox <sandbox-run.sh> [--warm <dir> [--warm-only]]]
 
 Reads `git diff <base>..<head>` between the two worktrees' HEADs and lists the Go code lines the diff adds
 or changes in non-test files, and the TestXxx functions whose header or body it touches in _test.go files.
@@ -32,16 +32,16 @@ assembly among them, so it sees nothing the tests may not. <dir> is held to the 
 writable directory. Every sandboxed run then reads it as SANDBOX_GOCACHE, and so can a later
 caller's: a tree at another path reuses the dependencies, and the head its own packages too. A
 package that fails to build is left to its run. Under Docker, which reads no warm cache, it builds
-nothing.
+nothing. --warm-only stops after that build: no test runs, nothing is written, and it exits 0.
 
 Writes <round dir>/candidates/tests.json as {"candidates": [...]}, each in the finder's candidate shape,
 angle `tests`, band `Missing test`, numbered from 8001 in `index`, its `evidence` the command and its key
 output line.
 
--h or --help prints this text and exits 0. Exit codes: 0, written with nothing to flag; 1, written with at
-least one candidate; 2, nothing written: a usage error, a diff touching no Go file, `go` missing, or a
-sandbox that ran nothing; 3, nothing written: a `go test` failed to build at the head, its output on
-stderr.
+-h or --help prints this text and exits 0. Exit codes: 0, written with nothing to flag, or --warm-only's
+build done; 1, written with at least one candidate; 2, nothing written: a usage error, a diff touching no
+Go file, `go` missing, or a sandbox that ran nothing; 3, nothing written: a `go test` failed to build at
+the head, its output on stderr.
 """
 import json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
 
@@ -220,14 +220,15 @@ def span(a, b):
 
 def main(argv):
     if argv[:1] in (['-h'], ['--help']): print(__doc__.strip()); return 0
-    sandbox, cache, pin, pos, i = None, None, False, [], 0
+    sandbox, cache, pin, warm_only, pos, i = None, None, False, False, [], 0
     while i < len(argv):
         if argv[i] == '--pin': pin = True; i += 1
+        elif argv[i] == '--warm-only': warm_only = True; i += 1
         elif argv[i] == '--sandbox' and i + 1 < len(argv): sandbox = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i] == '--warm' and i + 1 < len(argv): cache = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i].startswith('-'): raise Stop(2, __doc__.strip())
         else: pos.append(argv[i]); i += 1
-    if len(pos) != 3 or (cache and not sandbox): raise Stop(2, __doc__.strip())
+    if len(pos) != 3 or (cache and not sandbox) or (warm_only and not cache): raise Stop(2, __doc__.strip())
     head, base, round_dir = (pathlib.Path(p).resolve() for p in pos)
     for p in (head, base, round_dir):
         if not p.is_dir(): raise Stop(2, f'test-check: no directory at {p}')
@@ -241,6 +242,10 @@ def main(argv):
 
     diff = changed_lines(head, base_sha, head_sha)
     if not diff: raise Stop(2, f'test-check: {base_sha[:12]}..{head_sha[:12]} changes no Go file')
+    if cache:
+        warm(sandbox, head, sorted({os.path.dirname(p) or '.' for p in diff if (head / p).is_file()}), cache)
+        if warm_only: return 0
+        os.environ['SANDBOX_GOCACHE'] = cache
     code = {p: v['added'] for p, v in diff.items() if not p.endswith('_test.go') and v['added']}
     tests = {}  # package dir: [(name, test file)]
     for p, v in diff.items():
@@ -249,9 +254,6 @@ def main(argv):
             # A deletion sits after its line, so one after the closing brace is outside the function.
             if any(a <= l <= b for l in v['added']) or any(a <= l < b for l in v['touched']):
                 tests.setdefault(os.path.dirname(p) or '.', []).append((name, p))
-    if cache:
-        warm(sandbox, head, sorted({os.path.dirname(p) or '.' for p in diff if (head / p).is_file()}), cache)
-        os.environ['SANDBOX_GOCACHE'] = cache
 
     cands = []
     # Coverage, one run per package holding changed code, naming that package's changed tests alone.

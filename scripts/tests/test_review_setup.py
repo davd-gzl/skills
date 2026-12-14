@@ -746,7 +746,7 @@ esac
         self.assertTrue(recent.is_dir())
         self.assertEqual(list(warm.parent.glob('.trash.*')), [], 'what the sweep renamed is deleted')
         # Another module gets a cache of its own, and a name with a leading dot, which could climb out of the
-        # directory or name one the sandbox deletes, gets a fixed one.
+        # directory or name one the sweep deletes, gets a fixed one.
         for name in ('..', '.trash.x'):
             (self.head / 'go.mod').write_text(f'module {name}\n\ngo 1.25.9\n')
             r = self.setup()

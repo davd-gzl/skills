@@ -102,6 +102,28 @@ echo '{"stopped":"fixture"}'
         self.assertNotIn("--harness", self.recorded("setup"))
         self.assertNotIn("--harness", self.recorded("runner"))
 
+    def test_failed_planning_artifact_is_never_used_as_a_finished_plan(self):
+        (self.root / "projects/repo/reviews/7-fixture/1-previous/plan.json").unlink()
+        self.stub("review-orchestrator.sh", r"""
+out=$(jq -r .round_dir "$1")
+printf '%s\n' '{"design":"sound","why":"fixture"}' > "$out/plan.json"
+printf '%s\n' "fixture" "Cost: 0"
+if [ ! -e "$WORKSPACE_ROOT/planner-attempted" ]; then
+  touch "$WORKSPACE_ROOT/planner-attempted"
+  exit 7
+fi
+""")
+        round_dir = self.root / "projects/repo/reviews/7-fixture/2-aaaaaaaaa"
+        first = self.launch("quick")
+        self.assertEqual(first.returncode, 1, first.stderr)
+        self.assertIn("the planning run failed", first.stderr)
+        self.assertFalse((round_dir / "plan.json").exists())
+        self.assertFalse((self.root / "runner.argv").exists())
+
+        retry = self.launch("quick")
+        self.assertEqual(retry.returncode, 3, retry.stderr)
+        self.assertEqual(json.loads((round_dir / "plan.json").read_text())["design"], "sound")
+
     def configure(self, **profile):
         (self.root / "models.json").write_text(json.dumps({
             "profiles": {"review": {"model": "claude-configured", "harness": "claude", **profile}},

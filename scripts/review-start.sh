@@ -137,17 +137,41 @@ fi
 # The planning run, on a change's first round only, kept in plan.json so a run again reuses it. The plan word skips
 # it: a preview launches nothing and runs no test. An earlier round counts where it wrote a plan.json or a claims.md:
 # a run stopped before those leaves a bare directory.
+valid_plan() {
+  [ -f "$1" ] && [ ! -L "$1" ] && jq -es '
+    length == 1 and (.[0] | (.design == "sound" or .design == "doubtful")
+      and (.why | type == "string" and test("\\S")))
+  ' "$1" > /dev/null 2>&1
+}
 if [ -z "$PLAN" ] && ! { ls "$SLUG"/[0-9]*-*/plan.json "$SLUG"/[0-9]*-*/claims.md 2>/dev/null || true; } | grep -qvF -- "$RD/"; then
   OUTSIDE=""; case "$ASSOC" in NONE|FIRST_TIME_CONTRIBUTOR) OUTSIDE=1;; esac
-  mkdir -p "$S/round"
-  jq -n --arg s "$S/round" --arg r "$RD" --arg h "$S/head" --arg b "$S/base" '{scratch: $s, round_dir: $r, head_worktree: $h, base_worktree: $b}' > "$S/plan-args.json"
-  [ -s "$RD/plan.json" ] || "$HERE/review-orchestrator.sh" "$S/plan-args.json" --model "$MODEL" > "$RD/plan.md" <<EOF
+  if ! valid_plan "$RD/plan.json" || ! grep -q '^Cost: ' "$RD/plan.md" 2>/dev/null; then
+    mkdir -p "$S/round"
+    planning=$(mktemp -d "$RD/.planning.XXXXXXXX")
+    jq -n --arg s "$S/round" --arg r "$planning" --arg h "$S/head" --arg b "$S/base" \
+      '{scratch: $s, round_dir: $r, head_worktree: $h, base_worktree: $b}' > "$S/plan-args.json"
+    if ! "$HERE/review-orchestrator.sh" "$S/plan-args.json" --model "$MODEL" > "$planning/plan.md" <<EOF
 Planning run. The user's words: $WORDS
 Target: $OWNER/$REPO#$N, head $HEAD_SHA at $S/head, merge base $MB at $S/base, by $AUTHOR, $ASSOC${OUTSIDE:+, from outside the project}.
-Round directory: $RD; the GitHub reads made for you: $F, the description at $S/description.md. Run the planning run per
+Round directory: $planning; the GitHub reads made for you: $F, the description at $S/description.md. Run the planning run per
 review/orchestrator.md.
 EOF
-  [ -s "$RD/plan.json" ] || { echo "review-start: the planning run wrote no plan.json: $RD/plan.md" >&2; exit 1; }
+    then failed="the planning run failed"
+    elif ! valid_plan "$planning/plan.json" || [ ! -f "$planning/plan.md" ] || [ -L "$planning/plan.md" ]; then
+      failed="invalid or missing planning output"
+    else
+      failed=""
+    fi
+    if [ -n "$failed" ]; then
+      saved=$S/${planning##*/}
+      mv -- "$planning" "$saved"
+      echo "review-start: $failed: $saved/plan.md" >&2
+      exit 1
+    fi
+    mv -- "$planning/plan.md" "$RD/plan.md"
+    mv -- "$planning/plan.json" "$RD/plan.json"
+    rmdir -- "$planning" 2>/dev/null || mv -- "$planning" "$S/${planning##*/}"
+  fi
   echo "Design: $(jq -r '.design + ", " + .why' "$RD/plan.json")"
   [ -n "$HEARD" ] || jq -e '.design == "sound"' "$RD/plan.json" > /dev/null || { echo "review-start: a doubtful design, held for a talk with the user per Design first in skills/review.md: $RD/plan.md" >&2; exit 5; }
 fi

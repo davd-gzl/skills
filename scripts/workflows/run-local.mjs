@@ -179,17 +179,24 @@ function run(h, args, input, label) {
   const box = cli.box ? cli.box()
     : [...[ROOT, ...DIRS.filter(d => !inOut(d))].flatMap(d => ['--tmp', d]), ...OUT.flatMap(d => ['--rw', d]),
       ...[...new Set([...NAMED, ...AUTHOR_TOOLS])].flatMap(p => ['--ro', p]), ...cli.shown()]
-  return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input)
+  return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input, label)
 }
 
-function spawnGroup(bin, args, cwd, env, input) {
+function spawnGroup(bin, args, cwd, env, input, label) {
   return new Promise(resolve => {
     // Its own process group, so a timeout ends the stage and every child it started, and the stage resolves on exit
     // rather than waiting for an orphan still holding its output.
     const p = spawn(bin, args, { cwd, env, detached: true })
     let out = '', err = '', done = false
+    const started = Date.now()
+    const progress = setInterval(() => {
+      say(`running ${label} for ${Math.floor((Date.now() - started) / 60000)} min`)
+    }, 60000)
+    progress.unref()
+    const clearTimers = () => { clearTimeout(timer); clearInterval(progress) }
+
     // A binary or a directory that is not there.
-    p.on('error', e => { if (done) return; done = true; clearTimeout(timer); resolve({ code: 127, out: '', err: e.message }) })
+    p.on('error', e => { if (done) return; done = true; clearTimers(); resolve({ code: 127, out: '', err: e.message }) })
     // The prompt goes in on stdin where one is given: a judge's prompt carrying every candidate outgrows one argv entry.
     // Closed either way, since `opencode run` waits on an open one. A process that exits before reading it breaks the
     // pipe, which its exit code already reports.
@@ -200,7 +207,7 @@ function spawnGroup(bin, args, cwd, env, input) {
     let killed = false
     const timer = setTimeout(() => { killed = true; err += `\nrun-local: killed after ${TIMEOUT / 60000} min`; group('SIGTERM'); setTimeout(() => group('SIGKILL'), 10000) }, TIMEOUT)
     p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { err += d })
-    p.on('exit', code => { if (done) return; done = true; clearTimeout(timer); group('SIGKILL'); setTimeout(() => resolve({ code: killed ? null : code, out, err }), 50) })
+    p.on('exit', code => { if (done) return; done = true; clearTimers(); group('SIGKILL'); setTimeout(() => resolve({ code: killed ? null : code, out, err }), 50) })
   })
 }
 

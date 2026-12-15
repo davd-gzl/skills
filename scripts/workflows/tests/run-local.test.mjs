@@ -15,7 +15,7 @@ const PLAN_CONFIG = path.resolve(HERE, '..', 'review-pipeline.json')
 // A workspace holding a stand-in opencode, its script body after the shebang, and a runner making one 'probe' call
 // whose answer the runner's body returns; run(...flags) runs run-local.mjs on it.
 const OK = 'echo \'{"type":"text","sessionID":"s","part":{"text":"{\\"ok\\":true}"}}\''
-function workspace(ws, cli, body, { options = {}, config = {} } = {}) {
+function workspace(ws, cli, body, { options = {}, config = {}, env = {} } = {}) {
   fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
   const bin = path.join(ws, 'bin'); fs.mkdirSync(bin)
   const bridge = path.join(bin, 'agent-os-fixture')
@@ -43,7 +43,7 @@ printf '%s\\n' '${events}'
   const args = path.join(ws, 'args.json')
   fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch'), ...config }))
   return (...flags) => spawnSync('node', [RUN_LOCAL, args, '--model', 'fake/model', ...flags, '--runner', runner],
-    { env: { ...process.env, WORKSPACE_ROOT: ws, CODEX_HOME: ws, AGENT_OS_BIN: bridge,
+    { env: { ...process.env, ...env, WORKSPACE_ROOT: ws, CODEX_HOME: ws, AGENT_OS_BIN: bridge,
       PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
 }
 
@@ -57,6 +57,22 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
       assert.equal(r.status, 0, r.stderr)
       assert.deepEqual(JSON.parse(r.stdout), { live })
     }
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a waiting worker reports progress and stops reporting after it exits', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const hook = path.join(ws, 'short-interval.mjs')
+    fs.writeFileSync(hook, `const set = globalThis.setInterval
+globalThis.setInterval = (fn, ms) => set(fn, ms === 60000 ? 30 : ms)
+`)
+    const run = workspace(ws, `sleep 0.12\n${OK}`, 'return a', { env: { NODE_OPTIONS: `--import=${hook}` } })
+    const r = run()
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stderr, /running probe for \d+ min/)
+    assert.match(r.stderr.trim().split('\n').at(-1), /done probe/)
+    assert.deepEqual(JSON.parse(r.stdout), { ok: true })
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 

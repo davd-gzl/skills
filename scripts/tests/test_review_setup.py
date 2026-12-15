@@ -99,7 +99,7 @@ class Setup(unittest.TestCase):
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
         launch = r.stdout[r.stdout.index('| Stage | Model'):]
-        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing |', launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Review effort | Second judge | Angles |', launch)
         self.assertNotIn('| planner |', launch)
         self.assertNotIn('Angles the word runs', r.stdout)
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
@@ -543,7 +543,8 @@ class Setup(unittest.TestCase):
             self.assertEqual(':: gradle warm-up skipped' in r.stdout, not warms, assoc)
 
     def test_the_launch_words_name_their_presets(self):
-        for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy')):
+        for word, preset in (('review', 'standard'), ('light review', 'light'), ('heavy', 'heavy'),
+                             ('wide', 'light'), ('standard', 'standard'), ('tight', 'heavy')):
             r = self.setup('--preset', word)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.load(open(self.scratch / 'args.json'))['preset'], preset)

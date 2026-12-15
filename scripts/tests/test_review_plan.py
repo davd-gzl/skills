@@ -23,6 +23,16 @@ def plan(*a):
 
 
 class Projection(unittest.TestCase):
+    def test_focus_width_names_match_existing_presets(self):
+        for width, preset in (('tight', 'heavy'), ('standard', 'standard'), ('wide', 'light')):
+            with self.subTest(width=width):
+                current = plan('--preset', width, '--topic', 'The bound holds')
+                legacy = plan('--preset', preset, '--topic', 'The bound holds')
+                self.assertEqual(current.returncode, 0, current.stderr)
+                self.assertEqual(current.stdout, legacy.stdout)
+                self.assertIn(f'Focus width: {width}, scope: normal', current.stdout)
+                self.assertIn('| Bound check |', current.stdout)
+
     def test_structured_cost_matches_the_display_and_unknown_cost_is_null(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -336,12 +346,12 @@ class Packing(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         launch = out.stdout[out.stdout.index('| Stage | Model'):out.stdout.index('| Stage | Rules')]
         self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 1, launch)
-        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing |', launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Review effort | Second judge | Angles |', launch)
         self.assertIn('| 1 | find:root:AB-lines+removed+reach | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | code | 24 | 312 | session | resolved at launch | high | no | A then B |', launch)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 0 hot, 0 cross-family finders.', launch)
-        for old in ('planner', 'lines, reach', 'Angles'):
+        for old in ('planner', 'lines, reach', 'Angles the word runs'):
             self.assertNotIn(old, launch)
-        self.assertNotIn('Angles', out.stdout)
+        self.assertNotIn('Angles the word runs', out.stdout)
         self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
         self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)

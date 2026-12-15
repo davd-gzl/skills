@@ -13,7 +13,7 @@
 # writing the live round. Explicit --model keeps the legacy invocation. --harness overrides the runner fallback
 # when no profile is named.
 #
-# Words, per skills/commands/ws/review.md: quick (lean light), lean, normal, full, light, heavy, medium, high, xhigh,
+# Words, per skills/commands/ws/review.md: quick (lean wide), lean, normal, full, tight, standard, wide, medium, high, xhigh,
 # mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
@@ -63,7 +63,7 @@ fi
 TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; X=()
 for w in "${@:1:$#-1}"; do
   case "$w" in
-    quick) SCOPE=lean; PRESET=light;; lean|normal|full) SCOPE=$w;; light|heavy) PRESET=$w;;
+    quick) SCOPE=lean; PRESET=wide;; lean|normal|full) SCOPE=$w;; tight|standard|wide|light|heavy) PRESET=$w;;
     medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
@@ -262,7 +262,7 @@ PJ=$(ls "$SLUG"/[0-9]*-*/plan.json 2>/dev/null | head -1) || true
 CRIT=""
 if [ -n "$PJ" ]; then
   if jq -e '.critical_path == true' "$PJ" > /dev/null; then CRIT=1; fi
-  PRESET=${PRESET:-$(jq -r '.preset // empty' "$PJ" | grep -xE 'light|standard|heavy' || true)}
+  PRESET=${PRESET:-$(jq -r '.preset // empty' "$PJ" | grep -xE 'tight|standard|wide|light|heavy' || true)}
   SCOPE=${SCOPE:-$(jq -r '.scope // empty' "$PJ" | grep -xE 'lean|normal|full' || true)}
 fi
 PRESET=${PRESET:-standard} SCOPE=${SCOPE:-normal}
@@ -270,7 +270,7 @@ CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
 "$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
   --model "$MODEL" "${HARNESS[@]}" ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
   --notes "The user's words: $WORDS" {scratch_lock}>&- > "$S/setup.txt" 2>&1
-grep -E '^\||^Projected' "$S/setup.txt"
+grep -E '^\||^Focus width:|^Review mode:|^Projected' "$S/setup.txt"
 ! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
 printf ':: review plan ready\n'
 [ -z "$PLAN" ] || exit 0

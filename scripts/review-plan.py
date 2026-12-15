@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness opencode|claude|vibe|codex] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness opencode|claude|vibe|codex] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -204,7 +204,7 @@ def is_xf(finder):
 
 def bundle_cap(finder):
     """finder.bundle_lines: a line count, or a map from model id to one, read at the finder stage's model, else its
-    default key, times the importance preset's finder.bundle_scale, as the runner reads it."""
+    default key, times the focus width's finder.bundle_scale, as the runner reads it."""
     v = finder.get('bundle_lines')
     if isinstance(v, dict): v = v.get(run_on(finder), v.get('default'))
     # Half up, as the runner's Math.round reads it, never Python's half to even.
@@ -221,6 +221,9 @@ def parse(v):
         try: f = float(v)
         except ValueError: return v
         return f if math.isfinite(f) else v
+
+
+FOCUS_WIDTHS = {'heavy': 'tight', 'standard': 'standard', 'light': 'wide'}
 
 
 def main():
@@ -245,7 +248,7 @@ def main():
         elif args[i] == '--group': groups.append({'group': args[i + 1], 'topics': []}); i += 2
         elif args[i] == '--set': sets.append(args[i + 1]); i += 2
         elif args[i] == '--write': write = True; i += 1  # saves the --set knobs; without it they shape this projection alone
-        elif args[i] == '--preset': preset = args[i + 1]; i += 2
+        elif args[i] == '--preset': preset = {'tight': 'heavy', 'wide': 'light'}.get(args[i + 1], args[i + 1]); i += 2
         elif args[i] == '--scope': scope = args[i + 1]; i += 2
         elif args[i] == '--second-judge': second_judge = True; i += 1
         elif args[i] == '--suite-min': suite_min = int(args[i + 1]); i += 2
@@ -358,7 +361,7 @@ def main():
     excluded = set(sections_json.get('excluded') or [])
     plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path, harness=harness)
     if compare:
-        print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
+        print('| Focus width or mode | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
@@ -367,12 +370,13 @@ def main():
             packing, bundles, critical, targets = plan_of(c)
             _, ag, out, eq, mins, cr, cw, _ = project(c, cands, angles, m, topics, bundles=bundles, critical=critical,
                                                      packing=packing, targets=targets)
-            print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
+            print(f'| {FOCUS_WIDTHS.get(name, name)} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
         print('Opus-equivalent uses the weights in the baseline. Projections until the outcome table measures them.')
         return
     if preset:
         cfg = apply(cfg, preset, scope)
-        print(f'preset: {preset}, scope: {scope}\n')
+        label = f'Focus width: {FOCUS_WIDTHS[preset]}' if preset in FOCUS_WIDTHS else f'Review mode: {preset}'
+        print(f'{label}, scope: {scope}\n')
     if rules_dir:
         if stray := sorted(set(extras) - set(ruled(cfg))):
             sys.exit(f'review-plan: --extra {", ".join(stray)}: no rules file for that stage; --extra feeds {", ".join(ruled(cfg))} alone, '
@@ -403,16 +407,30 @@ def main():
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
-    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing | Temperature | Split target |')
+    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Review effort | Second judge | Angles | Temperature | Focus width |')
     print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    finder = cfg.get('finder', {})
+    tight_limit = bundle_cap({**finder, 'bundle_scale': 0.25})
+    standard_limit = bundle_cap({**finder, 'bundle_scale': 0.5})
     for k, p in enumerate(packing, 1):
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
+        if p['kind'] in ('bound', 'topic'):
+            framing = 'Bound check'
+        limit = p.get('line_limit')
+        if limit is None:
+            width = ''
+        elif limit <= tight_limit:
+            width = 'tight'
+        elif limit <= standard_limit:
+            width = 'standard'
+        else:
+            width = 'wide'
         second = '' if p.get('second_judge') is None else 'yes' if p['second_judge'] else 'no'
         target = finder_target(p, targets)
         model = target.get('model') or 'session'
         cli = target['harness'] or 'resolved at launch'
         print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
-              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} | {p.get("temperature") or ""} | {p.get("line_limit") or ""} |')
+              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} | {p.get("temperature") or ""} | {width} |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -458,8 +476,7 @@ def main():
 
 
 def apply(cfg, preset, scope='normal'):
-    # A name the config does not hold applies nothing and the run still says `preset: <name>`, so a
-    # word dropped from the skill survives as a row that reads cheap and costs what standard costs.
+    # Reject unrecognized preset IDs so the preview cannot silently price a different width.
     known = [k for k in cfg.get('presets', {}) if not k.startswith('_')]
     if preset not in known and preset != 'standard':
         sys.exit(f"review-plan: no preset {preset!r} in the config; it holds {', '.join(sorted(known))}")

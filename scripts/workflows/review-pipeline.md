@@ -23,7 +23,7 @@ changed code files group into zones in catalog order. The first touched
 catalog section that names a file owns it. A directory groups files with
 no catalog section. Zones merge into bundles up to `finder.bundle_lines`,
 which defaults to 400. The setting can also be a map keyed by finder model,
-with a `default` entry. The chosen preset multiplies that size by
+with a `default` entry. The selected focus width multiplies that size by
 `finder.bundle_scale`. Config, docs and tests ride with their code. A change
 without code can get one finder capped at high effort, and its twin when
 `--second-judge` is active.
@@ -103,9 +103,11 @@ to claims and page runs no code finder.
 
 ## Presets
 
-`review light` selects light and `review heavy` selects heavy. Standard is
-the default. These three presets differ only in `finder.bundle_scale`,
-which is 1, 0.5 and 0.25 for light, standard and heavy, respectively.
+`review tight`, `review standard`, and `review wide` select focus width.
+Standard is the default. The `finder.bundle_scale` values are 0.25, 0.5,
+and 1 respectively. The config keeps `heavy` and `light` as preset IDs
+for tight and wide. The plan says **Bound check** when a finder owns a
+specific limit or guarantee.
 
 A security concern selects critical. The preset's empty angle list
 supersedes the scope's list. `args.topics` supplies the bounds to the

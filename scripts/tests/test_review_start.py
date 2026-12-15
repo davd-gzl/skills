@@ -88,6 +88,14 @@ echo '{"stopped":"fixture"}'
         self.assertEqual(setup[setup.index("--scope") + 1], "lean")
         self.assertFalse((self.root / "runner.argv").exists())
 
+    def test_preview_forwards_explicit_focus_width(self):
+        for width in ('tight', 'standard', 'wide'):
+            with self.subTest(width=width):
+                run = self.launch(width, 'plan')
+                self.assertEqual(run.returncode, 0, run.stderr)
+                setup = self.recorded('setup')
+                self.assertEqual(setup[setup.index('--preset') + 1], width)
+
     def test_live_entry_forwards_harness_and_obeys_the_existing_ceiling(self):
         hold = self.launch("--harness", "codex", "quick", cost=51)
         self.assertEqual(hold.returncode, 4, hold.stderr)

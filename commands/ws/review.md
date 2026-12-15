@@ -1,6 +1,6 @@
 ---
-description: One review round on a target; quick is lean light, lean, normal or full sets the scope, medium, high or xhigh the effort, light or heavy the importance, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
-argument-hint: "[--profile <name>] [quick] [lean|normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
+description: One review round on a target; quick is lean wide, lean, normal or full sets the scope, medium, high or xhigh the effort, tight, standard or wide the focus width, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
+argument-hint: "[--profile <name>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
 On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the background. Use `--profile <name>` before the review words to choose a workspace profile for this invocation, including `plan`. A live round records its assignments and reuses them on retry. For a workspace without an `orchestrator` task, Claude Code can pass `--model <session model>`. A configured profile error holds the review. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.
@@ -17,10 +17,10 @@ On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the backg
 A post or a push waits for its word, the post through `./scripts/post-review.sh <draft> --args <the round's args.json>`, with `--as-ai` under `ai`. Anything else reviews per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
 - `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
-- `quick`: an alias of `lean light`.
+- `quick`: an alias of `lean wide`.
 - `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
 - `mistral`: a twin of each finder over a bundle and a second judge on every hot batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
-- `light` or `heavy`: the importance, the round's preset, how many lines one finder reads, `standard` unless named.
+- `tight`, `standard` or `wide`: the focus width, how much code one finder reads. The default is `standard`. Existing `heavy` and `light` commands select `tight` and `wide`.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way, however many turns the user typed since, per `skills/consent.md`; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user, but a disclosure on a repository the consumer's `disclosure_in_review` lists, which the draft carries per *Disclosures and older defects* in `skills/review.md`.
 - `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.
 - `plan`: the worktrees and setup alone, then the stage table, the finder table and the projection setup prints, per *Cost* in `skills/review.md`; no test runs and nothing launches.

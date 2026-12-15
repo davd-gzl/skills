@@ -14,7 +14,7 @@
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
 # unless it is set. --critical-path sets args.critical_path, which makes every bundle holding code critical,
-# and prices the plan the same way. The three launch words: --preset, the importance, light, standard or heavy, scales the
+# and prices the plan the same way. The three launch words: --preset, the focus width, tight, standard or wide, scales the
 # bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
 # and names args.scope, whose scope_stages entry the runner lays over the stages;
 # --effort sets finder.effort for every finder, the config's high where it is not named.
@@ -124,8 +124,9 @@ while [ $# -gt 0 ]; do
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
   esac
 done
-# The launch word names the preset, `review` standard and `light review` light, checked before anything is written.
+# Normalize focus words to the preset IDs stored in existing review records.
 case "$PRESET" in review) PRESET=standard;; *" review") PRESET=${PRESET% review};; esac
+case "$PRESET" in tight) PRESET=heavy;; wide) PRESET=light;; esac
 known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(sys.argv[1]))["presets"] if not k.startswith("_")))' "$CONFIG")
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
 scopes=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["finder"].get("scopes", {})))' "$CONFIG")
@@ -551,7 +552,7 @@ plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')
 XF_CUT=$(printf '%s\n' "$plan_out" | sed -n 's/^Cut: \(.*\)\.$/\1/p')
 # The stage table with its topics and the projection, the rules table aside: the one table the launch reply pastes.
-printf '%s\n' "$plan_out" | awk '/^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
+printf '%s\n' "$plan_out" | awk '/^Focus width:|^Review mode:/{print; next} /^\| Stage \| Model/{t=1} /^\| Stage \| Rules/{t=0} /^Projected round/{t=1} t'
 # The risk table: the finder table above is the runner's packing.
 cat "$SCRATCH/risk.md"
 # The names the round must not carry, for round check --private, one a line: the private_names of the workspace's

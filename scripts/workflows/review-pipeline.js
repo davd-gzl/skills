@@ -1,6 +1,6 @@
 export const meta = {
   name: 'review-pipeline',
-  description: 'One review round for skills/review.md: the change cut into bundles by rule, zones first, the importance word scaling their size, one finder a bundle on framings A then B at the effort setup names, the scope picking its angles, on a critical bundle checking its bounds against the catalog, elsewhere reading the catalog, bound finders on the critical preset, a reflector grouping first, and judges on skills/review-judge one a bundle, split where the files of its candidates pass verifier.budget_lines, each run on its own; it returns the round assemble command, and the master writes the draft',
+  description: 'One review round for skills/review.md: the change cut into bundles by rule, zones first, the focus width scaling their size, one finder a bundle on framings A then B at the effort setup names, the scope picking its angles, on a critical bundle checking its bounds against the catalog, elsewhere reading the catalog, bound finders on the critical preset, a reflector grouping first, and judges on skills/review-judge one a bundle, split where the files of its candidates pass verifier.budget_lines, each run on its own; it returns the round assemble command, and the master writes the draft',
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finder on skills/review-finder/SKILL.md, framings A then B and the catalog, craft on the full scope; bound finders on the critical preset; claims and page each in its own, on the full scope or where the user names +claims' },
@@ -224,7 +224,7 @@ const byRisk = files => files.slice().sort((x, y) => (TIER_RANK[tierOf(x)] ?? 2)
 // The bundles, per Sizing in skills/review.md, cut by rule and never by an agent: the changed code files grouped by
 // zone, merged in the catalog's order, then directories in path order, until the next zone would pass
 // finder.bundle_lines, 400, or where it maps model ids to line counts, the count of the finder stage's model, else its
-// default key, times the importance preset's finder.bundle_scale. Cold code can use the full base size; warm code
+// default key, times the focus width's finder.bundle_scale. Cold code can use the full base size; warm code
 // can use at least the standard size. A change under the preset target stays together. Oversized zones split by
 // directory, then file. Tests, docs and config ride with the bundle whose code shares the
 // longest directory with them and never count. A bundle is critical, labelled hot, where it holds a file the risk
@@ -828,7 +828,7 @@ async function judgeGroup(cs, tag) {
 // holding less. verifier.budget_candidates_target, where set, closes a batch before a file that would take it past
 // that count, so more judges run at once, while a file's own candidates stay together up to the cap.
 const VCFG = (A.stages && A.stages.verifier) || {}
-// The unscaled count, so the importance word changes how finely the finders read and never how much one judge holds.
+// The unscaled count, so the focus width changes how finely the finders read and never how much one judge holds.
 const JUDGE_LINES = Number(VCFG.budget_lines) || BASE_LINES
 // A whole count: a fractional cap floors, never under one, so slice() never rounds a batch past it; none set is no cap.
 // A number, or a map from model id to one read at the verifier's model, else its default key, as finder.bundle_lines.

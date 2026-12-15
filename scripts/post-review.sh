@@ -53,8 +53,23 @@
 # this was called through, else the nearest directory at or above the current one whose skills/scripts
 # is this file's own directory. With none, the marker is refused and scrub-text finds its own.
 # prose-check.py and scrub-text are the ones beside this file.
+#
+# Exit codes:
+#   0  The review posted and the draft was updated, or a dry run, --list or help printed.
+#   1  The script refused a draft or a check failed. See stderr for the reason. A missing
+#      GitHub write scope is also recorded on the draft's Status: line.
+#   2  The invocation is invalid, such as a missing draft, an invalid flag or a WORKSPACE_ROOT
+#      that names no directory.
+# A failed command such as gh or python3 can return its own status, including 1 or 2. After a
+# failed live run, check the pull request's reviews before retrying. A failure can leave threads
+# in a pending review or leave a submitted review without a Posted: line in the draft.
 
 set -euo pipefail
+
+print_help() { sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+
+case "${1:-}" in -h|--help) print_help; exit 0;; esac
+
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
 ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
@@ -77,7 +92,7 @@ while [ $# -gt 0 ]; do
                case "$2" in *=https://*) LINKS+=("$2") ;; *) echo "--link must be <label>=https://...: $2" >&2; exit 2 ;; esac; shift ;;
     --event)   [ $# -ge 2 ] || { echo "--event needs a value" >&2; exit 2; }; EVENT_FLAG=$2; shift ;;
     --event=*) EVENT_FLAG=${1#--event=} ;;
-    -h|--help) sed -n '3,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) print_help; exit 0 ;;
     -*)        echo "unknown flag: $1" >&2; exit 2 ;;
     *)         [ -z "$DRAFT" ] || { echo "one draft at a time: $1" >&2; exit 2; }
                [ -f "$1" ] || { echo "no such file: $1" >&2; exit 2; }
@@ -334,18 +349,6 @@ fi
 # written, and the disclosure lock above had nothing to read.
 [ -z "$ARGS_FILE" ] || [ ${#CANDIDATES[@]} -gt 0 ] \
   || die "refused, $ARGS_FILE names a round, whose runner writes candidates/ records, and $DIR/candidates/ holds none. Nothing was posted."
-# A round posts only once it reviewed everything: each cell result.json leaves thin has a settled line in thin.json.
-if [ -s "$DIR/result.json" ]; then
-open=$(python3 -I -c 'import json, sys
-key = lambda c: json.dumps({k: v for k, v in c.items() if k != "settled"}, sort_keys=True)
-thin = json.load(open(sys.argv[1])).get("thin") or []
-try: cells = json.load(open(sys.argv[2])).get("cells") or []
-except OSError: cells = []
-done = {key(c) for c in cells if str(c.get("settled") or "").strip()}
-print(sum(1 for c in thin if key(c) not in done))' "$DIR/result.json" "$DIR/thin.json") \
-  || die "refused, $DIR/result.json or thin.json beside it cannot be read. Nothing was posted."
-[ "$open" = 0 ] || die "refused, the round did not review everything: $open thin cell(s) with no settled line in $DIR/thin.json. Nothing was posted."
-fi
 # A symlink under tests/ points a reader, or a later push of the round, at a file outside it.
 links=""; [ ! -d "$DIR/tests" ] || links=$(find "$DIR/tests" -type l)
 [ -z "$links" ] || die "refused, $DIR/tests/ holds a symlink: $(printf '%s\n' "$links" | sed -n '1,5p' | tr '\n' ' ')copy the file in, or drop it. Nothing was posted."
@@ -516,6 +519,13 @@ if [ -n "$ARGS_FILE" ]; then
     || die "--args $ARGS_FILE does not parse as JSON"
   [ -z "$ARGS_HEAD" ] || [ "$PR_HEAD" = "$ARGS_HEAD" ] \
     || die "refused, $REPO#$NUM is at ${PR_HEAD:0:9}, not args.pr_head ${ARGS_HEAD:0:9} from $ARGS_FILE: a push landed since setup. Run a new round at the head. Nothing was posted."
+fi
+
+# A round posts only once it reviewed everything: each cell result.json leaves thin has a settled line in thin.json.
+if [ -s "$DIR/result.json" ]; then
+open=$(python3 -I "$HERE/review-thin.py" "$DIR/result.json" --head "$PR_HEAD") \
+  || die "refused, $DIR/result.json or thin.json beside it cannot be read. Nothing was posted."
+[ "$open" = 0 ] || die "refused, the round did not review everything: $open thin cell(s) with no settled line in $DIR/thin.json. Nothing was posted."
 fi
 
 PENDING_ID=""; PENDING_NODE=""; PENDING_BODY=""

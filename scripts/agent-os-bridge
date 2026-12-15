@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Use the installed host launcher. Agent OS provides the fixed path inside its model sandbox.
+set -euo pipefail
+launcher=${AGENT_OS_BIN:-/opt/agent-os/bin/agent-os}
+if [ -z "${AGENT_OS_BIN:-}" ] && [ ! -x "$launcher" ]; then
+  launcher=$HOME/.local/bin/agent-os
+fi
+if [[ $launcher != /* || ! -f $launcher || ! -x $launcher ]]; then
+  echo "agent-os: install the host launcher or set AGENT_OS_BIN to its absolute executable path" >&2
+  exit 2
+fi
+exec "$launcher" "$@"

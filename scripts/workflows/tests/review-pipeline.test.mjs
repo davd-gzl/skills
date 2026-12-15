@@ -59,6 +59,47 @@ test('a change under the bundle cap is one bundle read by one finder carrying fr
   }
 })
 
+test('claims and rendered-page finders use an independent profile and record their routed launch', async () => {
+  const stages = SHIPPED('full')
+  Object.assign(stages.finder, { model: 'code-model', harness: 'opencode', variants: ['high'] })
+  const args = nargs({ material: { ...MATERIAL, page_files: 1, doc_files: 1 },
+    file_lines: { 'pkg/a.go': 20, 'docs/x.md': 5 } })
+  const defaultRun = await go({ ...args, stages: structuredClone(stages) }, ans())
+  const defaultPlan = await go({ ...args, stages: structuredClone(stages), plan_only: true }, ans())
+  assert.equal(defaultPlan.result.finders.filter(f => f.launch).length, 0)
+  assert.deepEqual(finds(defaultRun).map(c => [c.opts.model, c.opts.effort]),
+    [['code-model', 'high'], ['code-model', 'high'], ['code-model', 'high']])
+
+  stages.content_finder = { model: 'codex-light', harness: 'codex', effort: 'low', variants: ['low', 'medium'] }
+  const run = await go({ ...args, stages: structuredClone(stages) }, ans())
+  const plan = await go({ ...args, stages: structuredClone(stages), plan_only: true }, ans())
+  const launch = ({ model, harness, effort, variants }) => ({ model, harness, effort, variants })
+  assert.deepEqual(plan.result.finders.map(f => f.label), defaultPlan.result.finders.map(f => f.label))
+  assert.deepEqual(plan.result.bundles, defaultPlan.result.bundles)
+  assert.equal(plan.calls.length, 0)
+  for (const finder of plan.result.finders.filter(f => f.kind !== 'code')) {
+    assert.deepEqual(finder.launch, stages.content_finder)
+    const call = run.by(finder.label)[0]
+    assert.deepEqual(launch(call.opts), finder.launch)
+    assert.match(call.prompt, /"model":"codex-light","effort":"low"/)
+  }
+  assert.deepEqual(launch(finds(run)[0].opts),
+    { model: 'code-model', harness: 'opencode', effort: 'high', variants: ['high'] })
+})
+
+test('a content finder with its own effort inherits the route and caps its effort for docs-only changes', async () => {
+  const stages = SHIPPED('full')
+  Object.assign(stages.finder, { model: 'finder-model', harness: 'codex', variants: ['high', 'max'] })
+  stages.content_finder = { effort: 'max' }
+  const args = nargs({ stages, material: { ...MATERIAL, page_files: 1, doc_files: 1 },
+    file_lines: { 'docs/x.md': 5 } })
+  const plan = await go({ ...args, plan_only: true }, ans())
+  assert.deepEqual(plan.result.finders.map(f => [f.kind, f.launch]),
+    [['claims', { model: 'finder-model', harness: 'codex', effort: 'high', variants: ['high', 'max'] }]])
+  const run = await go(args, ans())
+  assert.deepEqual(finds(run).map(c => [c.opts.label, c.opts.effort]), [['find:all:claims', 'high']])
+})
+
 test('the importance word scales the bundles, light all of finder.bundle_lines, standard half and heavy a quarter', async () => {
   const three = sizes({ 'a/x.go': 80, 'b/y.go': 80, 'c/z.go': 80 })
   const count = async preset => finds(await go(nargs({ stages: SHIPPED(), preset, ...three }), ans())).length
@@ -531,6 +572,38 @@ test('a finder that dies runs once more; what one leaves unfinished and its lead
   assert.match(p, /each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs/)
 })
 
+test('a finder retry uses the same record path and preserves an empty structured result', async () => {
+  const stages = CFG()
+  Object.assign(stages.finder, { model: 'codex-finder', harness: 'codex', effort: 'medium' })
+  const args = () => nargs({ model: 'claude-opus-test', skills_sha: 'abcdef0', finders_only: true,
+    stages: structuredClone(stages) })
+  const plan = await go({ ...args(), plan_only: true }, ans())
+  assert.equal(plan.calls.length, 0)
+  assert.ok(plan.result.finders.every(f => !f.record))
+
+  let tries = 0
+  const r = await go(args(), ans({
+    'find#1': () => {
+      if (++tries === 1) throw new Error('interrupted')
+      return { candidates: [], unfinished: [], dropped: [SETTLED] }
+    },
+  }))
+  const calls = r.by('find:pkg:A-lines+removed')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].prompt, calls[1].prompt)
+  const record = {
+    path: 'candidates/find-1.json',
+    share: { model: 'codex-finder', effort: 'medium', skills: 'abcdef0', slot: 'A', lines: 40 },
+  }
+  for (const { opts } of calls) {
+    assert.deepEqual([opts.model, opts.harness, opts.effort], ['codex-finder', 'codex', 'medium'])
+    assert.deepEqual(opts.record, record)
+  }
+  assert.deepEqual(r.result.candidates, [])
+  assert.ok(r.logs.some(line => line.includes('find:pkg:A-lines+removed returned 0, 0 unfinished')),
+    r.logs.join('\n'))
+})
+
 test('finders_only stops once the finders return: their candidates by finder, the thin cells, no judge and no reflector', async () => {
   const r = await go(nargs({ finders_only: true }), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [{ angle: 'A', files: ['pkg/a.go'], why: 'the budget ran out' }] }, 'find#2': { candidates: [cand({ line: 30 })], unfinished: [] } }))
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 0)
@@ -754,6 +827,37 @@ test('each finder, judge and the reflector launches with a label ending on the m
   const own = await go(nargs({ model: 'claude-opus-5-5', stages }), ans(one))
   assert.deepEqual(own.calls.map(c => c.opts.label).sort(), ['find:pkg:A-lines+removed@opus-5-5/high', 'find:pkg:B-reach@opus-5-5/high', 'judge:a.go:A-lines+removed@sonnet-5-0/high', 'reflect@sonnet-5-0/high'])
   for (const c of own.calls) assert.ok(c.opts.label.endsWith(runsOn(c)), c.opts.label)
+})
+
+
+test('the reflector has its own launch options after scope and preset overlays, even without candidates', async () => {
+  const stages = CFG()
+  Object.assign(stages.verifier, { model: 'a-judge', harness: 'opencode', variants: ['high'] })
+  stages.reflector = { model: 'codex-light', harness: 'codex', effort: 'high', variants: ['low', 'medium'] }
+  stages.scope_stages.lean.reflector = { effort: 'medium' }
+  stages.presets.standard.reflector = { effort: 'low' }
+  const args = () => nargs({ scope: 'lean', stages: structuredClone(stages) })
+  const options = { model: 'codex-light', harness: 'codex', effort: 'low', variants: ['low', 'medium'] }
+  const plan = await go({ ...args(), plan_only: true }, ans())
+  assert.deepEqual(plan.result.reflector, options)
+  assert.equal(plan.calls.length, 0)
+  const withoutCandidates = await go(args(), ans())
+  assert.equal(withoutCandidates.by('reflect').length, 1)
+  assert.equal(judges(withoutCandidates).length, 0)
+  const withJudge = await go(args(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  const launch = ({ model, harness, effort, variants }) => ({ model, harness, effort, variants })
+  assert.deepEqual(launch(withJudge.by('reflect')[0].opts), options)
+  assert.deepEqual(launch(withJudge.by('judge:a.go:A-lines+removed')[0].opts),
+    { model: 'a-judge', harness: 'opencode', effort: 'high', variants: ['high'] })
+})
+
+test('a reflector effort alone inherits the verifier route and a separate model resolves its own route', async () => {
+  const stages = CFG()
+  Object.assign(stages.verifier, { model: 'a-judge', harness: 'opencode', variants: ['high'] })
+  const plan = reflector => go(nargs({ stages: { ...stages, reflector }, plan_only: true }), ans()).then(r => r.result.reflector)
+  assert.deepEqual(await plan({ effort: 'low' }), { model: 'a-judge', harness: 'opencode', effort: 'low', variants: ['high'] })
+  assert.deepEqual(await plan({ model: 'claude-example' }), { model: 'claude-example', effort: 'high' })
+  assert.equal(await plan(undefined), undefined)
 })
 
 const HOT = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }

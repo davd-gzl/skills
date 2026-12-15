@@ -235,7 +235,7 @@ def _review_words(words):
 
 
 def _review_start_targets(cmd):
-    """The targets a command runs `review-start.sh [--model <m>] <flags with ai> <target>` on, a round it starts: no
+    """The targets a command runs `review-start.sh [--model <m>] [--harness <cli>] <flags with ai> <target>` on, a round it starts: no
     --help, no `plan`, and the target its last word, as the script reads it. A line only naming the script holds none."""
     found = []
     for part in re.split(r'&&|\|\||[;|\n]', _strip_heredocs(cmd).replace('\\\n', ' ')):
@@ -247,8 +247,15 @@ def _review_start_targets(cmd):
         if not t or os.path.basename(t[0]) != 'review-start.sh':
             continue
         words = t[1:]
-        while words[:1] in (['--model'], ['--past-ceiling'], ['--design-heard']):
-            words = words[2:] if words[0] == '--model' else words[1:]
+        while words:
+            if words[0] in ('--past-ceiling', '--design-heard'):
+                words = words[1:]
+            elif words[0] == '--model':
+                words = words[2:]
+            elif words[0] == '--harness' and len(words) > 1 and words[1] in ('opencode', 'claude', 'vibe', 'codex'):
+                words = words[2:]
+            else:
+                break
         led, target = _review_words(words)
         if 'ai' in led and 'plan' not in led and target and len(words) == len(led) + 1:
             found.append(target)

@@ -1,11 +1,12 @@
 // What a sandboxed stage on another provider's model is shown, a vibe stage's and a sandboxed opencode stage's: the
 // workspace as an empty directory holding only the scripts a stage runs, skills/, the toolchains, the round's prebuilt
 // tools, the paths args names and the round's trees with their repositories, since a stage on another provider reads
-// whatever it is shown. The private-names list is never among them, so a stage that checks a draft against it runs on
-// claude-*. The checks below stop the run before its first stage, named for the CLI `who` names.
+// whatever it is shown. The caller checks private names on the host. These checks stop an invalid view before the
+// first stage.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // The private-names list stays out, under any key: it names exactly what a stage must not learn.
 // Every file args names at any depth, relative to the workspace or not, under the workspace or in setup's scratch,
@@ -15,6 +16,7 @@ import path from 'node:path'
 // name. What `shown` holds already is left out.
 const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
 const DIR_KEYS = new Set(['rules_dir', 'diff_dir'])
+const SCRIPTS = fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)))
 export function named({ A, ROOT, under, inOut, shown }) {
   const paths = (v, k) => typeof v === 'string' ? (v && !/\s/.test(v) && v.length < 1024 ? [[v, k]] : [])
     : Array.isArray(v) ? v.flatMap(x => paths(x, k)) : v && typeof v === 'object'
@@ -33,7 +35,18 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // The allow list such a stage sees: each tree's repository, writable and vanishing like the tree, so a stage's own
   // worktree or index write works; the paths args names under the workspace or in setup's scratch, read-only; and the
   // tools a stage runs.
-  const gitDir = d => { try { return path.resolve(d, execFileSync('git', ['-C', d, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim()) } catch { return null } }
+  const gitDir = d => {
+    if (!fs.lstatSync(path.join(d, '.git'), { throwIfNoEntry: false })) return null
+    try {
+      const dir = execFileSync('git', ['-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim()
+      return fs.realpathSync(dir)
+    } catch {
+      console.error(`run-local: cannot verify the Git repository for ${d}; a stage on ${who} reads all of it.`)
+      process.exit(2)
+    }
+  }
   // Only the head and base trees carry a repository; the blanked copy, the scratch and the round directory are plain
   // directories, inside the workspace's own repository or outside any.
   const REPOS = [...new Set([A.head_worktree, A.base_worktree].filter(Boolean).map(d => gitDir(path.resolve(d))).filter(Boolean))]
@@ -64,7 +77,9 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // link there into skills/ shows as the file it points at, and skills/ itself, which holds them, is shown whole; the
   // toolchains the round's PATH names, never the others built beside them.
   const TOOLCHAINS = [...String(A.toolchain_env || '').matchAll(/[^\s:=]*\.worktrees\/toolchain\/[^/\s:]+/g)].map(m => path.resolve(ROOT, m[0]))
-  const TOOLS = [...['round', 'prose-check.py', 'sandbox-run.sh', 'keyring-filter.py'].map(s => path.join(ROOT, 'scripts', s)),
+  const TOOLS = [...['round', 'prose-check.py'].map(s => path.join(ROOT, 'scripts', s)),
+    ...['agent-os-bridge', 'review-sandbox', 'sandbox-run.sh', 'workspace-root'].map(s => path.join(SCRIPTS, s)),
+    ...['agent-os-bridge', 'review-sandbox', 'sandbox-run.sh', 'workspace-root'].map(s => path.join(ROOT, 'scripts', s)),
     path.join(ROOT, 'skills'), ...TOOLCHAINS, path.join(path.dirname(path.resolve(A.scratch)), 'bin'),
     ...[...String(A.toolchain_env || '').matchAll(/\b(?:GNOROOT|SANDBOX_GOCACHE)=['"]?([^\s;'"]+)/g)].map(m => path.resolve(ROOT, m[1]))]
     // A GNOROOT inside a tree under review is shown with that tree, whose writes a read-only mount would refuse.
@@ -80,5 +95,5 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // sandbox-run.sh keeps its build cache there, every tree's included: a nested run gets an empty one of its own.
   const SANDBOX_STATE = path.join(ROOT, '.worktrees/sandbox')
   return ['--empty', ROOT, ...(fs.existsSync(SANDBOX_STATE) ? ['--empty', SANDBOX_STATE] : []), ...TREES.flatMap(d => ['--tmp', d]),
-    ...OUT.flatMap(d => ['--rw', d]), ...[...TOOLS, ...NAMED].flatMap(p => ['--ro', p])]
+    ...OUT.flatMap(d => ['--rw', d]), ...[...new Set(TOOLS), ...NAMED].flatMap(p => ['--ro', p])]
 }

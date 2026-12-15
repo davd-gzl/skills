@@ -29,6 +29,9 @@ class Setup(unittest.TestCase):
     def setup(self, *extra, env=None):
         # The stand-in workspace is found from the directory setup runs in, never from a WORKSPACE_ROOT the caller set.
         base = {k: v for k, v in os.environ.items() if k != 'WORKSPACE_ROOT'}
+        launcher = self.dir / 'fixture-agent-os'
+        if launcher.exists():
+            base['AGENT_OS_BIN'] = str(launcher)
         return subprocess.run([str(self.root / 'scripts' / 'review-setup.sh'), str(self.head), str(self.base), str(self.scratch), *extra],
                               cwd=self.root, capture_output=True, text=True, env={**base, **(env or {})})
 
@@ -96,7 +99,7 @@ class Setup(unittest.TestCase):
         self.assertTrue(diffs, 'each changed file gets a diff of its own')
         self.assertTrue(all(pathlib.Path(args['diff_dir'], d).read_text().startswith('diff --git') for d in diffs), diffs)
         launch = r.stdout[r.stdout.index('| Stage | Model'):]
-        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |', launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing |', launch)
         self.assertNotIn('| planner |', launch)
         self.assertNotIn('Angles the word runs', r.stdout)
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
@@ -428,6 +431,62 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f':: slug {slug}, earlier rounds 1-76ccef0; this is round 2', r.stdout)
 
+    def test_profile_preview_and_setup_use_the_pinned_stage_assignments(self):
+        (self.head / 'README.md').write_text('# Fixture\n\nA returns two.\n')
+        (self.head / 'fixture.html').write_text('<main>Fixture</main>\n')
+        git(self.head, 'add', 'README.md', 'fixture.html')
+        git(self.head, 'commit', '-qm', 'visible documentation')
+        head = git(self.head, 'rev-parse', 'HEAD')
+        slug = self.root / 'projects/demo/reviews/7-fixture'
+        models_path = self.root / 'models.json'
+        models = {
+            'profiles': {
+                'base': {'model': 'claude-fixture'},
+                'found': {'model': 'gpt-fixture', 'harness': 'codex', 'effort': 'medium'},
+                'checked': {'model': 'gpt-check', 'harness': 'codex', 'effort': 'low'},
+                'content': {'model': 'gpt-content', 'harness': 'codex', 'effort': 'low'},
+            },
+            'tasks': {'orchestrator': {'try': ['base']}},
+            'review_profiles': {'profile': {
+                'review_finder': {'try': ['found']},
+                'review_content_finder': {'try': ['content']},
+                'review_verifier': {'try': ['checked']},
+            }},
+        }
+        models_path.write_text(json.dumps(models))
+        helpers = self.root / 'skills/scripts'
+        def pin(*selection):
+            result = subprocess.run(
+                ['python3', str(helpers / 'review_profile.py'), str(models_path),
+                 str(helpers / 'workflows/review-pipeline.json'), str(slug), head,
+                 str(self.scratch), *selection],
+                check=True, capture_output=True, text=True,
+            )
+            return json.loads(result.stdout)
+        chosen = pin('--name', 'profile')
+        other = pin()
+        snapshot = pathlib.Path(chosen['file']).read_bytes()
+        models_path.unlink()
+        live_args = ('--scope', 'full', '--model', 'claude-fixture',
+                     '--round-dir', chosen['round_dir'], '--review-profile-file', chosen['file'])
+        preview = self.setup(*live_args, '--plan-only')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertRegex(preview.stdout, r'\| finder[^|]*\| gpt-fixture \| codex \| medium \|')
+        self.assertRegex(preview.stdout, r'\| verifier[^|]*\| gpt-check \| codex \| low \|')
+        for kind in ('claims', 'page'):
+            self.assertRegex(preview.stdout, rf'\| \d+ \| [^|]+ \| {kind} \| [^\n]*\| gpt-content \| codex \| low \|')
+        preview_args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertNotEqual(preview_args['round_dir'], chosen['round_dir'])
+        launched = self.setup(*live_args)
+        self.assertEqual(launched.returncode, 0, launched.stderr)
+        args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertEqual(args['round_dir'], chosen['round_dir'])
+        self.assertEqual(args['stages'], preview_args['stages'])
+        self.assertEqual(args['stages']['verifier']['effort_critical'], 'high')
+        self.assertEqual(args['stages']['content_finder']['model'], 'gpt-content')
+        self.assertEqual(pathlib.Path(chosen['file']).read_bytes(), snapshot)
+        self.assertTrue(pathlib.Path(other['file']).is_file())
+
     def test_own_commits_measure_their_diffs_alone(self):
         # The parent's change to b.go lands between the two own commits, as a stacked parent's merge would.
         first = git(self.head, 'rev-parse', 'HEAD')
@@ -437,6 +496,24 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(':: own commits 2', r.stdout)
         self.assertEqual([f['path'] for f in json.load(open(self.scratch / 'risk.json'))['files']], ['a.go'])
+
+    def test_plan_writes_args_without_running_target_builds_or_tests(self):
+        gradle = self.head / 'gradlew'
+        gradle.write_text('#!/bin/sh\nexit 17\n')
+        gradle.chmod(0o755)
+        (self.head / 'go.mod').write_text('module example.com/plan-only\n\ngo 1.24.0\n')
+        check = self.root / 'skills' / 'scripts' / 'test-check'
+        check.write_text('#!/bin/sh\necho unexpected-target-test >&2\nexit 17\n')
+        check.chmod(0o755)
+
+        result = self.setup('--plan-only', '--coverage', '--gradle-warm', ':core:testDebugUnitTest')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(':: args at ', result.stdout)
+        self.assertNotIn('unexpected-target-test', result.stdout + result.stderr)
+        self.assertFalse((self.root / '.worktrees' / 'gocache-warm').exists())
+        self.assertFalse((self.scratch / 'gradle-warm.pid').exists())
+        args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertTrue(args['review_sandbox'].endswith('/scripts/review-sandbox'))
 
     def test_a_gradle_head_warms_its_unit_test_task_in_the_background(self):
         (self.head / 'gradlew').write_text('#!/bin/sh\necho "ran $*"\n'); (self.head / 'gradlew').chmod(0o755)
@@ -592,6 +669,11 @@ esac
 
     def fake_gno(self, root):
         # A prebuilt gno whose `gno env GNOROOT` answers the source path compiled into it.
+        launcher = self.dir / 'fixture-agent-os'
+        launcher.write_text('#!/bin/sh\n[ "$1" = exec ] && [ "$3" = -- ] || exit 99\n'
+                            'shift 3\n[ "$*" = "gno env GNOROOT" ] || exit 99\n'
+                            'exec "$SANDBOX_BIN/gno" env GNOROOT\n')
+        launcher.chmod(0o755)
         b = self.scratch / 'bin'; b.mkdir(parents=True, exist_ok=True)
         (b / 'gno').write_text(f'#!/bin/sh\n[ "$1 $2" = "env GNOROOT" ] && echo "${{GNOROOT:-{root}}}"\n'); (b / 'gno').chmod(0o755)
 
@@ -690,10 +772,13 @@ esac
         self.assertIn(':: test-check ran nothing, exit 1 with no tests.json from this run: its last line', r.stdout)
         self.assertNotIn('test_candidates', json.load(open(self.scratch / 'args.json')))
 
-    def test_a_go_head_names_the_sandbox_its_tests_run_in_and_another_head_none(self):
+    def test_each_head_names_the_author_launcher_and_only_go_pins_a_warm_cache(self):
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn('SANDBOX', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
+        args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertEqual(args['review_sandbox'], str(self.root / 'skills' / 'scripts' / 'review-sandbox'))
+        self.assertIn(f'SANDBOX={self.root}/skills/scripts/sandbox-run.sh', args['toolchain_env'])
+        self.assertNotIn('SANDBOX_GOCACHE', args['toolchain_env'])
         (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -846,6 +931,16 @@ esac
         self.assertEqual(a['stages']['verifier']['harness'], 'opencode')
         self.assertEqual(a['head_worktree'], str(self.scratch / 'trees' / 'head'))
         self.assertIn(':: trees: a stage runs off claude;', r.stdout)
+
+    def test_configured_non_claude_model_prepares_restricted_trees_without_a_session_model(self):
+        (self.root / 'models.json').write_text(json.dumps({
+            'profiles': {'other': {'model': 'provider/model'}},
+            'tasks': {'review_finder': {'try': ['other']}},
+        }))
+        result = self.setup('--plan-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertEqual(args['head_worktree'], str(self.scratch / 'trees' / 'head'))
 
     def own_forge(self, tip, author='me'):
         """A forge where the pull request's author is the given login, signed in as me, its base's tip at tip."""

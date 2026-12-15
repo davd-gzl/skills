@@ -96,6 +96,23 @@ const stageOpts = stage => {
   return { model: s.model || undefined, effort: s.effort || DEFAULT_EFFORT[stage], ...(s.harness ? { harness: s.harness } : {}),
     ...(s.variants ? { variants: s.variants } : {}), ...(A.agent_type ? { agentType: A.agent_type } : {}) }
 }
+const stageOverride = (stage, base) => {
+  const { model, harness, effort, variants } = A.stages?.[stage] || {}
+  if (!(model || harness || effort || variants)) return
+  const opts = stageOpts(base)
+  if (model || harness) {
+    // The runner resolves a new route's harness and variants independently.
+    delete opts.harness
+    delete opts.variants
+  }
+  if (model) opts.model = model
+  if (harness) opts.harness = harness
+  if (effort) opts.effort = effort
+  if (variants) opts.variants = variants
+  return opts
+}
+const REFLECTOR_OPTS = stageOverride('reflector', 'verifier')
+const CONTENT_FINDER_OPTS = stageOverride('content_finder', 'finder')
 const RUNS_ON = stage => ((A.stages || {})[stage] || {}).model || A.model || 'the session model'
 // An agent's label ends on the model and effort it runs on, the options it launches with: find:pkg-conn:B-reach@opus-5-5/high.
 // Another provider's CLI picks its own thinking level from the effort, so its label names the model alone.
@@ -343,7 +360,12 @@ for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotW
 // The record each finder saves beside its candidates, copied as given: the model it ran on, its effort and the skills
 // commit of the round, which round assemble prints on each finding, and for a finder over code the changed lines it was handed and its slot, which finder.bundle_lines
 // is measured from, per Sizing in skills/review.md.
-const shareOf = f => ({ model: f.xf ? XF : RUNS_ON('finder'), effort: FINDER_EFFORT(), ...(A.skills_sha ? { skills: A.skills_sha } : {}), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
+const isContentFinder = f => f.kind === 'claims' || f.kind === 'page'
+const finderOpts = f => {
+  const opts = (isContentFinder(f) && CONTENT_FINDER_OPTS) || stageOpts('finder')
+  return { ...opts, effort: capped(opts.effort), ...(f.xf && XF ? XF_OPTS : {}) }
+}
+const shareOf = (f, { model, effort }) => ({ model: model || A.model || 'the session model', effort, ...(A.skills_sha ? { skills: A.skills_sha } : {}), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
 
 // The topics: a grouped one is a bound of a security fix, the critical preset's, attacked with a run by the bound
 // finder of its group; an ungrouped one is the user's place to read, from plan review, a finder of its own.
@@ -473,8 +495,8 @@ const PRIOR = c => {
 // over code reads the blanked copy and the blanked diff alone and never hears of the description; the claims finder
 // reads the description first, and the page finder reads the head, told of no description.
 let NO_BLANK_LOGGED = false
-function finderPrompt(f) {
-  const own = f.kind === 'claims' || f.kind === 'page'
+function finderPrompt(f, opts) {
+  const own = isContentFinder(f)
   const runs = f.kind === 'bound' || f.kind === 'topic'
   const files = byRisk(filesOf(f))
   const diff = own ? A.diff_file : (A.diff_file_blank || A.diff_file)
@@ -514,13 +536,16 @@ ${APPLIED(files.length ? files : null)}
 A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as framing B lists it on a critical bundle.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
 ${body}
-${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f))}`)}`
+${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f, opts))}`)}`
 }
 // Each finder's twin runs on the cross-family model; where that run fails its cells go to the round note unfinished.
-// Every finder runs at finder.effort, the word setup's --effort names.
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
-const finderAgent = f => agent(finderPrompt(f), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...stageOpts('finder'), effort: FINDER_EFFORT(), ...(f.xf && XF ? XF_OPTS : {}) }))
-  .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
+const finderAgent = f => {
+  const opts = finderOpts(f)
+  const record = { path: `candidates/find-${f.job}.json`, share: shareOf(f, opts) }
+  return agent(finderPrompt(f, opts), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, record, ...opts }))
+    .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
+}
 
 // Every candidate gets a number. Only an exact duplicate merges before judging: the same file, line and band, with its
 // mechanism the same once case, spacing and punctuation are dropped. Every other candidate on a line gets a run and a
@@ -839,8 +864,10 @@ if (A.plan_only === true) {
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
   return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
-      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}) })),
+      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}),
+      ...(CONTENT_FINDER_OPTS && isContentFinder(f) ? { launch: finderOpts(f) } : {}) })),
     judges: cut.length + secondCut, critical_judges: critCut, second_judges: secondCut,
+    ...(REFLECTOR_OPTS && A.finders_only !== true ? { reflector: REFLECTOR_OPTS } : {}),
     table: FINDERS.map(ROW).join('\n') }
 }
 // The reflector's groups, a member kept only where its file and line are its number's, and groups sharing a member
@@ -955,7 +982,7 @@ if (POLL) await sh(`mkdir -p "$REVIEW_ROUND_DIR/verdicts" && rm -f "${GROUP_FILE
 const REFLECTING = agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
-${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...stageOpts('verifier') })).catch(() => null)
+${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...(REFLECTOR_OPTS || stageOpts('verifier')) })).catch(() => null)
   .then(async r => { if (POLL) await sh(`touch "${DONE}"`); return r })
 // The first wave: the finders' candidates, grouped, judged once the reflector's group.json parses, before its own
 // candidates are pushed. Where it returns without writing one, a call the cache replayed among them, the wait ends on

@@ -6,7 +6,10 @@
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.
 #
-#   ./scripts/review-start.sh --model <model> [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh [--model <model>] [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#
+# With no --model, use the consumer's orchestrator task in models.json for the orchestrator and pricing reference.
+# Explicit --model keeps the legacy invocation. --harness still overrides the setup and runner fallback.
 #
 # Words, per skills/commands/ws/review.md: quick (lean light), lean, normal, full, light, heavy, medium, high, xhigh,
 # mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
@@ -34,9 +37,15 @@ trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its o
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
-[ "${1:-}" = --model ] && [ -n "${2:-}" ] || { echo "usage: ./scripts/review-start.sh --model <model> [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <target>" >&2; exit 2; }
-MODEL=$2; shift 2
 PAST="" HEARD="" HARNESS=()
+if [ "${1:-}" = --model ]; then
+  [ -n "${2:-}" ] || { echo "review-start: --model requires a value" >&2; exit 2; }
+  MODEL=$2; shift 2
+elif [ $# -gt 0 ]; then
+  configured=$("$HERE/models.py" review-default "$ROOT/models.json") || exit 1
+  IFS=$'\t' read -r MODEL DEFAULT_HARNESS <<< "$configured"
+  printf ':: review orchestrator %s via %s\n' "$MODEL" "$DEFAULT_HARNESS"
+fi
 while :; do
   case "${1:-}" in
     --past-ceiling) PAST=1; shift;;

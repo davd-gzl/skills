@@ -3,7 +3,7 @@ description: One review round on a target; quick is lean light, lean, normal or 
 argument-hint: "[quick] [lean|normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
-On a pull request, first run `./scripts/review-start.sh --model <session model> $ARGUMENTS` in the background. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.
+On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the background. The workspace's `orchestrator` task supplies the orchestration model and pricing reference. If that task is absent in Claude Code, use `./scripts/review-start.sh --model <session model> $ARGUMENTS`. A configured profile error holds the review. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.
 
 - 0 under `plan`: show what it printed; nothing is left to run.
 - 0 where the round directory holds `disclosure.json`: show the report to the user and commit nothing, per *Disclosures and older defects* in `skills/review.md`.

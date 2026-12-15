@@ -1,4 +1,5 @@
 """Preview and dispatch agree on the harness through the shared entry point."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ class Start(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-start.sh", "workspace-root"):
+        for name in ("review-start.sh", "workspace-root", "models.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
         (self.root / "projects/repo/checkout").mkdir(parents=True)
         prior = self.root / "projects/repo/reviews/7-fixture/1-previous"
@@ -56,12 +57,13 @@ echo '{"stopped":"fixture"}'
         script.write_text("#!/bin/sh\nset -eu\n" + body)
         script.chmod(0o755)
 
-    def launch(self, *args, cost=50):
+    def launch(self, *args, cost=50, configured=False, env=None):
+        override = [] if configured else ["--model", "fixture-model"]
         return subprocess.run(
-            [str(self.scripts / "review-start.sh"), "--model", "fixture-model", *args, "example/repo#7"],
+            [str(self.scripts / "review-start.sh"), *override, *args, "example/repo#7"],
             cwd=self.root, text=True, capture_output=True,
             env={**os.environ, "WORKSPACE_ROOT": str(self.root), "FIXTURE_COST": str(cost),
-                 "PATH": f"{self.scripts}:{os.environ['PATH']}"},
+                 "PATH": f"{self.scripts}:{os.environ['PATH']}", **(env or {})},
         )
 
     def recorded(self, name):
@@ -99,3 +101,47 @@ echo '{"stopped":"fixture"}'
         self.assertEqual(run.returncode, 3, run.stderr)
         self.assertNotIn("--harness", self.recorded("setup"))
         self.assertNotIn("--harness", self.recorded("runner"))
+
+    def configure(self, **profile):
+        (self.root / "models.json").write_text(json.dumps({
+            "profiles": {"review": {"model": "claude-configured", "harness": "claude", **profile}},
+            "tasks": {"orchestrator": {"try": ["review"]}},
+        }))
+
+    def test_configured_profiles_pick_the_same_model_and_harness_from_both_apps(self):
+        self.configure()
+        previews = []
+        for env in ({"ANTHROPIC_MODEL": "claude-caller"}, {"CODEX_MODEL": "codex-caller"}):
+            run = self.launch("quick", "plan", configured=True, env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("review orchestrator claude-configured via claude", run.stdout)
+            previews.append(self.recorded("setup"))
+        self.assertEqual(*previews)
+        run = self.launch("quick", configured=True)
+        self.assertEqual(run.returncode, 3, run.stderr)
+        for args in (*previews, self.recorded("runner")):
+            self.assertEqual(args[args.index("--model") + 1], "claude-configured")
+            self.assertNotIn("--harness", args)
+
+    def test_missing_or_unusable_profiles_stop_before_setup(self):
+        missing = self.launch("plan", configured=True)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("no orchestrator task", missing.stderr)
+        for profile, reason in (
+            ({"ask": True}, "requires explicit approval"),
+            ({"available": False}, "no available profile"),
+            ({"harness": "codex"}, "requires a profile with the claude harness"),
+        ):
+            with self.subTest(profile=profile):
+                self.configure(**profile)
+                held = self.launch("quick", configured=True)
+                self.assertEqual(held.returncode, 1)
+                self.assertIn(reason, held.stderr)
+        self.assertFalse((self.root / "setup.argv").exists())
+
+    def test_unpriced_configured_review_holds_without_dispatching(self):
+        self.configure()
+        run = self.launch("quick", cost="null", configured=True)
+        self.assertEqual(run.returncode, 4, run.stderr)
+        self.assertIn("no dollar figure", run.stderr)
+        self.assertFalse((self.root / "runner.argv").exists())

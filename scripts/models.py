@@ -9,6 +9,7 @@ user's word), `available` (false while the user has no access; every lookup skip
 mounted in.
 
     ./scripts/models.py pick <task>    the first available `try` profile: model, harness, effort
+    ./scripts/models.py review-default <models.json>    the configured orchestrator model and CLI
 """
 import json
 import pathlib
@@ -120,6 +121,28 @@ def review_workspace(review, root):
 
 
 def main(argv):
+    if argv[:1] == ['review-default'] and len(argv) == 2:
+        try:
+            cfg = load(argv[1])
+            if 'orchestrator' not in cfg.get('tasks', {}):
+                raise ValueError('models.json has no orchestrator task')
+            tries, _, _ = task(cfg, 'orchestrator')
+            if not tries:
+                raise ValueError('the orchestrator task has no available profile')
+            chosen = tries[0]
+            if chosen.get('ask'):
+                raise ValueError(f'orchestrator profile {chosen["name"]} requires explicit approval')
+            if chosen.get('harness') != 'claude':
+                raise ValueError('the current review orchestrator requires a profile with the claude harness')
+            model = chosen['model']
+            if not isinstance(model, str) or not model or any(c.isspace() for c in model) or model.startswith('-'):
+                raise ValueError('the orchestrator profile has no valid model id')
+        except (KeyError, ValueError, AttributeError, OSError) as e:
+            print(f'models: {e}', file=sys.stderr)
+            return 2
+        print(f'{model}\t{chosen["harness"]}')
+        return 0
+
     if argv[:1] == ['pick'] and len(argv) == 2:
         try:
             tries, also, effort = task(load(), argv[1])

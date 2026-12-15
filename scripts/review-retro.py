@@ -20,7 +20,7 @@ on two models, or had a reply stopped as a refusal: a safety classifier stops a 
 harness finishes the agent on another model, and nothing else in the round records it. Exit 1 too
 when the directory holds neither agent transcripts nor runner records.
 
-A round directory from run-local.mjs uses models.json and result.json. It shows the recorded
+A round directory uses models.json, result.json and any saved planning or drafting metrics. It shows the recorded
 model, effort, elapsed time, provider usage and status per call. Replay rows carry no new use.
 Usage and cost on a retried stage describe its final attempt. Whole-round wall time cannot be
 calculated by adding elapsed times of concurrent calls. --model, --served, --tools and --ranks
@@ -152,7 +152,8 @@ def cost_line(agents, session_model):
                 'was not called through a workspace\'s scripts/ link, and no directory above the current one mounts this '
                 'skills checkout; set WORKSPACE_ROOT to the workspace')
     try:
-        r = json.load(open(os.path.join(root, 'workspace.json')))['rates']
+        with open(os.path.join(root, 'workspace.json'), encoding='utf-8') as f:
+            r = json.load(f)['rates']
         rates = r['per_million']
     except (OSError, ValueError, KeyError):
         return f'Measured cost: none, since {os.path.join(root, "workspace.json")} holds no rates.per_million table'
@@ -196,20 +197,35 @@ def runner_usage(record):
     return uncached, read, write, counter('output_tokens')
 
 
+def runner_records(directory):
+    """Return the chronological stage groups available beside a review result."""
+    def read(name):
+        path = os.path.join(directory, name)
+        try:
+            with open(path, encoding='utf-8') as f:
+                value = json.load(f)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            sys.exit(f'review-retro: {path}: {e}')
+        if not isinstance(value, dict):
+            sys.exit(f'review-retro: {path} must hold a JSON object')
+        return value
+
+    models = {}
+    if plan := read('plan.metrics.json'):
+        models['planning'] = plan
+    models.update(read('models.json'))
+    if draft := read('draft.metrics.json'):
+        models['drafting'] = draft
+    if not models or not all(isinstance(row, dict) and row.get('model') and row.get('harness') for row in models.values()):
+        sys.exit(f'review-retro: no agent-*.jsonl or valid stage records in {directory}')
+    return models
+
+
 def runner_retro(directory, flags):
     """Read an isolated run's structured records without needing its temporary transcripts."""
-    manifest = os.path.join(directory, 'models.json')
-    try:
-        with open(manifest, encoding='utf-8') as f:
-            models = json.load(f)
-    except FileNotFoundError:
-        sys.exit(f'review-retro: no agent-*.jsonl or models.json in {directory}')
-    except (OSError, ValueError) as e:
-        sys.exit(f'review-retro: {manifest}: {e}')
-    if not isinstance(models, dict) or not models or not all(
-        isinstance(row, dict) and row.get('model') and row.get('harness') for row in models.values()
-    ):
-        sys.exit(f'review-retro: no stage records in {manifest}')
+    models = runner_records(directory)
     needs_transcripts = {'--model', '--served', '--tools', '--ranks'}.intersection(flags)
     if needs_transcripts:
         sys.exit(f"review-retro: {', '.join(sorted(needs_transcripts))} requires agent transcripts")

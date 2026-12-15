@@ -1,10 +1,12 @@
 """Preview and dispatch agree on the harness through the shared entry point."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -18,10 +20,12 @@ class Start(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-start.sh", "workspace-root", "models.py", "review-thin.py"):
+        for name in ("review-start.sh", "workspace-root", "models.py", "review_profile.py", "review-thin.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
+        (self.scripts / "workflows").mkdir()
+        shutil.copy2(SCRIPTS / "workflows/review-pipeline.json", self.scripts / "workflows")
         (self.root / "projects/repo/checkout").mkdir(parents=True)
-        prior = self.root / "projects/repo/reviews/7-fixture/1-previous"
+        prior = self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb"
         prior.mkdir(parents=True)
         (prior / "plan.json").write_text("{}\n")
         self.stub("git", r'''
@@ -104,7 +108,7 @@ echo '{"stopped":"fixture"}'
         self.assertNotIn("--harness", self.recorded("runner"))
 
     def test_failed_planning_artifact_is_never_used_as_a_finished_plan(self):
-        (self.root / "projects/repo/reviews/7-fixture/1-previous/plan.json").unlink()
+        (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()
         self.stub("review-orchestrator.sh", r"""
 out=$(jq -r .round_dir "$1")
 printf '%s\n' '{"design":"sound","why":"fixture"}' > "$out/plan.json"
@@ -241,7 +245,7 @@ echo "report ready"
         for profile, reason in (
             ({"ask": True}, "requires explicit approval"),
             ({"available": False}, "no available profile"),
-            ({"harness": "codex"}, "requires a profile with the claude harness"),
+            ({"harness": "vibe"}, "takes the claude or codex harness"),
         ):
             with self.subTest(profile=profile):
                 self.configure(**profile)
@@ -249,6 +253,153 @@ echo "report ready"
                 self.assertEqual(held.returncode, 1)
                 self.assertIn(reason, held.stderr)
         self.assertFalse((self.root / "setup.argv").exists())
+
+    def test_named_preview_and_retry_keep_their_own_assignments(self):
+        self.configure()
+        models_path = self.root / "models.json"
+        models = json.loads(models_path.read_text())
+        models["profiles"].update({
+            "codex_light": {"model": "gpt-light", "harness": "codex", "effort": "low"},
+            "codex_verifier": {"model": "gpt-verifier", "harness": "codex", "effort": "medium"},
+        })
+        models["review_profiles"] = {"codex-only": {
+            "orchestrator": {"try": ["codex_light"]},
+            "review_finder": {"try": ["codex_verifier"]},
+            "review_verifier": {"try": ["codex_verifier"]},
+        }}
+        models_path.write_text(json.dumps(models))
+
+        preview = self.launch("--profile", "codex-only", "quick", "plan", configured=True)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("review planning gpt-light via codex at low effort", preview.stdout)
+        preview_setup = self.recorded("setup")
+        preview_path = Path(preview_setup[preview_setup.index("--review-profile-file") + 1])
+        named_preview = json.loads(preview_path.read_text())
+        rounds = self.root / "projects/repo/reviews/7-fixture"
+        self.assertEqual(sorted(p.name for p in rounds.iterdir()), ["1-bbbbbbbbb"])
+
+        default = self.launch("quick", configured=True)
+        self.assertEqual(default.returncode, 3, default.stderr)
+        default_setup = self.recorded("setup")
+        default_file = self.root / default_setup[default_setup.index("--review-profile-file") + 1]
+        self.assertEqual(json.loads(default_file.read_text())["orchestrator"]["model"], "claude-configured")
+        self.assertIsNone(json.loads(default_file.read_text())["name"])
+
+        named = self.launch("--profile", "codex-only", "quick", configured=True)
+        self.assertEqual(named.returncode, 3, named.stderr)
+        named_setup = self.recorded("setup")
+        named_file = self.root / named_setup[named_setup.index("--review-profile-file") + 1]
+        self.assertEqual(named_file.parent.name, "3-aaaaaaaaa")
+        self.assertEqual(json.loads(named_file.read_text()), named_preview)
+        self.assertEqual(named_preview["stages"]["finder"]["effort"], "medium")
+        self.assertEqual(named_preview["stages"]["verifier"]["model"], "gpt-verifier")
+        self.assertNotEqual(preview_setup[2], named_setup[2])
+        self.assertNotEqual(default_setup[2], named_setup[2])
+        self.assertNotEqual(default_file, named_file)
+
+        models["profiles"]["codex_verifier"].update(model="different-model", effort="high")
+        models["review_profiles"].pop("codex-only")
+        models_path.write_text(json.dumps(models))
+        retry = self.launch("--profile", "codex-only", "quick", configured=True)
+        self.assertEqual(retry.returncode, 3, retry.stderr)
+        self.assertEqual(json.loads(named_file.read_text()), named_preview)
+        self.assertEqual(self.recorded("setup"), named_setup)
+        retry_preview = self.launch("--profile", "codex-only", "quick", "plan", configured=True)
+        self.assertEqual(retry_preview.returncode, 0, retry_preview.stderr)
+        self.assertEqual(json.loads(preview_path.read_text()), named_preview)
+
+    def test_a_newer_legacy_round_does_not_supersede_the_pinned_default(self):
+        self.configure()
+        configured = self.launch("quick", configured=True)
+        self.assertEqual(configured.returncode, 3, configured.stderr)
+        original = self.recorded("setup")
+        self.assertIn("--review-profile-file", original)
+
+        legacy = self.launch("quick")
+        self.assertEqual(legacy.returncode, 3, legacy.stderr)
+        self.assertIn("3-aaaaaaaaa", self.recorded("setup")[self.recorded("setup").index("--round-dir") + 1])
+
+        self.configure(model="claude-reconfigured")
+        retry = self.launch("quick", configured=True)
+        self.assertEqual(retry.returncode, 3, retry.stderr)
+        self.assertEqual(self.recorded("setup"), original)
+
+    def test_a_doubtful_design_holds_two_concurrent_profiles(self):
+        (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()
+        models = {
+            "profiles": {"default": {"model": "claude-configured"}},
+            "tasks": {"orchestrator": {"try": ["default"]}},
+            "review_profiles": {"first": {}, "second": {}},
+        }
+        (self.root / "models.json").write_text(json.dumps(models))
+        self.stub("review-orchestrator.sh", r'''
+echo call >> "$WORKSPACE_ROOT/planning.calls"
+touch "$WORKSPACE_ROOT/planning.started"
+while [ ! -e "$WORKSPACE_ROOT/planning.release" ]; do sleep 0.02; done
+rd=$(jq -r .round_dir "$1")
+echo '{"design":"doubtful","why":"fixture hold"}' > "$rd/plan.json"
+printf '%s\n' 'Planning' 'Cost: 0'
+''')
+        second_forge = self.root / ".worktrees/scratch/example-repo-7/profiles/second" / HEAD / "forge/threads.json"
+        def await_file(path):
+            deadline = time.monotonic() + 5
+            while not path.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(path.exists(), path)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            first = workers.submit(self.launch, "--profile", "first", "lean", configured=True)
+            try:
+                await_file(self.root / "planning.started")
+                second = workers.submit(self.launch, "--profile", "second", "lean", configured=True)
+                await_file(second_forge)
+                self.assertFalse((self.root / "setup.argv").exists())
+            finally:
+                (self.root / "planning.release").touch()
+            for pending in (first, second):
+                result = pending.result(timeout=10)
+                self.assertEqual(result.returncode, 5, result.stderr)
+                self.assertIn("fixture hold", result.stdout)
+
+        self.assertEqual((self.root / "planning.calls").read_text(), "call\n")
+        self.assertFalse((self.root / "runner.argv").exists())
+        heard = self.launch("--profile", "second", "--design-heard", "lean", configured=True)
+        self.assertEqual(heard.returncode, 3, heard.stderr)
+        self.assertTrue((self.root / "runner.argv").exists())
+
+    def test_profile_dispatches_each_orchestration_phase_with_its_assignment(self):
+        (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()
+        models = {
+            "profiles": {
+                "default": {"model": "claude-configured"},
+                "planning": {"model": "gpt-plan", "harness": "codex", "effort": "low"},
+                "drafting": {"model": "gpt-draft", "harness": "codex"},
+            },
+            "tasks": {"orchestrator": {"try": ["default"]}},
+            "review_profiles": {"phases": {
+                "review_planner": {"try": ["planning"]},
+                "review_drafter": {"try": ["drafting"], "effort": "medium"},
+            }},
+        }
+        (self.root / "models.json").write_text(json.dumps(models))
+        result_json = json.dumps({"sha": HEAD})
+        self.stub("node", f"echo '{result_json}'")
+        self.stub("review-orchestrator.sh", r'''
+echo "$*" >> "$WORKSPACE_ROOT/phase.argv"
+if [ "$7" = planning ]; then
+  rd=$(jq -r .round_dir "$1")
+  echo '{"design":"sound","why":"fixture"}' > "$rd/plan.json"
+  printf '%s\n' 'Planning' 'Cost: 0'
+else
+  echo 'draft ready'
+fi
+''')
+        result = self.launch("--profile", "phases", "lean", configured=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        planning, drafting = self.recorded("phase")
+        self.assertIn("--model gpt-plan --harness codex --phase planning --effort low", planning)
+        self.assertIn("--model gpt-draft --harness codex --phase drafting --effort medium", drafting)
+        self.assertIn("draft ready", result.stdout)
 
     def test_unpriced_configured_review_holds_without_dispatching(self):
         self.configure()

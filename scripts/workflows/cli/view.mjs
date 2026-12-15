@@ -1,8 +1,8 @@
 // What a sandboxed stage on another provider's model is shown, a vibe stage's and a sandboxed opencode stage's: the
 // workspace as an empty directory holding only the scripts a stage runs, skills/, the toolchains, the round's prebuilt
 // tools, the paths args names and the round's trees with their repositories, since a stage on another provider reads
-// whatever it is shown. The private-names list is never among them, so a stage that checks a draft against it runs on
-// claude-*. The checks below stop the run before its first stage, named for the CLI `who` names.
+// whatever it is shown. The caller checks private names on the host. These checks stop an invalid view before the
+// first stage.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,7 +35,18 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // The allow list such a stage sees: each tree's repository, writable and vanishing like the tree, so a stage's own
   // worktree or index write works; the paths args names under the workspace or in setup's scratch, read-only; and the
   // tools a stage runs.
-  const gitDir = d => { try { return path.resolve(d, execFileSync('git', ['-C', d, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim()) } catch { return null } }
+  const gitDir = d => {
+    if (!fs.lstatSync(path.join(d, '.git'), { throwIfNoEntry: false })) return null
+    try {
+      const dir = execFileSync('git', ['-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim()
+      return fs.realpathSync(dir)
+    } catch {
+      console.error(`run-local: cannot verify the Git repository for ${d}; a stage on ${who} reads all of it.`)
+      process.exit(2)
+    }
+  }
   // Only the head and base trees carry a repository; the blanked copy, the scratch and the round directory are plain
   // directories, inside the workspace's own repository or outside any.
   const REPOS = [...new Set([A.head_worktree, A.base_worktree].filter(Boolean).map(d => gitDir(path.resolve(d))).filter(Boolean))]

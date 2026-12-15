@@ -17,28 +17,124 @@ class Report(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-orchestrator.sh", "workspace-root"):
-            shutil.copy2(SCRIPTS / name, self.scripts / name)
+        for name in (
+            "review-orchestrator.sh", "workspace-root", "round", "prose-check.py",
+            "workflows/review-orchestrator.mjs", "workflows/review-trees.sh",
+            "workflows/cli/codex.mjs", "workflows/cli/view.mjs",
+        ):
+            dst = self.scripts / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(SCRIPTS / name, dst)
+        (self.root / "review").mkdir()
+        (self.root / "review" / "orchestrator.md").write_text("Fixture review rules\n")
         stub = self.scripts / "agent-sandbox.sh"
-        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$STUB_REPORT"\nexit "$STUB_STATUS"\n')
+        stub.write_text("""#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys
+flags = sys.argv[1:]
+prompt = sys.stdin.read()
+snapshots = {}
+for i, flag in enumerate(flags[:-1]):
+    if flag != "--tmp":
+        continue
+    tree = pathlib.Path(flags[i + 1])
+    marker = tree / "value.txt"
+    if not marker.is_file():
+        continue
+    objects = subprocess.check_output(
+        ["git", "-C", str(tree), "cat-file", "--batch-all-objects", "--batch-check=%(objectname)"],
+        text=True,
+    ).splitlines()
+    snapshots[str(tree)] = dict(text=marker.read_text(), objects=objects)
+pathlib.Path(os.environ["STUB_CALL"]).write_text(json.dumps(dict(flags=flags, prompt=prompt, snapshots=snapshots)))
+print(os.environ["STUB_REPORT"])
+sys.exit(int(os.environ["STUB_STATUS"]))
+""")
         stub.chmod(0o755)
-        cli = self.scripts / "claude"
-        cli.write_text("#!/bin/sh\nexit 99\n")
-        cli.chmod(0o755)
-        scratch, round_dir = self.root / "scratch", self.root / "reviews" / "round"
-        scratch.mkdir()
-        round_dir.mkdir(parents=True)
-        self.args = scratch / "args.json"
-        self.args.write_text(json.dumps({"scratch": str(scratch), "round_dir": str(round_dir)}))
+        for command in ("claude", "codex"):
+            cli = self.scripts / command
+            cli.write_text("#!/bin/sh\nexit 99\n")
+            cli.chmod(0o755)
+        self.scratch, self.round = self.root / "scratch", self.root / "reviews" / "round"
+        self.scratch.mkdir()
+        self.round.mkdir(parents=True)
+        self.args = self.scratch / "args.json"
+        self.call = self.root / "call.json"
+        self.metrics = self.round / "metrics.json"
+        self.config = {"scratch": str(self.scratch), "round_dir": str(self.round)}
 
-    def launch(self, report, status=0):
+    def launch(self, report, status=0, flags=(), prompt="Fixture prompt\n", extra_env=None):
+        self.args.write_text(json.dumps(self.config))
         return subprocess.run(
-            [str(self.scripts / "review-orchestrator.sh"), str(self.args), "--model", "claude-fixture"],
-            cwd=self.root, input="Fixture prompt\n", text=True, capture_output=True,
+            [str(self.scripts / "review-orchestrator.sh"), str(self.args), "--model", "fixture-model", *flags],
+            cwd=self.root, input=prompt, text=True, capture_output=True, timeout=15,
             env={**os.environ, "WORKSPACE_ROOT": str(self.root), "HOME": str(self.root),
-                 "STUB_REPORT": report, "STUB_STATUS": str(status),
-                 "PATH": f"{self.scripts}:{os.environ['PATH']}"},
+                 "STUB_REPORT": report, "STUB_STATUS": str(status), "STUB_CALL": str(self.call),
+                 "CODEX_HOME": str(self.root / "codex-home"),
+                 "PATH": f"{self.scripts}:{os.environ['PATH']}", **(extra_env or {})},
         )
+
+    def git(self, tree, *cmd):
+        return subprocess.check_output(["git", "-C", str(tree), *cmd], text=True, stderr=subprocess.PIPE).strip()
+
+    def trees(self, pinned=False):
+        source = self.root / "source"
+        source.mkdir()
+        self.git(source, "init", "-q")
+        self.git(source, "config", "user.email", "fixtures@example.invalid")
+        self.git(source, "config", "user.name", "Fixtures")
+        value = source / "value.txt"
+        value.write_text("base\n")
+        self.git(source, "add", "value.txt")
+        self.git(source, "commit", "-qm", "base")
+        base = self.git(source, "rev-parse", "HEAD")
+        value.write_text("head\n")
+        self.git(source, "commit", "-qam", "head")
+        head = self.git(source, "rev-parse", "HEAD")
+        self.git(source, "checkout", "-qb", "unrelated")
+        value.write_text("unrelated\n")
+        self.git(source, "commit", "-qam", "unrelated")
+        unrelated = self.git(source, "rev-parse", "HEAD")
+        self.git(source, "checkout", "-q", "--detach", head)
+        self.git(source, "remote", "add", "origin", "https://example.invalid/fixture")
+        if pinned:
+            trees = self.root / "trees"
+            trees.mkdir()
+            subprocess.run(
+                ["bash", str(self.scripts / "workflows" / "review-trees.sh"), str(source), head, base, str(trees)],
+                check=True, capture_output=True,
+            )
+            head_tree, base_tree = trees / "head", trees / "base"
+        else:
+            head_tree, base_tree = source, self.root / "base"
+            self.git(source, "worktree", "add", "-q", "--detach", str(base_tree), base)
+        self.config.update(sha=head, base_sha=base, head_worktree=str(head_tree), base_worktree=str(base_tree))
+        return unrelated
+
+    def forge(self):
+        forge = self.root / "forge"
+        forge.mkdir()
+        for name in ("pr", "threads", "checks", "handover", "excluded"):
+            (forge / f"{name}.json").write_text("{}")
+        self.config["forge_dir"] = str(forge)
+        return forge
+
+    def events(self, *, complete=True):
+        events = [{"type": "item.completed", "item": {"type": "agent_message", "text": "complete"}}]
+        if complete:
+            events.append({"type": "turn.completed", "usage": {"input_tokens": 15, "cached_input_tokens": 4, "output_tokens": 2}})
+        return "\n".join(map(json.dumps, events))
+
+    def draft(self):
+        (self.round / "result.json").write_text("{}")
+        (self.round / "claims.md").write_text("# Claims\n")
+        checker = self.root / "bin" / "round"
+        checker.parent.mkdir()
+        checker.write_text("""#!/bin/sh
+printf '%s\\n' "$@" > "$CHECK_LOG"
+printf 'Host checked.\\n' > "$4"
+exit "${CHECK_STATUS:-0}"
+""")
+        checker.chmod(0o755)
 
     def test_success_preserves_report_and_cost(self):
         result = self.launch('{"result":"complete","is_error":false,"total_cost_usd":0.25}')
@@ -50,6 +146,130 @@ class Report(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
         self.assertIn("exited unsuccessfully", result.stderr)
+
+    def test_claude_effort_and_metrics(self):
+        result = self.launch(
+            '{"result":"complete","is_error":false,"total_cost_usd":0.25,"usage":{"input_tokens":12}}',
+            flags=("--effort", "low", "--metrics-file", str(self.metrics)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flags = json.loads(self.call.read_text())["flags"]
+        self.assertEqual(flags[flags.index("--effort") + 1], "low")
+        metrics = json.loads(self.metrics.read_text())
+        self.assertEqual((metrics["harness"], metrics["effort"], metrics["cost"]), ("claude", "low", 0.25))
+        self.assertEqual(metrics["usage"], {"input_tokens": 12})
+        self.assertGreaterEqual(metrics["elapsed_ms"], 0)
+
+    def test_codex_planning_packs_pinned_git_and_mounts_only_named_inputs(self):
+        unrelated = self.trees()
+        forge = self.forge()
+        project = self.root / "projects" / "fixture"
+        project.mkdir(parents=True)
+        (project / "AGENTS.md").write_text("Fixture instructions")
+        (project / "CONTEXT.md").write_text("Fixture project context")
+        self.config["project_agents"] = str(project / "AGENTS.md")
+        private = self.root / "private-names.txt"
+        private.write_text("a-private-fixture-name\n")
+        self.config["private_names"] = str(private)
+        result = self.launch(
+            self.events(), flags=("--harness", "codex", "--phase", "planning", "--effort", "medium",
+                                  "--metrics-file", str(self.metrics)),
+            prompt=f"Planning run at {self.config['head_worktree']} and {self.config['base_worktree']}\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "complete\nCost: unavailable, input 15, cached input 4, output 2\n")
+        call = json.loads(self.call.read_text())
+        flags = call["flags"]
+        self.assertEqual(flags[:2], ["--empty", str(self.root)])
+        self.assertIn('model_reasoning_effort="medium"', flags)
+        self.assertIn(str(forge / "threads.json"), flags)
+        self.assertIn(str(project / "AGENTS.md"), flags)
+        self.assertIn(str(project / "CONTEXT.md"), flags)
+        for excluded in (private, forge, project, forge / "checks.json", forge / "excluded.json",
+                         self.config["head_worktree"], self.config["base_worktree"]):
+            self.assertNotIn(str(excluded), flags)
+        for absent in ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "a-private-fixture-name"):
+            self.assertNotIn(absent, flags)
+            self.assertNotIn(absent, call["prompt"])
+        self.assertEqual(sorted(s["text"] for s in call["snapshots"].values()), ["base\n", "head\n"])
+        for tree, snapshot in call["snapshots"].items():
+            self.assertIn(tree, call["prompt"])
+            self.assertNotIn(unrelated, snapshot["objects"])
+            self.assertFalse(Path(tree).exists())
+        self.assertNotIn(self.config["head_worktree"], call["prompt"])
+        metrics = json.loads(self.metrics.read_text())
+        self.assertEqual((metrics["harness"], metrics["phase"], metrics["effort"]), ("codex", "planning", "medium"))
+        self.assertEqual(metrics["usage"]["cached_input_tokens"], 4)
+        self.assertNotIn("cost", metrics)
+
+    def test_codex_planning_refuses_private_file_alias_and_incomplete_turn(self):
+        self.trees()
+        forge = self.forge()
+        private = self.root / "private-names.txt"
+        private.write_text("a-private-fixture-name\n")
+        self.config["private_names"] = str(private)
+        alias = forge / "threads.json"
+        alias.unlink()
+        alias.symlink_to(private)
+        flags = ("--harness", "codex", "--phase", "planning")
+        result = self.launch(self.events(), flags=flags)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.call.exists())
+        alias.unlink()
+        alias.write_text("{}")
+        result = self.launch(self.events(complete=False), flags=flags)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("did not complete a turn", result.stderr)
+
+    def test_codex_draft_keeps_private_check_on_host(self):
+        self.trees(pinned=True)
+        self.draft()
+        forge = self.forge()
+        private = self.scratch / "private-names.txt"
+        private.write_text("a-private-fixture-name\n")
+        self.config["private_names"] = str(private)
+        log = self.root / "check.command"
+        result = self.launch(self.events(), flags=("--harness", "codex"), extra_env={"CHECK_LOG": str(log)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.round / "check.md").read_text(), "Host checked.\n")
+        command = log.read_text().splitlines()
+        self.assertEqual(command[-2:], ["--private", str(private)])
+        flags = json.loads(self.call.read_text())["flags"]
+        self.assertNotIn(str(private), flags)
+        self.assertNotIn(str(self.round.parent), flags)
+        self.assertIn(str(forge / "checks.json"), flags)
+        result = self.launch(self.events(), flags=("--harness", "codex"),
+                             extra_env={"CHECK_LOG": str(log), "CHECK_STATUS": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("host round check failed", result.stderr)
+
+    def test_codex_critical_draft_reads_the_parent_result_and_mounts_the_pin_read_only(self):
+        self.trees(pinned=True)
+        self.draft()
+        path = self.round / "review-profile.json"
+        path.write_text("{}")
+        critical = self.round / "critical-1"
+        critical.mkdir()
+        self.config.update(parent_round=str(self.round), round_dir=str(critical),
+                           result_file=str(self.round / "result.json"))
+        response = "\n".join(json.dumps(row) for row in (
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "draft ready"}},
+            {"type": "turn.completed"},
+        ))
+        result = self.launch(response, flags=("--harness", "codex", "--phase", "drafting"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flags = json.loads(self.call.read_text())["flags"]
+        self.assertIn(str(path), [flags[i + 1] for i, flag in enumerate(flags) if flag == "--ro"])
+
+    def test_codex_draft_refuses_original_git_repository(self):
+        self.trees()
+        self.draft()
+        result = self.launch(self.events(), flags=("--harness", "codex"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("carries remotes", result.stderr)
+        self.assertFalse(self.call.exists())
 
     def test_empty_and_error_reports_are_refused(self):
         for report in ('{}', '{"result":null,"is_error":false}', '{"result":"  ","is_error":false}',

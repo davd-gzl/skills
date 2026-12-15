@@ -9,7 +9,7 @@
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
-#       [--critical-path] [--coverage] [--loop] [--past-cap] [--harness <cli>] [--plan-only]
+#       [--critical-path] [--coverage] [--loop] [--past-cap] [--harness <cli>] [--review-profile-file <path>] [--plan-only]
 #
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
@@ -86,7 +86,7 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""
+PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""; PROFILE_FILE=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -103,6 +103,7 @@ while [ $# -gt 0 ]; do
     --prebuilt) PREBUILT=$2; shift 2;;
     --model) MODEL=$2; shift 2;;
     --harness) HARNESS=$2; shift 2;;
+    --review-profile-file) PROFILE_FILE=$2; shift 2;;
     --plan-only) PLAN_ONLY=1; shift;;
     --own-pr) OWN_PR=$2; shift 2;;
     # A topic names the last --group before it, by index, or -1 before any.
@@ -385,7 +386,7 @@ fi
 # pull request; a slug made before the pull request had a number carries no link, so a round whose claims heading opens
 # on the head branch's name, or whose sha is an ancestor of the head that the base does not hold, is the same change;
 # under --own-commits the parent their run sits on is a base too, so a stacked parent's rounds are not this change's.
-BLIND="$BLIND" LOOP="$LOOP" PRESET="$PRESET" PAST_CAP="$PAST_CAP" BEHIND="$BEHIND" BASE_TIP="$BASE_TIP" OWN_COMMITS="${OWN[*]-}" \
+BLIND="$BLIND" LOOP="$LOOP" PLAN_ONLY="$PLAN_ONLY" PROFILE_FILE="$PROFILE_FILE" HERE="$HERE" PRESET="$PRESET" PAST_CAP="$PAST_CAP" BEHIND="$BEHIND" BASE_TIP="$BASE_TIP" OWN_COMMITS="${OWN[*]-}" \
   python3 - "$REPO" "$TARGET" "$ROUND_DIR" "$HEAD_WT" "$HEAD_SHA" "$BASE_SHA" "$BRANCH" "$DIFF_BASE" <<'PY' || exit $?
 import glob, os, re, subprocess, sys
 repo, target, round_dir, head_wt, head, base, branch, own_base = sys.argv[1:]
@@ -451,10 +452,29 @@ if own:
     # The next round is numbered after the highest, so a round dir numbered from 1 beside earlier ones stops here.
     num = lambda r: int(r.split('-', 1)[0])
     top = max(map(num, slugs.get(own, ())), default=0)
-    if not re.fullmatch(r'\d+-[0-9a-f]{7,40}', name) or num(name) != top + 1:
+    later = [r for r in slugs.get(own, ()) if num(r) > num(name)] if re.fullmatch(r'\d+-[0-9a-f]{7,40}', name) else []
+    profile_file = os.environ['PROFILE_FILE']
+    resume = False
+    if later and os.path.isdir(round_dir) and head.startswith(name.split('-', 1)[1]) and not os.environ['PLAN_ONLY']:
+        from pathlib import Path
+        sys.path.insert(0, os.environ['HERE'])
+        from review_profile import FILENAME, read
+        selected = read(Path(profile_file)) if profile_file else {'name': None}
+        def separate_profile(r):
+            sibling_path = Path(own) / r / FILENAME
+            if profile_file and not sibling_path.exists() and not sibling_path.is_symlink():
+                return head.startswith(r.split('-', 1)[1])
+            try:
+                sibling = read(sibling_path)
+            except (OSError, ValueError):
+                return False
+            return sibling['head'] == head and sibling['name'] != selected['name']
+        resume = all(separate_profile(r) for r in later)
+    valid = re.fullmatch(r'\d+-[0-9a-f]{7,40}', name)
+    if not valid or (num(name) != top + 1 and not resume and not os.environ['PLAN_ONLY']):
         print(f'review-setup: {os.path.relpath(own)} holds rounds up to {top}, so this round is {top + 1}-<head sha>, not {name}', file=sys.stderr)
         sys.exit(1)
-    print(f':: slug {os.path.relpath(own)}, ' + (f'earlier rounds {", ".join(sorted(slugs[own], key=num))}' if own in slugs else 'no earlier round of this change') + f'; this is round {top + 1}')
+    print(f':: slug {os.path.relpath(own)}, ' + (f'earlier rounds {", ".join(sorted(slugs[own], key=num))}' if own in slugs else 'no earlier round of this change') + f'; this is round {num(name)}')
     if os.environ['LOOP']:
         # The own-PR loop's count, per review/own-pr.md: every round and critical pass of the change, in every slug,
         # that a --loop setup marked, and this one. A fix's own round, step 10 of Fix in change.md, carries no mark.
@@ -525,7 +545,7 @@ else
 fi
 # The project delta's sections reach the finders, the judges and the master through args.project_rules, written below.
 plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+--set "finder.effort=$EFFORT"} --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
-  --material-out "$SCRATCH/material.json" --projection-out "$SCRATCH/projection.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} ${HARNESS:+--harness "$HARNESS"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
+  --material-out "$SCRATCH/material.json" --projection-out "$SCRATCH/projection.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} ${HARNESS:+--harness "$HARNESS"} ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
 # The cross-family finders the plan packed: a twin of each finder of the session's model, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')
@@ -551,7 +571,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" PROFILE_FILE="$PROFILE_FILE" PLAN_ONLY="$PLAN_ONLY" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -562,11 +582,22 @@ cfg.pop('_doc', None); cfg.get('presets', {}).pop('_doc', None)
 # the one models.py finds beside the real skills checkout, which a consumer linking skills/ from elsewhere does not hold.
 sys.path.insert(0, os.environ['HERE'])
 import models
+profile = None
 try:
-    models.review_models(cfg, models.load(path=os.path.join(os.environ['ROOT'], 'models.json')))
+    if os.environ['PROFILE_FILE']:
+        from review_profile import apply_profile
+        profile = apply_profile(cfg, os.environ['PROFILE_FILE'])
+        if profile['head'] != head:
+            raise ValueError('the review profile was pinned at a different head')
+    else:
+        models.review_models(cfg, models.load(path=os.path.join(os.environ['ROOT'], 'models.json')))
     models.review_workspace(cfg, os.environ['ROOT'])
 except ValueError as e:
     sys.exit(f'review-setup: {e}')
+# Without an override, the runner inherits these jobs' settings from the owning stages.
+for optional in ('content_finder', 'reflector'):
+    if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants')):
+        cfg.pop(optional, None)
 # The review_cross_family model runs only on the user's word, --second-judge: without it the stage goes.
 if not os.environ.get('SECOND_JUDGE'): cfg.pop('cross_family', None)
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
@@ -585,7 +616,7 @@ mem_kb = next((int(l.split()[1]) for l in open('/proc/meminfo') if l.startswith(
 cap = f'ulimit -d {mem_kb // 5}; ' if mem_kb else ''
 args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
-    'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
+    'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir if round_dir and not os.environ['PLAN_ONLY'] else f'{S}/round',
     'review_sandbox': os.path.join(os.environ['HERE'], 'review-sandbox'),
     'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")}' + (f' SANDBOX_GOCACHE={shlex.quote(os.environ["GOWARM"])}' if os.environ.get('GOWARM') else ''),
     'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
@@ -615,9 +646,10 @@ def off_claude(stage):
     stage_model = stage.get('model') or model or ''
     auto_harness = 'claude' if stage_model.startswith('claude-') else default_harness or ('opencode' if stage_model else 'claude')
     return (stage.get('harness') or auto_harness) != 'claude'
-if any(off_claude(stage) for stage in stages_run.values()):
+if profile:
+    args['review_profile'] = profile.get('name')
+if (profile and profile['drafting']['harness'] == 'codex') or any(off_claude(stage) for stage in stages_run.values()):
     import subprocess
-    git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
     out = os.path.abspath(f'{S}/trees')
     # A re-run replaces the directory whole, so it may hold only what setup puts there: the bare repository and its
     # own head and base worktrees. Anything else, another repository's worktree at any depth among them, is named and
@@ -631,20 +663,17 @@ if any(off_claude(stage) for stage in stages_run.values()):
     if stray:
         print(f'review-setup: {out} holds what setup did not make, so it is not removed: {", ".join(stray)}; move each elsewhere, then re-run', file=sys.stderr)
         sys.exit(2)
-    shutil.rmtree(out, ignore_errors=True)
-    git('init', '-q', '--bare', bare)
-    pack = subprocess.run(['git', '-C', head_wt, 'pack-objects', '-q', '--stdout'], input=git('-C', head_wt, 'rev-list', '--objects', head, base),
-                          check=True, capture_output=True).stdout
-    # Kept as one pack: unpacking writes every object as a loose file, several times the time and disk on a large head.
-    git('--git-dir', bare, 'index-pack', '--stdin', input=pack)
-    # A shallow source's history stops at its grafts; without them git walks to parents the copy never received.
-    shallow = os.path.join(head_wt, git('-C', head_wt, 'rev-parse', '--git-common-dir', text=True).strip(), 'shallow')
-    if os.path.exists(shallow):
-        shutil.copy(shallow, os.path.join(bare, 'shallow'))
-    for name, rev in (('head', head), ('base', base)):
-        git('--git-dir', bare, 'update-ref', f'refs/heads/{name}', rev)
-        git('--git-dir', bare, 'worktree', 'add', '-q', '--detach', os.path.join(out, name), rev)
-        args[f'{name}_worktree'] = os.path.join(out, name)
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out)
+    try:
+        subprocess.run(['bash', os.path.join(os.environ['HERE'], 'workflows/review-trees.sh'),
+                        head_wt, head, base, out], check=True)
+    except subprocess.CalledProcessError:
+        shutil.rmtree(out)
+        sys.exit('review-setup: could not prepare the pinned trees')
+    args['head_worktree'] = os.path.join(out, 'head')
+    args['base_worktree'] = os.path.join(out, 'base')
     nxf = int(os.environ.get('NXF') or 0)
     cut = os.environ.get('XF_CUT') or ''  # the twins finder.max_per_bundle cut, as the plan's Cut line names them
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, a twin of each finder over a bundle'
@@ -717,7 +746,7 @@ if own_pr == 'yes': args['own_pr'] = True
 # A critical pass nests under critical-<n>/ and folds into the round it closes only where that round's claims.md is on
 # disk; a first round under the critical preset, the user keeping a review to one concern, writes into its own directory.
 if preset == 'critical':
-    closed = bool(round_dir) and os.path.isfile(os.path.join(round_dir, 'claims.md'))
+    closed = not os.environ['PLAN_ONLY'] and bool(round_dir) and os.path.isfile(os.path.join(round_dir, 'claims.md'))
     if closed:
         args['parent_round'] = round_dir
         # The next pass after every critical-<n>/ the round already holds, so a second pass never overwrites the first.

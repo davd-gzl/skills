@@ -133,17 +133,24 @@ const configured = Object.entries(effectiveStages)
 const HARNESSES = new Set([targetOf({}).harness, ...configured.map(([, stage]) => targetOf(stage).harness), ...(A.harnesses || [])])
 // The round's trees, which every CLI is shown beside the workspace it runs from.
 const DIRS = [A.scratch, A.head_worktree, A.base_worktree, A.head_nocomments, ROUND].filter(Boolean).map(d => path.resolve(d))
-// Stages on two CLIs run side by side, so each go build takes two packages at a time unless the caller says otherwise.
-if (HARNESSES.size > 1) process.env.GOFLAGS ||= '-p=2'
+// Review stages run side by side. Limit each Go build or test to two packages unless the caller sets GOFLAGS.
+process.env.GOFLAGS ||= '-p=2'
 // A sandboxed CLI runs by its real path, since PATH inside keeps nothing under the home; a module's login is a file
 // put in the sandbox's home or a variable.
 const where = c => { try { return fs.realpathSync(execFileSync('sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).trim()) }
   catch { console.error(`run-local: no ${c} on PATH`); process.exit(2) } }
 const home = p => path.join(os.homedir(), p)
 const login = p => fs.existsSync(home(p)) ? ['--file', `${home(p)}:${p}`] : []
-// The workspace and the trees under review take writes that vanish with the stage; only the target's directory, which
-// holds the round directory and the overview, and the scratch, where a stage leaves what the parent reads, keep them.
-const OUT = [A.scratch, path.dirname(ROUND)].filter(Boolean).map(d => path.resolve(d))
+// Review workers persist writes only to this round and its scratch. Sibling profile rounds and the overview
+// are outside the writable mounts.
+const OUT = [A.scratch, ROUND].filter(Boolean).map(d => path.resolve(d))
+const profileFile = path.resolve(ROUND, 'review-profile.json')
+const profileRecord = fs.lstatSync(profileFile, { throwIfNoEntry: false })
+if (profileRecord && !profileRecord.isFile()) {
+  console.error('run-local: review-profile.json must be a regular file')
+  process.exit(2)
+}
+const PINNED_PROFILE = profileRecord ? ['--ro', profileFile] : []
 const under = (d, p) => p === d || p.startsWith(d + path.sep)
 const inOut = d => OUT.some(o => under(o, d))
 // The paths args names outside the workspace, read-only: setup's scratch, holding the diffs, the slice pack and the
@@ -179,7 +186,7 @@ function run(h, args, input, label) {
   const box = cli.box ? cli.box()
     : [...[ROOT, ...DIRS.filter(d => !inOut(d))].flatMap(d => ['--tmp', d]), ...OUT.flatMap(d => ['--rw', d]),
       ...[...new Set([...NAMED, ...AUTHOR_TOOLS])].flatMap(p => ['--ro', p]), ...cli.shown()]
-  return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input, label)
+  return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, ...PINNED_PROFILE, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input, label)
 }
 
 function spawnGroup(bin, args, cwd, env, input, label = 'shell step') {

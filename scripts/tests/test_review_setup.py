@@ -431,6 +431,62 @@ class Setup(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f':: slug {slug}, earlier rounds 1-76ccef0; this is round 2', r.stdout)
 
+    def test_profile_preview_and_setup_use_the_pinned_stage_assignments(self):
+        (self.head / 'README.md').write_text('# Fixture\n\nA returns two.\n')
+        (self.head / 'fixture.html').write_text('<main>Fixture</main>\n')
+        git(self.head, 'add', 'README.md', 'fixture.html')
+        git(self.head, 'commit', '-qm', 'visible documentation')
+        head = git(self.head, 'rev-parse', 'HEAD')
+        slug = self.root / 'projects/demo/reviews/7-fixture'
+        models_path = self.root / 'models.json'
+        models = {
+            'profiles': {
+                'base': {'model': 'claude-fixture'},
+                'found': {'model': 'gpt-fixture', 'harness': 'codex', 'effort': 'medium'},
+                'checked': {'model': 'gpt-check', 'harness': 'codex', 'effort': 'low'},
+                'content': {'model': 'gpt-content', 'harness': 'codex', 'effort': 'low'},
+            },
+            'tasks': {'orchestrator': {'try': ['base']}},
+            'review_profiles': {'profile': {
+                'review_finder': {'try': ['found']},
+                'review_content_finder': {'try': ['content']},
+                'review_verifier': {'try': ['checked']},
+            }},
+        }
+        models_path.write_text(json.dumps(models))
+        helpers = self.root / 'skills/scripts'
+        def pin(*selection):
+            result = subprocess.run(
+                ['python3', str(helpers / 'review_profile.py'), str(models_path),
+                 str(helpers / 'workflows/review-pipeline.json'), str(slug), head,
+                 str(self.scratch), *selection],
+                check=True, capture_output=True, text=True,
+            )
+            return json.loads(result.stdout)
+        chosen = pin('--name', 'profile')
+        other = pin()
+        snapshot = pathlib.Path(chosen['file']).read_bytes()
+        models_path.unlink()
+        live_args = ('--scope', 'full', '--model', 'claude-fixture',
+                     '--round-dir', chosen['round_dir'], '--review-profile-file', chosen['file'])
+        preview = self.setup(*live_args, '--plan-only')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertRegex(preview.stdout, r'\| finder[^|]*\| gpt-fixture \| codex \| medium \|')
+        self.assertRegex(preview.stdout, r'\| verifier[^|]*\| gpt-check \| codex \| low \|')
+        for kind in ('claims', 'page'):
+            self.assertRegex(preview.stdout, rf'\| \d+ \| [^|]+ \| {kind} \| [^\n]*\| gpt-content \| codex \| low \|')
+        preview_args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertNotEqual(preview_args['round_dir'], chosen['round_dir'])
+        launched = self.setup(*live_args)
+        self.assertEqual(launched.returncode, 0, launched.stderr)
+        args = json.loads((self.scratch / 'args.json').read_text())
+        self.assertEqual(args['round_dir'], chosen['round_dir'])
+        self.assertEqual(args['stages'], preview_args['stages'])
+        self.assertEqual(args['stages']['verifier']['effort_critical'], 'high')
+        self.assertEqual(args['stages']['content_finder']['model'], 'gpt-content')
+        self.assertEqual(pathlib.Path(chosen['file']).read_bytes(), snapshot)
+        self.assertTrue(pathlib.Path(other['file']).is_file())
+
     def test_own_commits_measure_their_diffs_alone(self):
         # The parent's change to b.go lands between the two own commits, as a stacked parent's merge would.
         first = git(self.head, 'rev-parse', 'HEAD')

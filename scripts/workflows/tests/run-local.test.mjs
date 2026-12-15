@@ -22,6 +22,7 @@ function workspace(ws, cli, body, { options = {}, config = {}, env = {} } = {}) 
   const check = '[ "$RUN_LOCAL_TEST_BRIDGE" = 1 ] || exit 90'
   fs.writeFileSync(bridge, `#!/bin/sh
 [ "$1" = model ] || exit 91
+if [ -n "$WORKFLOW_TEST_MOUNTS" ]; then printf '%s\n' "$@" > "$WORKFLOW_TEST_MOUNTS"; fi
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
 [ "$#" -gt 0 ] || exit 92
 shift
@@ -65,6 +66,44 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
         assert.equal(call.elapsed_ms, undefined)
       }
     }
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a single-harness review caps Go package jobs unless the caller overrides it', () => {
+  for (const [GOFLAGS, expected] of [['', '-p=2'], ['-p=3 -mod=readonly', '-p=3 -mod=readonly']]) {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+    try {
+      const run = workspace(ws, `test "$GOFLAGS" = '${expected}' || exit 17\n${OK}`, 'return a', { env: { GOFLAGS } })
+      const result = run()
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout), { ok: true })
+    } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+  }
+})
+
+test('workers can persist only their own review output and open the pinned profile read-only', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const slug = path.join(ws, 'reviews')
+    const round = path.join(slug, '1-123456789')
+    const profile = path.join(round, 'review-profile.json')
+    const mounts = path.join(ws, 'mounts.log')
+    fs.mkdirSync(round, { recursive: true })
+    fs.writeFileSync(profile, '{}')
+    const run = workspace(ws, OK, 'return a', {
+      config: { round_dir: round }, env: { WORKFLOW_TEST_MOUNTS: mounts },
+    })
+    assert.equal(run().status, 0)
+    const options = fs.readFileSync(mounts, 'utf8').split('\n')
+    const values = key => options.flatMap((option, i) => option === key ? [options[i + 1]] : [])
+    assert.ok(values('--rw').includes(round))
+    assert.ok(!values('--rw').includes(slug))
+    assert.ok(values('--ro').includes(profile))
+    fs.unlinkSync(profile)
+    fs.symlinkSync(mounts, profile)
+    const blocked = run()
+    assert.equal(blocked.status, 2)
+    assert.match(blocked.stderr, /review-profile.json must be a regular file/)
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 

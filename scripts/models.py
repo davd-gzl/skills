@@ -60,16 +60,44 @@ def first_model(name, models=None):
 # The model tiers a review task may name after its stage, review_finder_light: a consumer may set them ahead of the
 # runner that reads them, and a launch must not fail on them meanwhile.
 TIERS = ('light', 'critical')
+REVIEW_HARNESSES = ('claude', 'codex', 'opencode', 'vibe')
+
+
+def review_assignment(model, harness):
+    if not isinstance(model, str) or not model or model.startswith('-') or any(c.isspace() for c in model):
+        raise ValueError(f'invalid review model {model!r}')
+    if harness not in REVIEW_HARNESSES:
+        raise ValueError(f'unknown review harness {harness!r}')
+    return {'model': model, 'harness': harness}
+
+
+def review_orchestrator(config, role='orchestrator', fallback=None):
+    if role not in config.get('tasks', {}):
+        if fallback:
+            return fallback
+        raise ValueError('models.json has no orchestrator task')
+    tries, _, effort = task(config, role)
+    if not tries:
+        raise ValueError(f'{role} has no available profile')
+    chosen = tries[0]
+    if chosen.get('ask'):
+        raise ValueError(f'{role} profile {chosen["name"]} requires explicit approval')
+    result = review_assignment(chosen['model'], chosen.get('harness'))
+    if result['harness'] not in ('claude', 'codex'):
+        raise ValueError(f'{role} takes the claude or codex harness')
+    if effort := chosen.get('effort') or effort:
+        result['effort'] = effort
+    return result
 
 
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
     model, the harness its profile names where not claude and its variants where the model runs off claude,
     review_cross_family the model of each finder's twin and of each critical batch's second judge, as
-    stages.cross_family.
+    stages.cross_family. An optional review_reflector task supplies the reflector's model, harness and effort.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
     no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
-    before."""
+    before. The reflector inherits the verifier's settings when it has no override."""
     models = models or load()
     # A preset or a scope lays its own stage keys over the config after this, so a model there would slip past too.
     presets = [(f'{p}.{st}', s) for table in ('presets', 'scope_stages') for p, stages in (review.get(table) or {}).items()
@@ -81,12 +109,18 @@ def review_models(review, models=None):
     for name in models.get('tasks', {}):
         if not name.startswith('review_'):
             continue
-        tries, _, _ = task(models, name)
+        tries, _, effort = task(models, name)
         if not tries:
             continue
         stage = name[len('review_'):]
         if stage == 'cross_family':
             review['cross_family'] = {'model': tries[0]['model'], **{k: tries[0][k] for k in ('harness', 'variants') if tries[0].get(k)}}
+        elif stage == 'reflector':
+            chosen = tries[0]
+            reflector = review.setdefault(stage, {})
+            reflector.update({key: chosen[key] for key in ('model', 'harness', 'variants') if chosen.get(key)})
+            if selected_effort := chosen.get('effort') or effort:
+                reflector['effort'] = selected_effort
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
             # A claude harness stays implicit: run-local runs a claude-* model on claude, and a stage naming none keeps
@@ -123,24 +157,11 @@ def review_workspace(review, root):
 def main(argv):
     if argv[:1] == ['review-default'] and len(argv) == 2:
         try:
-            cfg = load(argv[1])
-            if 'orchestrator' not in cfg.get('tasks', {}):
-                raise ValueError('models.json has no orchestrator task')
-            tries, _, _ = task(cfg, 'orchestrator')
-            if not tries:
-                raise ValueError('the orchestrator task has no available profile')
-            chosen = tries[0]
-            if chosen.get('ask'):
-                raise ValueError(f'orchestrator profile {chosen["name"]} requires explicit approval')
-            if chosen.get('harness') != 'claude':
-                raise ValueError('the current review orchestrator requires a profile with the claude harness')
-            model = chosen['model']
-            if not isinstance(model, str) or not model or any(c.isspace() for c in model) or model.startswith('-'):
-                raise ValueError('the orchestrator profile has no valid model id')
-        except (KeyError, ValueError, AttributeError, OSError) as e:
+            selected = review_orchestrator(load(argv[1]))
+        except (KeyError, ValueError, TypeError, AttributeError, OSError) as e:
             print(f'models: {e}', file=sys.stderr)
             return 2
-        print(f'{model}\t{chosen["harness"]}')
+        print(f'{selected["model"]}\t{selected["harness"]}')
         return 0
 
     if argv[:1] == ['pick'] and len(argv) == 2:

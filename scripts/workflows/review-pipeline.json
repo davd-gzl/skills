@@ -53,6 +53,14 @@
    ]
   }
  },
+ "content_finder": {
+  "_doc": "Claims and rendered-page finders use the finder settings by default. The optional review_content_finder task chooses an independent profile.",
+  "effort": null
+ },
+ "reflector": {
+  "_doc": "Defaults to the verifier's launch settings. The review_reflector task in models.json can give it its own profile; an effort here overrides the verifier's effort.",
+  "effort": null
+ },
  "verifier": {
   "effort": "high",
   "effort_critical": "high",

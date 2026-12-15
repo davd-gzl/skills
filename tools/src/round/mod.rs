@@ -50,7 +50,7 @@ pub const USAGE: &str = "round <subcommand> ...
       path has a segment, a directory or its name without the extension, naming a
       critical domain is hot on its own, as a removed guard is: consensus, crypto, auth,
       keys, signer, bank, wallet, payment and fee, or the comma list --critical-paths
-      gives instead. Docs, tests and generated files are cold. The table to --out, else
+      gives instead. Tests and generated files are cold. Docs are ranked by their keywords. The table to --out, else
       to stdout; JSON to --json.
 
   assemble <round dir> [--repo <head worktree>] [--sha <sha>] [--base <merge base>] [--risk <risk.json>] [--url <blob url base>] [--own-pr yes]

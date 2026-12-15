@@ -65,6 +65,26 @@ class RunnerRecords(unittest.TestCase):
         self.assertIn('Round outcome: candidates 2, confirmed 1, refuted 1.', report.stdout)
         self.assertIn('Round stopped: fixture hold.', report.stdout)
 
+    def test_planning_and_drafting_records_surround_the_runner_calls(self):
+        (self.round / 'plan.metrics.json').write_text(json.dumps({
+            'phase': 'planning', 'model': 'fixture-codex', 'harness': 'codex',
+            'effort': 'low', 'elapsed_ms': 1200, 'attempts': 1,
+        }))
+        (self.round / 'draft.metrics.json').write_text(json.dumps({
+            'phase': 'drafting', 'model': 'claude-fixture', 'harness': 'claude',
+            'elapsed_ms': 2200, 'attempts': 1, 'cost': 0.04,
+        }))
+        result = self.retro()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        labels = [line.split('|')[1].strip() for line in result.stdout.splitlines() if line.startswith('| ')]
+        self.assertEqual(labels[2:], ['planning', 'finder', 'judge', 'replay', 'drafting'])
+        self.assertIn('Provider-reported cost: $0.30 across 2 of 4 live calls.', result.stdout)
+        (self.round / 'models.json').unlink()
+        (self.round / 'result.json').unlink()
+        held = self.retro()
+        self.assertEqual(held.returncode, 0, held.stderr)
+        self.assertIn('Round outcome: result.json unavailable.', held.stdout)
+
     def test_requested_models_do_not_satisfy_served_model_checks(self):
         result = self.retro('--model', 'fixture-codex')
         self.assertEqual(result.returncode, 1)

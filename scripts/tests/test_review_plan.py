@@ -49,6 +49,112 @@ class Projection(unittest.TestCase):
                         self.assertIsNone(cost)
 
 
+    def test_worker_cost_uses_each_routed_model_and_requires_its_rates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            config_path = root / 'pipeline.json'
+            config = copy.deepcopy(SHIPPED)
+            config['_baseline'].update(finder_out=1_000_000, finder_out_high=1_000_000,
+                                       judge_run_out=1_000_000, judge_read_out=1_000_000,
+                                       verifier_out=1_000_000, cache_write_share=0.5,
+                                       stage_turns={'finder': 1, 'verifier': 1},
+                                       stage_ctx={'finder': 1_000_000, 'verifier': 1_000_000})
+            config['verifier'].update(budget_candidates=8, budget_candidates_critical=8, budget_candidates_target=8)
+            config_path.write_text(json.dumps(config))
+            material = root / 'material.json'
+            material.write_text(json.dumps({**MAT, 'files': 3, 'doc_files': 1, 'page_files': 1,
+                                            'claim_files': ['README.md']}))
+            risk = root / 'risk.json'
+            risk.write_text(json.dumps({'files': [
+                {'path': 'main.go', 'kind': 'code', 'added': 10, 'deleted': 0},
+                {'path': 'README.md', 'kind': 'doc', 'added': 10, 'deleted': 0},
+                {'path': 'index.html', 'kind': 'doc', 'added': 10, 'deleted': 0},
+            ]}))
+            models = {
+                'finder': 'opencode/runner-code',
+                'content_finder': 'runner-content',
+                'reflector': 'runner-reflect',
+                'verifier': 'runner-check',
+                'cross_family': 'runner-secondary',
+            }
+            (root / 'models.json').write_text(json.dumps({
+                'profiles': {stage: {'model': model, 'harness': 'codex'} for stage, model in models.items()},
+                'tasks': {f'review_{stage}': {'try': [stage]} for stage in models},
+            }))
+            rates = {
+                'opencode/runner-code': {'out': 2, 'read': 3, 'write_1h': 4},
+                'runner-code': {'out': 500, 'read': 500, 'write_1h': 500},
+                'runner-content': {'out': 5, 'read': 6, 'write_1h': 7},
+                'runner-reflect': {'out': 17, 'read': 18, 'write_1h': 19},
+                'runner-check': {'out': 11, 'read': 12, 'write_1h': 13},
+                'runner-secondary': {'out': 23, 'read': 24, 'write_1h': 25},
+                'unused-session': {'out': 100, 'read': 100, 'write_1h': 100},
+            }
+            projection_path = root / 'projection.json'
+            cmd = [str(ROOT / 'scripts' / 'review-plan.py'), '--config', str(config_path), '--scope', 'full',
+                   '--model', 'unused-session', '--candidates', '4', '--critical-path',
+                   '--material', str(material), '--risk', str(risk), '--projection-out', str(projection_path)]
+
+            def run(with_second):
+                (root / 'workspace.json').write_text(json.dumps({'rates': {'per_million': rates}}))
+                result = subprocess.run([*cmd, *(['--second-judge'] if with_second else [])],
+                                        cwd=ROOT, capture_output=True, text=True,
+                                        env={**os.environ, 'WORKSPACE_ROOT': directory})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout, json.loads(projection_path.read_text())
+
+            output, total = run(with_second=True)
+            for worker_row in (
+                '| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $7.00 |',
+                '| runner-content | Content finder | 2 | 2,000,000 | 2,000,000 | 1,000,000 | $29.00 |',
+                '| runner-reflect | Reflector | 1 | 1,000,000 | 1,000,000 | 500,000 | $44.50 |',
+                '| runner-check | Verifier | 1 | 4,000,000 | 1,000,000 | 500,000 | $62.50 |',
+                '| runner-secondary | Cross-family finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $59.50 |',
+                '| runner-secondary | Cross-family verifier | 1 | 4,000,000 | 1,000,000 | 500,000 | $128.50 |',
+            ):
+                self.assertIn(worker_row, output)
+            self.assertNotIn('| unused-session |', output)
+            self.assertIn('Planning, drafting and the judges that follow the reflector', output)
+            self.assertEqual(total, {'estimated_cost_usd': 331, 'cost_scope': 'workers', 'unpriced_models': []})
+
+            rates.pop('runner-secondary')
+            without_second, total = run(with_second=False)
+            self.assertNotIn('| runner-secondary |', without_second)
+            self.assertEqual(total['estimated_cost_usd'], 143)
+            self.assertEqual(total['unpriced_models'], [])
+
+            rates.pop('runner-content')
+            incomplete, total = run(with_second=True)
+            self.assertIn('missing or invalid rates for runner-content, runner-secondary', incomplete)
+            self.assertNotIn('Projected cost: about $', incomplete)
+            self.assertIsNone(total['estimated_cost_usd'])
+            self.assertEqual(total['unpriced_models'], ['runner-content', 'runner-secondary'])
+
+    def test_preview_names_the_reflector_profile_and_keeps_the_projection_baseline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            models = root / 'models.json'
+            config = {
+                'profiles': {'reflect': {'model': 'codex-light', 'harness': 'codex'}},
+                'tasks': {},
+            }
+            cmd = [str(ROOT / 'scripts' / 'review-plan.py'), '--model', 'claude-example', '--candidates', '7']
+            def run():
+                models.write_text(json.dumps(config))
+                result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                                        env={**os.environ, 'WORKSPACE_ROOT': directory})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+            default = run()
+            config['tasks']['review_reflector'] = {'try': ['reflect'], 'effort': 'low'}
+            selected = run()
+            self.assertNotIn('| reflector |', default)
+            self.assertRegex(selected, r'(?m)^\| reflector \| codex-light \| codex \| low \|.* \| 1 \|$')
+            self.assertRegex(selected, r'(?m)^\| verifier \| claude-example \| claude \| high \|.* \| 3 \|$')
+            projection = r'(?m)^Projected round: .*'
+            self.assertEqual(re.search(projection, selected)[0], re.search(projection, default)[0])
+
+
 class Unmeasured(unittest.TestCase):
     def test_every_number_the_retro_reconsiders_is_a_key_the_config_holds(self):
         for path in (k for k in CFG['_unmeasured'] if not k.startswith('_')):
@@ -320,6 +426,15 @@ class Stages(unittest.TestCase):
         self.assertEqual(next(r for r in rows if r[0] == 'verifier')[5], 3 + 1, 'one judge a bundle')
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
+
+    def test_a_round_with_no_projected_candidates_still_runs_its_reflector_once(self):
+        config = self.cfg('critical')
+        reflector = {'model': 'codex-light', 'harness': 'codex', 'effort': 'low'}
+        default, unrouted = rp.project(config, None, nfinders=0)[:2]
+        selected, routed = rp.project(config, None, nfinders=0, reflector=reflector)[:2]
+        self.assertEqual([(row[0], row[5]) for row in default], [('finder x0', 0), ('verifier', 1)])
+        self.assertEqual([(row[0], row[5]) for row in selected], [('finder x0', 0), ('reflector', 1), ('verifier', 0)])
+        self.assertEqual(unrouted, routed)
 
     def test_a_second_judge_reruns_each_critical_batch_s_checks_and_reads_its_candidates_again(self):
         # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two

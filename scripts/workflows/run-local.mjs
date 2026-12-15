@@ -24,7 +24,7 @@
 // Each stage runs inside scripts/agent-sandbox.sh: the internet and nothing listening on this machine,
 // the CLI's own install and login and no GitHub or SSH credential, so git and gh have none to publish with, and the
 // workspace and the trees under review taking writes that vanish with the stage, so it keeps only what it leaves in
-// the target's directory, which holds the round directory and the overview, or in the scratch.
+// its own round directory or in the scratch.
 //
 // --model is the session's model and every stage runs on it; a stage runs on another only where the user's
 // models.json names one for it, per Invariant 11 in skills/core.md. A stage whose model is claude-* runs on
@@ -251,6 +251,48 @@ for (const h of HARNESSES) {
   CLIS[h] = { ...mod.default({ A, ROOT, ROUND, DIRS, OUT, under, inOut, permission, home, login, say, bin }), bin }
 }
 
+// A structured finder answer can be complete even when its file was never written.
+function keepFinderRecord(record, answer) {
+  if (!record) return
+  const { path: name, share } = record
+  if (typeof name !== 'string' || !/^candidates\/find-\d+\.json$/.test(name)) {
+    throw new Error('invalid finder record path')
+  }
+  const dir = path.join(ROUND, 'candidates')
+  fs.mkdirSync(dir, { recursive: true })
+  if (!fs.lstatSync(dir).isDirectory()) throw new Error('finder records must sit in a regular directory')
+  const destination = path.join(ROUND, name)
+  const existing = fs.lstatSync(destination, { throwIfNoEntry: false })
+  if (existing?.isFile()) return
+  if (existing) throw new Error('finder record must be a regular file')
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) {
+    throw new Error('finder record needs a structured answer')
+  }
+  const temporary = fs.mkdtempSync(path.join(dir, '.record.'))
+  try {
+    const source = path.join(temporary, 'answer')
+    fs.writeFileSync(source, JSON.stringify({ ...answer, share }, null, 2) + '\n', { mode: 0o600 })
+    try {
+      fs.linkSync(source, destination)
+    } catch (error) {
+      if (error.code !== 'EEXIST' || !fs.lstatSync(destination).isFile()) throw error
+    }
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
+const blockedRecords = new Set()
+function saveFinderRecord(label, record, answer) {
+  try {
+    keepFinderRecord(record, answer)
+    blockedRecords.delete(label)
+  } catch (error) {
+    blockedRecords.add(label)
+    say(`finder record unavailable for ${label}: ${error.message}`)
+  }
+}
+
 globalThis.agent = async (prompt, opts = {}) => {
   const { model, harness: h } = targetOf(opts)
   if (dead[h]) throw dead[h]
@@ -262,11 +304,13 @@ globalThis.agent = async (prompt, opts = {}) => {
   if (cached) try { hit = JSON.parse(fs.readFileSync(cached, 'utf8')) } catch {}
   if (hit) {
     record(label, { model, harness: h, cached: true })
+    saveFinderRecord(label, opts.record, hit.answer)
     say(`cached ${label} on ${model}`)
     return hit.answer
   }
   const answer = await call(h, model, variant, label, body, opts)
   if (cached) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(cached, JSON.stringify({ answer })) }
+  saveFinderRecord(label, opts.record, answer)
   // Marks an answer this call ran rather than replayed, under a symbol no model's JSON can carry: a disk
   // answer marked live is the disk now, so the pipeline asks no higher Disk retry level.
   if (answer && typeof answer === 'object') answer[Symbol.for('run-local.live')] = true
@@ -335,4 +379,7 @@ let result, failed = null
 try { result = await new AsyncFunction('args', src)(A) } catch (e) { failed = e }
 fs.writeFileSync(path.join(ROUND, 'models.json'), JSON.stringify(ran, null, 1) + '\n')
 if (failed) { say(`runner stopped: ${failed.message}`); process.exit(1) }
+if (blockedRecords.size && !result?.stopped) {
+  result = { ...result, stopped: `finder record unavailable: ${[...blockedRecords].sort().join(', ')}` }
+}
 console.log(JSON.stringify(result, null, 1))

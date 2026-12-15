@@ -572,6 +572,38 @@ test('a finder that dies runs once more; what one leaves unfinished and its lead
   assert.match(p, /each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs/)
 })
 
+test('a finder retry uses the same record path and preserves an empty structured result', async () => {
+  const stages = CFG()
+  Object.assign(stages.finder, { model: 'codex-finder', harness: 'codex', effort: 'medium' })
+  const args = () => nargs({ model: 'claude-opus-test', skills_sha: 'abcdef0', finders_only: true,
+    stages: structuredClone(stages) })
+  const plan = await go({ ...args(), plan_only: true }, ans())
+  assert.equal(plan.calls.length, 0)
+  assert.ok(plan.result.finders.every(f => !f.record))
+
+  let tries = 0
+  const r = await go(args(), ans({
+    'find#1': () => {
+      if (++tries === 1) throw new Error('interrupted')
+      return { candidates: [], unfinished: [], dropped: [SETTLED] }
+    },
+  }))
+  const calls = r.by('find:pkg:A-lines+removed')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].prompt, calls[1].prompt)
+  const record = {
+    path: 'candidates/find-1.json',
+    share: { model: 'codex-finder', effort: 'medium', skills: 'abcdef0', slot: 'A', lines: 40 },
+  }
+  for (const { opts } of calls) {
+    assert.deepEqual([opts.model, opts.harness, opts.effort], ['codex-finder', 'codex', 'medium'])
+    assert.deepEqual(opts.record, record)
+  }
+  assert.deepEqual(r.result.candidates, [])
+  assert.ok(r.logs.some(line => line.includes('find:pkg:A-lines+removed returned 0, 0 unfinished')),
+    r.logs.join('\n'))
+})
+
 test('finders_only stops once the finders return: their candidates by finder, the thin cells, no judge and no reflector', async () => {
   const r = await go(nargs({ finders_only: true }), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [{ angle: 'A', files: ['pkg/a.go'], why: 'the budget ran out' }] }, 'find#2': { candidates: [cand({ line: 30 })], unfinished: [] } }))
   assert.equal(judges(r).length, 0); assert.equal(r.by('reflect').length, 0)

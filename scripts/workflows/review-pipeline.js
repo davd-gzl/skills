@@ -542,7 +542,8 @@ ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, th
 // The last error a finder's call threw, kept on the finder so the round note can name why it returned nothing.
 const finderAgent = f => {
   const opts = finderOpts(f)
-  return agent(finderPrompt(f, opts), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, ...opts }))
+  const record = { path: `candidates/find-${f.job}.json`, share: shareOf(f, opts) }
+  return agent(finderPrompt(f, opts), withRunsOn({ label: f.label, phase: 'Find', schema: CANDIDATES, record, ...opts }))
     .catch(e => { f.error = String((e && e.message) || e).slice(0, 120); return null })
 }
 

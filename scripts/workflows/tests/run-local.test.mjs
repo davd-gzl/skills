@@ -69,6 +69,48 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
+test('a completed finder keeps its empty record and restores it on a cache hit', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const answer = { candidates: [], unfinished: [] }
+    const share = { model: 'fake/model', effort: 'low', skills: '1234567' }
+    const event = JSON.stringify({ type: 'text', sessionID: 's', part: { text: JSON.stringify(answer) } })
+    const providerCalls = path.join(ws, 'calls')
+    const body = "return args.disclosure ? { ...a, stopped: 'disclosure' } : a"
+    const run = workspace(ws, `printf call >> "${providerCalls}"\nprintf '%s\n' '${event}'`, body, {
+      options: {
+        schema: { type: 'object', required: ['candidates', 'unfinished'] },
+        record: { path: 'candidates/find-1.json', share },
+      },
+    })
+    const saved = path.join(ws, 'round', 'candidates', 'find-1.json')
+    for (const phase of ['live', 'existing', 'missing']) {
+      const expected = phase === 'existing' ? { ...answer, share, disk_record: true } : { ...answer, share }
+      if (phase === 'existing') fs.writeFileSync(saved, JSON.stringify(expected))
+      if (phase === 'missing') fs.unlinkSync(saved)
+      const result = run('--cache')
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout), answer)
+      assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), expected)
+    }
+    assert.equal(fs.readFileSync(providerCalls, 'utf8'), 'call')
+    fs.unlinkSync(saved)
+    fs.symlinkSync(providerCalls, saved)
+    const unavailable = run('--cache')
+    assert.equal(unavailable.status, 0, unavailable.stderr)
+    assert.deepEqual(JSON.parse(unavailable.stdout), { ...answer, stopped: 'finder record unavailable: probe' })
+    const models = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8'))
+    assert.equal(models.probe.cached, true)
+    const args = path.join(ws, 'args.json')
+    fs.writeFileSync(args, JSON.stringify({ ...JSON.parse(fs.readFileSync(args, 'utf8')), disclosure: true }))
+    const held = run('--cache')
+    assert.equal(held.status, 0, held.stderr)
+    assert.deepEqual(JSON.parse(held.stdout), { ...answer, stopped: 'disclosure' })
+    assert.equal(fs.readFileSync(providerCalls, 'utf8'), 'call')
+    assert.ok(fs.lstatSync(saved).isSymbolicLink())
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('a single-harness review caps Go package jobs unless the caller overrides it', () => {
   for (const [GOFLAGS, expected] of [['', '-p=2'], ['-p=3 -mod=readonly', '-p=3 -mod=readonly']]) {
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))

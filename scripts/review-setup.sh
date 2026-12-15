@@ -520,7 +520,7 @@ else
 fi
 # The project delta's sections reach the finders, the judges and the master through args.project_rules, written below.
 plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+--set "finder.effort=$EFFORT"} --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
-  --material-out "$SCRATCH/material.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
+  --material-out "$SCRATCH/material.json" --projection-out "$SCRATCH/projection.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
 # The cross-family finders the plan packed: a twin of each finder of the session's model, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')

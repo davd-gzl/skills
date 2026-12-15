@@ -146,9 +146,8 @@ CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
 grep -E '^\||^Projected' "$S/setup.txt"
 ! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
 [ -z "$PLAN" ] || exit 0
-# review-plan.py prints thousands with a comma, $1,240, and a round with no rates row with no figure: one the ceiling
-# cannot price waits for the word like one past it.
-cost=$(grep -oE '^Projected cost: about \$[0-9,]+' "$S/setup.txt" | grep -oE '[0-9,]+$' | tr -d ,) || true
+# Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
+cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$S/round/projection.json" 2>/dev/null) || cost=""
 why="about \$$cost, past the \$50 ceiling"; [ -n "$cost" ] || why="no dollar figure, so the \$50 ceiling cannot hold it"
 [ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le 50 ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
 

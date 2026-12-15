@@ -2,7 +2,7 @@
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
     ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
-                             [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
+                             [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
 naming its bundle and its framing, a line counting the bundles and the hot ones, then the
@@ -12,7 +12,8 @@ angles from finder.scopes, normal unless named; the critical preset keeps its ow
 --critical-path is args.critical_path, which makes every bundle holding code critical, as a hot file makes its own. That
 projection is the ceiling, every finder returning what the measured round's did, and a second line gives the floor
 beneath it, one candidate per finder, which is where a diff with material for one bundle lands. --candidates N, a count from a prior round,
-collapses the two to one figure. --set applies a knob to this projection alone, and --write saves every --set to the
+collapses the two to one figure. --projection-out writes estimated_cost_usd as the same whole dollar amount the table
+displays, or null when the round cannot be priced. --set applies a knob to this projection alone, and --write saves every --set to the
 file --config names, so `/ws:review set finder effort high` is `--config <copy> --set finder.effort=high --write`; a
 value that parses as a number or a bool is stored as one, a comma list as a list. --write is refused on the skills
 repository's own scripts/workflows/review-pipeline.json, a public file: it saves only to a consumer's copy.
@@ -224,6 +225,7 @@ def main():
     if args[:1] in (['-h'], ['--help']): print(__doc__.strip()); return
     path = os.path.join(HERE, 'workflows', 'review-pipeline.json')
     second_judge = False
+    projection_out = None
     cands = None; sets = []; preset = 'standard'; scope = 'normal'; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
     i = 0
     while i < len(args):
@@ -247,6 +249,7 @@ def main():
         elif args[i] == '--diff': diff = args[i + 1:i + 4]; i += 4
         elif args[i] == '--catalog': catalog = args[i + 1]; i += 2  # args.catalog: the catalog angle runs only where one is named
         elif args[i] == '--diff-out': diff_out = args[i + 1]; i += 2
+        elif args[i] == '--projection-out': projection_out = args[i + 1]; i += 2
         elif args[i] == '--risk': risk_file = args[i + 1]; i += 2  # round risk --json, which setup passes: the changed files, each with its kind, tier and lines
         elif args[i] == '--sections': sections_file = args[i + 1]; i += 2  # round sections --catalog, which setup passes: the touched sections and their lines
         elif args[i] == '--material-out': mat_out = args[i + 1]; i += 2
@@ -420,7 +423,11 @@ def main():
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
           'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')
     key = rate_key(SESSION[0])
-    print(f'Projected cost: {usd(eq, cr, cw, key) if key else "no rates row in workspace.json for " + SESSION[0] + ", so no dollar figure"}. The launch reply carries this figure; a round costing more than CONTEXT.md of the project lets one spend unasked waits for the word of the user.')
+    cost, cost_label = usd(eq, cr, cw, key) if key else (None, f'no rates row in workspace.json for {SESSION[0]}, so no dollar figure')
+    if projection_out:
+        with open(projection_out, 'w', encoding='utf-8') as output:
+            json.dump({'estimated_cost_usd': cost}, output)
+    print(f'Projected cost: {cost_label}. The launch reply carries this figure; a round costing more than CONTEXT.md of the project lets one spend unasked waits for the word of the user.')
     if not m:
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
         print('No target: this prices the preset on no diff, never a pull request. A target\'s price is --diff <worktree> <base> <head>.')
@@ -527,14 +534,17 @@ def rate_key(model):
 
 
 def usd(out_tokens, cache_read, cache_write, model='claude-opus-5'):
-    """The projection in dollars, at the rates workspace.json carries with the date they were read."""
+    """The projected whole dollars and display label, at the rates in workspace.json."""
     try:
         r = json.load(open(Path(workspace_root()) / 'workspace.json'))['rates']
         m = r['per_million'][model]
     except Exception:
-        return 'no rate table in workspace.json'
+        return None, 'no rate table in workspace.json'
     total = out_tokens / 1e6 * m['out'] + cache_read / 1e6 * m['read'] + cache_write / 1e6 * m['write_1h']
-    return f"about ${total:,.0f} at {model} rates read {r.get('read', 'undated')}"
+    if not math.isfinite(total) or total < 0:
+        return None, 'invalid projected cost from the rates in workspace.json'
+    cost = round(total)
+    return cost, f"about ${cost:,} at {model} rates read {r.get('read', 'undated')}"
 
 
 def clock(mins):

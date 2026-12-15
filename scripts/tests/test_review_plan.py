@@ -22,6 +22,33 @@ def plan(*a):
                           env={**os.environ, 'WORKSPACE_ROOT': empty})
 
 
+class Projection(unittest.TestCase):
+    def test_structured_cost_matches_the_display_and_unknown_cost_is_null(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            projection = root / 'projection.json'
+            config = root / 'workspace.json'
+            for rate, priced in ((None, False), (2, True), (-0.001, False), (1e308, False)):
+                with self.subTest(rate=rate):
+                    rates = {} if rate is None else {'claude-opus-5': {'out': rate, 'read': rate, 'write_1h': rate}}
+                    config.write_text(json.dumps({'rates': {'per_million': rates}}))
+                    run = subprocess.run(
+                        [str(ROOT / 'scripts' / 'review-plan.py'), '--model', 'claude-opus-5',
+                         '--projection-out', str(projection)],
+                        cwd=ROOT, capture_output=True, text=True,
+                        env={**os.environ, 'WORKSPACE_ROOT': directory},
+                    )
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    display = re.search(r'^Projected cost: about \$([\d,]+)', run.stdout, re.M)
+                    cost = json.loads(projection.read_text())['estimated_cost_usd']
+                    if priced:
+                        self.assertIsNotNone(display, run.stdout)
+                        self.assertEqual(cost, int(display.group(1).replace(',', '')))
+                    else:
+                        self.assertIsNone(display)
+                        self.assertIsNone(cost)
+
+
 class Unmeasured(unittest.TestCase):
     def test_every_number_the_retro_reconsiders_is_a_key_the_config_holds(self):
         for path in (k for k in CFG['_unmeasured'] if not k.startswith('_')):

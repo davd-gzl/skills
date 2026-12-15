@@ -533,6 +533,13 @@ const EVIDENCE_PARTS = ['how', 'where', 'tried', 'head', 'base', 'fix']
 const evidenceOf = v => v.how ? EVIDENCE_PARTS.filter(k => String(v[k] ?? '').trim()).map(k => `${k}: ${String(v[k]).replace(/;/g, ',').replace(/\s+/g, ' ').trim()}`).join('; ') : String(v.evidence || '')
 // other_bugs: a real bug the judge met that no candidate names; a judge files no candidate, so it reaches the master here.
 const VERDICTS = { type: 'object', properties: { verdicts: { type: 'array', items: VERDICT },
+  questions: { type: 'array', items: { type: 'object', properties: {
+    candidate: { type: 'integer', description: 'the candidate you were checking when the distinct question arose' },
+    file: { type: 'string', description: 'repository-relative source path that anchors the question' },
+    line: { type: 'integer' },
+    question: { type: 'string', description: 'the separate correctness property that needs checking' },
+    check: { type: 'string', description: 'a concrete read, test or proof obligation that could settle it, empty when more tracing is needed' },
+  }, required: ['candidate', 'file', 'line', 'question', 'check'] } },
   other_bugs: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'integer' }, summary: { type: 'string' }, check: { type: 'string', description: 'the command that settles it and, where it ran, the line it printed' } }, required: ['file', 'line', 'summary'] } } }, required: ['verdicts', 'other_bugs'] }
 
 // What an earlier round already fixed, from ./scripts/round prior --applied, for the finders over those files.
@@ -641,6 +648,7 @@ const dropped = []
 const DISCLOSED = []
 // The judges' other real bugs, which no judge files as a candidate: the master reads them off the result.
 const OTHER_BUGS = []
+const JUDGE_QUESTIONS = new Map()
 // The thin cells the round returns, written to thin.json for the next round of the change: each cell a finder left
 // unfinished, a dead finder's cells, a bound no run covered, a shallow finder's cells, and each lead a finder
 // returned that the reflector neither settled nor raised; no second wave runs, per the size of a round in skills/review.md. Section none where no section owns the file.
@@ -737,7 +745,7 @@ function judgePrompt(cs, name, retry) {
   return `${common('verifier', { who: name })}
 You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${[...new Set(cs.map(c => c.file))].join(', ')}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
 - The candidate${cs.length === 1 ? '' : 's'} below.
-- Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}, an empty list where none]}. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
+- Round directory: ${A.round_dir}. Write your verdicts to ${A.round_dir}/verdicts/${name}.json as {"verdicts": [one per candidate in your skill's shape, with its index and verify_by copied from it], "other_bugs": [each other real bug you met, {file, line, summary, check}], "questions": [each distinct unresolved material question, {candidate, file, line, question, check}]}. Use an empty list where none. Each verdict carries how, where, tried, head, base and fix as you return them, and an evidence line composed from them exactly as how: <how>; where: <where>; tried: <tried>; head: <head>; base: <base>; fix: <fix>, an empty part left out and no semicolon inside a part.
 - Head ${A.sha}, worktree ${A.head_worktree}; merge base ${A.base_sha}, worktree ${A.base_worktree}. Your scratch worktree: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/${name} ${A.sha}, removed at the end.
 ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functions: ${[...new Set(cs.map(c => c.file))].map(f => `${A.diff_dir}/${f}.diff`).join(', ')}; a file the change does not touch has none. ${A.diff_file ? `The whole change's diff, ${A.diff_file}, only where a hunk leads outside your files or a candidate's file has no diff of its own.` : ''}\n` : A.diff_file ? `- The diff with its enclosing functions: ${A.diff_file}.\n` : ''}${SLICE}- ${DESCRIPTION}
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n`
@@ -745,7 +753,7 @@ ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
-Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none.`
+Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none. Keep another path through the same property with its current verdict. Return a separate unresolved correctness question under questions when it matters to the reviewed change and you can cite the code that raised it. Give the current candidate number, the source file and line, the question, and the smallest concrete defensive check that would settle it. Leave check empty if more source tracing is needed. It goes to the round lead as open coverage. Follow the disclosure rules for any protected details.`
 }
 // The verdict line where a judge reports the disk floor.
 const saidOf = v => v.tried || v.evidence
@@ -770,6 +778,20 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
     r = next
   }
   for (const b of (r && r.other_bugs) || []) OTHER_BUGS.push({ ...b, by: label })
+  for (const q of Array.isArray(r?.questions) ? r.questions : []) {
+    if (!q || !cs.some(c => c.index === q.candidate) || typeof q.file !== 'string' || !q.file.trim()
+        || q.file.startsWith('/') || q.file.split('/').includes('..') || /[\\\x00-\x1f]/.test(q.file)
+        || !Number.isInteger(q.line) || q.line < 1 || typeof q.question !== 'string' || !q.question.trim()
+        || typeof q.check !== 'string') continue
+    const question = q.question.trim().replace(/\s+/g, ' ')
+    const key = JSON.stringify([q.file, q.line, question])
+    const check = q.check.trim()
+    const seenQuestion = JUDGE_QUESTIONS.get(key)
+    if (!seenQuestion || (check && !seenQuestion.check)
+        || (Boolean(check) === Boolean(seenQuestion.check) && label.localeCompare(seenQuestion.raised_by) < 0)) {
+      JUDGE_QUESTIONS.set(key, { ...q, question, check, raised_by: label })
+    }
+  }
   return ((r && r.verdicts) || []).map(v => {
     const said = saidOf(v)
     if (diskLow(said) && !DISK_LOW) { DISK_LOW = String(said).trim(); log(`disk: the judge found ${DISK_LOW}, under the ${DISK_MB} MB floor; no further judge is dispatched`) }
@@ -1115,6 +1137,18 @@ const OTHER = OTHER_BUGS.filter(b => b && b.file && Number.isInteger(b.line) && 
 if (OTHER.length) {
   log(`other bugs: ${OTHER.length} the judges reported on lines no candidate held go to one more wave of judges: ${OTHER.map(keyOf).join(', ')}`)
   await wave(OTHER, b => `other-${b[0].index}`)
+}
+// Unresolved questions go to handover. The existing extra wave handles reported defects separately.
+for (const [, q] of [...JUDGE_QUESTIONS].sort(([a], [b]) => a.localeCompare(b))) {
+  const finder = q.check ? null : FINDERS.find(f => f.kind === 'code' && !f.xf
+    && (f.slot === 'B' || f.slot === 'AB') && f.bundle.code.includes(q.file))
+  const owner = finder ? `Finder ${finder.job} (${finder.label})` : 'Round lead'
+  const action = q.check ? 'Assign a fresh judge' : 'Trace the question and name a check'
+  THIN.push({
+    ...thinCell({ topic: `Judge question: ${q.question}`, files: [q.file] },
+      `${owner}. ${action}. Raised by ${q.raised_by} while judging #${q.candidate}, at ${q.file}:${q.line}.${q.check ? ` Proposed check: ${q.check}` : ''}`),
+    owner, next: q.check ? 'judge' : 'finder', raised_by: q.raised_by, candidate: q.candidate, line: q.line, check: q.check,
+  })
 }
 const all = VERDICTS_GOT
 // A refuted finding on a critical bundle stays in the round's notes for the user rather than vanishing.

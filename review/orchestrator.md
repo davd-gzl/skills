@@ -85,6 +85,11 @@ question: its `design` and `why` are the report's `Design:` line, and its
   the run per *The run's return* in `skills/review.md`.
 - Its `other_bugs`, real bugs a judge met that no candidate named, go in
   the report.
+- Read judge questions in `thin.json`. Confirm that each is distinct from
+  the recorded candidates, then name the owner and next check in the
+  handover. The round lead owns assigning a fresh judge when the check is
+  ready. A question needing more tracing goes to the listed finder or stays
+  with the round lead when no finder covers it.
 - From the return you write the draft yourself:
   1. Run the `assemble` command it returns, `./scripts/round assemble …`, from
      the workspace root: it writes `claims.md` and `findings.md`. Exit 1 lists

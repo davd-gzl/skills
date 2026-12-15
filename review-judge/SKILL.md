@@ -162,6 +162,13 @@ each of your candidates:
    per `fixes.md` in this folder.
 9. Any other real bug you met on the way goes under `other_bugs` with its
    file, line and the check that showed it, beside what *Reflect* added.
+10. Keep another path through the same property with its current verdict.
+    Report a separate unresolved correctness question under `questions` when
+    it matters to the reviewed change and you can cite the code that raised
+    it. Give `candidate`, the original candidate number, `file`, `line`,
+    `question` and `check`. Give the smallest source read, test or proof
+    obligation that could settle it. Leave `check` empty when the question
+    needs tracing first. Follow the disclosure rules for protected details.
 
 - Before a REFUTED rests on a crash or a refusal your fixture hit on another
   path than the candidate names, change the fixture to get past it and run
@@ -175,7 +182,7 @@ each of your candidates:
   project's own tool from the tree you run in.
 
 Write your verdicts to `<round dir>/verdicts/<agent>.json` as `{"verdicts":
-[...], "other_bugs": [...]}`, each verdict in the shape above, so `round
+[...], "other_bugs": [...], "questions": [...]}`, each verdict in the shape above, so `round
 assemble` joins each to its candidate.
 
 Handed every candidate of a pull request at once, the merger's case, also give

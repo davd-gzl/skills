@@ -725,6 +725,32 @@ test('a judge that finds the disk under the floor stops every later judge', asyn
   assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
 })
 
+test('a judge’s separate questions stay open with the appropriate handover owner', async () => {
+  const q = { candidate: 1, file: 'pkg/a.go', line: 10, question: 'Does the count always fit?', check: '' }
+  const r = await go(nargs(), ans({
+    'find#1': { candidates: [cand()], unfinished: [] },
+    'judge*': p => ({
+      ...echo('CONFIRMED')(p),
+      questions: [
+        q, { ...q, check: 'Prove the count fits the declared range' },
+        { ...q, file: 'pkg/b.go', line: 20, question: 'Which return owns the release?' },
+        { ...q, file: 'other/c.go', line: 30, question: 'Which caller owns the release?' },
+        { ...q, candidate: 99, question: 'Unrelated candidate' },
+      ],
+    }),
+  }))
+  assert.equal(r.result.confirmed, 1)
+  assert.equal(finds(r).length, 2)
+  assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'])
+  const questions = r.result.thin.filter(c => c.unit.startsWith('Judge question:'))
+  assert.deepEqual(questions.map(c => [c.files[0], c.owner, c.next, c.line, c.check]), [
+    ['other/c.go', 'Round lead', 'finder', 30, ''],
+    ['pkg/a.go', 'Round lead', 'judge', 10, 'Prove the count fits the declared range'],
+    ['pkg/b.go', 'Finder 2 (find:pkg:B-reach)', 'finder', 20, ''],
+  ])
+  assert.ok(questions.every(c => c.candidate === 1 && c.raised_by === 'judge:a.go:A-lines+removed' && !c.settled))
+})
+
 test('args.disk_retry reaches only a judge whose answer one level lower named the disk floor; a judge that answered is asked once, as before the stop', async () => {
   // The judge on c.go answers the floor until Disk retry 2; the judges on a.go and b.go answer at the first ask.
   const judge = p => /pkg\/c\.go/.test(p) && level(p) < 2

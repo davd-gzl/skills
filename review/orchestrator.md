@@ -29,8 +29,8 @@ it.
   them, in the report for the session to run.
 - Name a model, AI or an assistant in any line of the draft that posts. The
   draft's `Model:` header, which `skills/review-comment.md` requires and which
-  posts only in the marker the session's `ai` word adds, names the models
-  `<round dir>/models.json` records.
+  posts only in the marker the session's `ai` word adds, names the model
+  and effort used to draft the review.
 
 ## The planning run
 

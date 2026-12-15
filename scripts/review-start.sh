@@ -317,3 +317,7 @@ $THIN
 EOF
 [ -z "$CAT" ] || "$HERE/catalog-sources.py" record "$CAT" "$RD/result.json" "$RD" > /dev/null
 cat "$RD/report.md"
+if [ -s "$RD/draft.metrics.json" ]; then
+  byline=$(python3 -I "$HERE/review-byline.py" "$RD")
+  [ -z "$byline" ] || printf 'Model: %s\n' "$byline"
+fi

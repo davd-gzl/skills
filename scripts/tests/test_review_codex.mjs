@@ -16,6 +16,16 @@ test('the Codex adapter retains its last completed answer and usage', () => {
   assert.deepEqual(result, { session: 'fixture', text: '{"candidates":[]}', usage, errors: [] })
 })
 
+test('the Codex adapter retains turn-reported model and effort when available', () => {
+  const result = resultFromEvents(events(
+    { type: 'turn.started', model: 'gpt-6.2-sol', reasoning_effort: 'high' },
+    message('Done'),
+    { type: 'turn.completed', usage: {} },
+  ))
+  assert.equal(result.servedModel, 'gpt-6.2-sol')
+  assert.equal(result.servedEffort, 'high')
+})
+
 test('partial, failed and malformed runs never return an answer', () => {
   for (const output of [
     events(message('Partial')),

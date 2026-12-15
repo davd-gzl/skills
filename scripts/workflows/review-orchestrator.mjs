@@ -228,19 +228,21 @@ async function main(temporary) {
   const run = (flags, input) => sandbox([...mounts, '--', bin, ...flags], input)
   const started = performance.now()
   const response = await cli.call({ model, label: phase, body, opts: { effort }, run })
-  if (metricsFile) {
-    writeAtomic(metricsFile, JSON.stringify({
-      model, harness: 'codex', phase, elapsed_ms: Math.round(performance.now() - started), attempts: 1,
-      ...(effort ? { effort } : {}),
-      ...(response.usage && !Array.isArray(response.usage) && typeof response.usage === 'object' ? { usage: response.usage } : {}),
-      ...(Number.isFinite(response.cost) ? { cost: response.cost } : {}),
-    }) + '\n')
-  }
+  const elapsed = Math.round(performance.now() - started)
   if (response.r.code !== 0 || !response.text) {
     process.stderr.write(response.r.err)
     throw Error(`codex returned no valid report (${response.errors.join('; ') || 'sandbox exited unsuccessfully'})`)
   }
   if (!planning) checkDraft(A, round, checker, temporary, result, overviewPath, stagedOverview)
+  if (metricsFile) {
+    const reportedEffort = response.servedEffort || response.effectiveEffort
+    writeAtomic(metricsFile, JSON.stringify({
+      model: response.servedModel || model, harness: 'codex', phase, elapsed_ms: elapsed, attempts: 1,
+      ...(reportedEffort ? { effort: reportedEffort } : {}),
+      ...(response.usage && !Array.isArray(response.usage) && typeof response.usage === 'object' ? { usage: response.usage } : {}),
+      ...(Number.isFinite(response.cost) ? { cost: response.cost } : {}),
+    }) + '\n')
+  }
   const { input_tokens, cached_input_tokens, output_tokens } = response.usage || {}
   process.stdout.write(`${response.text}\nCost: unavailable, input ${tokenCount(input_tokens)}, cached input ${tokenCount(cached_input_tokens)}, output ${tokenCount(output_tokens)}\n`)
 }

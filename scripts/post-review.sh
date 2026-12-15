@@ -20,12 +20,9 @@
 #   ./scripts/post-review.sh <draft> --event COMMENT
 #
 #   --dry-run   print the event, the body, every comment and every write, and touch nothing
-#   --as-ai     open the Body with the marker line skills/review-comment.md quotes, model and
-#               tier read from the draft's Model: line, else from the review file beside it,
-#               every model in a models.json beside the draft named in place of that model,
-#               force COMMENT, and carry the verdict on the marker's Status: field
-#   --no-model  with --as-ai, leave the model name out of the marker and keep the preset,
-#               for a target whose project file forbids naming the model
+#   --as-ai     open the Body with the review's recorded model and effort, force COMMENT,
+#               and carry the verdict on the marker's Status: field
+#   --no-model  with --as-ai, omit the model and effort for a project that keeps them private
 #   --event     post with this event instead of the draft's: APPROVE, COMMENT or REQUEST_CHANGES
 #   --band      post only sections whose header carries one of these bands, comma-separated:
 #               Critical, Warning, Missing test, Nit, Suggestion, Test. A section with no band
@@ -382,7 +379,7 @@ if [ $AS_AI = 1 ]; then
   # The Model: line comes from the draft when it carries one, which a comment-mode round
   # does with no review file beside it, else from the review file beside the draft: same
   # <model>, then the name with its last suffix dropped, then the only review_*.md there.
-  SRC=$DRAFT; RF=""
+  RF=""
   mline=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Model:/{print; exit}' "$DRAFT" | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//')
   if [ -z "$mline" ]; then
     stem=$(basename "$DRAFT" .md); stem=${stem#comment_}
@@ -393,36 +390,15 @@ if [ $AS_AI = 1 ]; then
       m=${m%_*}
     done
     if [ -z "$RF" ]; then set -- "$DIR"/review_*.md; [ $# -eq 1 ] && [ -f "$1" ] && RF=$1; fi
-    [ -n "$RF" ] || die "no Model: line in $DRAFT and no review_*.md beside it to read one from"
-    SRC=$RF
-    mline=$(grep -o 'Model:[^|]*' "$RF" | sed -n '1p' | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//' || true)
-    [ -n "$mline" ] || die "no Model: field in $RF"
+    if [ -n "$RF" ]; then
+      mline=$(grep -o 'Model:[^|]*' "$RF" | sed -n '1p' | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//' || true)
+    fi
   fi
-  MODEL=${mline%% *}; MODEL=${MODEL%,}
-  # run-local.mjs records the model each stage ran on in models.json beside the draft; where it
-  # exists the marker names every one of them, so a stage on Mistral's Vibe is never hidden.
-  if [ $NO_MODEL = 0 ] && [ -f "$DIR/models.json" ]; then
-    served=$(python3 -I -c 'import json,sys
-names = []
-for s in json.load(open(sys.argv[1])).values():
-    if not (isinstance(s, dict) and isinstance(s.get("model"), str) and s["model"]): continue
-    m = s["model"] + (" on Mistral Vibe" if s.get("harness") == "vibe" else "")
-    if m not in names: names.append(m)
-print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json beside $DRAFT is not a JSON object of stages, so the marker cannot name the models that ran"
-    [ -z "$served" ] || MODEL=$served
+  BYLINE=""
+  if [ "$NO_MODEL" = 0 ]; then
+    BYLINE=$(python3 -I "$HERE/review-byline.py" "$DIR" "$mline") || die "could not read the review byline for $DRAFT"
+    [ -n "$BYLINE" ] || die "no recorded model for the review byline in $DRAFT"
   fi
-  # The preset the round ran under, light, standard or heavy, per skills/writing-style.md; an older
-  # draft naming quick or deep, the earlier names of light and heavy, or a tier still posts, its marker
-  # carrying what it names.
-  TIER=""
-  if [[ $mline =~ (light|quick|standard|heavy|deep)[[:space:]]+review ]]; then
-    TIER="${BASH_REMATCH[1]} review"
-  elif [[ $mline =~ effort[[:space:]]+([a-z]+) ]]; then
-    TIER="at ${BASH_REMATCH[1]}"
-  elif [[ $mline =~ \(([^\)]*)\) ]]; then
-    for tok in ${BASH_REMATCH[1]//,/ }; do case "$tok" in low|medium|high|xhigh|max) TIER="at $tok"; break ;; esac; done
-  fi
-  [ -n "$TIER" ] || die "no preset in the Model: field of $SRC: skills/writing-style.md wants the model and its preset, light, standard or heavy"
   # The reviewed commit, from the draft's Commit: line, linked on the pull request so a fork's sha resolves.
   csha=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Commit:/{sub(/^Commit:[[:space:]]*/,""); gsub(/`/,""); print $1; exit}' "$DRAFT")
   [[ $csha =~ ^[0-9a-f]{7,40}$ ]] || die "no sha on the Commit: line of $DRAFT: the marker names the reviewed commit"
@@ -472,8 +448,7 @@ print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json be
   fi
   [ -n "$ROOT" ] || die "no workspace to read skills_repo from: set WORKSPACE_ROOT, or call this through the workspace's scripts/ link"
   skills_repo=$(jq -er '.skills_repo // empty' "$ROOT/workspace.json") || die "cannot read skills_repo from $ROOT/workspace.json"
-  if [ $NO_MODEL = 1 ]; then MARKER="> AI review, $TIER, $REVIEWED, [skills](https://github.com/$skills_repo)"
-  else MARKER="> AI review, $MODEL, $TIER, $REVIEWED, [skills](https://github.com/$skills_repo)"; fi
+  MARKER="> AI review${BYLINE:+, $BYLINE}, $REVIEWED, [skills](https://github.com/$skills_repo)"
   [ -z "$OVERVIEW_LINK" ] || MARKER+=" · [overview]($OVERVIEW_LINK)"
   [ -z "$CLAIMS_LINK" ] || MARKER+=" · [claims]($CLAIMS_LINK)"
   for l in "${LINKS[@]}"; do MARKER+=" · [${l%%=*}](${l#*=})"; done

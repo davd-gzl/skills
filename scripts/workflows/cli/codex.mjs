@@ -5,7 +5,7 @@ import path from 'node:path'
 import view from './view.mjs'
 
 export function resultFromEvents(output) {
-  let session = '', text = '', usage, completed = false, failed = false
+  let session = '', text = '', usage, servedModel, servedEffort, completed = false, failed = false
   const errors = []
   for (const line of output.trim().split('\n').filter(Boolean)) {
     let event
@@ -15,6 +15,10 @@ export function resultFromEvents(output) {
       continue
     }
     if (event?.type === 'thread.started') session = event.thread_id || ''
+    if (event?.type === 'turn.started' || event?.type === 'turn.completed') {
+      if (typeof event.model === 'string' && event.model) servedModel = event.model
+      if (typeof event.reasoning_effort === 'string' && event.reasoning_effort) servedEffort = event.reasoning_effort
+    }
     if (event?.type === 'item.completed' && event.item?.type === 'agent_message') {
       if (completed || typeof event.item.text !== 'string') {
         failed = true
@@ -31,7 +35,7 @@ export function resultFromEvents(output) {
   }
   if (!completed) errors.push('Codex did not complete a turn')
   if (!text.trim()) errors.push('Codex did not return a final message')
-  return { session, text: completed && !failed ? text.trim() : '', usage, errors }
+  return { session, text: completed && !failed ? text.trim() : '', usage, errors, ...(servedModel ? { servedModel } : {}), ...(servedEffort ? { servedEffort } : {}) }
 }
 
 export default function codex({ A, ROOT, DIRS, OUT, under, inOut, home, say, bin }) {

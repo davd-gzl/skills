@@ -149,14 +149,16 @@ exit "${CHECK_STATUS:-0}"
 
     def test_claude_effort_and_metrics(self):
         result = self.launch(
-            '{"result":"complete","is_error":false,"total_cost_usd":0.25,"usage":{"input_tokens":12}}',
+            '{"result":"complete","is_error":false,"total_cost_usd":0.25,"usage":{"input_tokens":12},'
+            '"modelUsage":{"claude-served":{}},"reasoning_effort":"medium"}',
             flags=("--effort", "low", "--metrics-file", str(self.metrics)),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         flags = json.loads(self.call.read_text())["flags"]
         self.assertEqual(flags[flags.index("--effort") + 1], "low")
         metrics = json.loads(self.metrics.read_text())
-        self.assertEqual((metrics["harness"], metrics["effort"], metrics["cost"]), ("claude", "low", 0.25))
+        self.assertEqual((metrics["model"], metrics["harness"], metrics["effort"], metrics["cost"]),
+                         ("claude-served", "claude", "medium", 0.25))
         self.assertEqual(metrics["usage"], {"input_tokens": 12})
         self.assertGreaterEqual(metrics["elapsed_ms"], 0)
 
@@ -239,11 +241,13 @@ exit "${CHECK_STATUS:-0}"
         self.assertNotIn(str(private), flags)
         self.assertNotIn(str(self.round.parent), flags)
         self.assertIn(str(forge / "checks.json"), flags)
-        result = self.launch(self.events(), flags=("--harness", "codex"),
+        self.metrics.write_text('{"model":"prior-writer"}')
+        result = self.launch(self.events(), flags=("--harness", "codex", "--metrics-file", str(self.metrics)),
                              extra_env={"CHECK_LOG": str(log), "CHECK_STATUS": "1"})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("host round check failed", result.stderr)
+        self.assertEqual(json.loads(self.metrics.read_text()), {"model": "prior-writer"})
 
     def test_codex_critical_draft_reads_the_parent_result_and_mounts_the_pin_read_only(self):
         self.trees(pinned=True)

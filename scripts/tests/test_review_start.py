@@ -20,7 +20,7 @@ class Start(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-start.sh", "workspace-root", "models.py", "review_profile.py", "review-thin.py"):
+        for name in ("review-start.sh", "workspace-root", "models.py", "review_profile.py", "review-thin.py", "review-byline.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
         (self.scripts / "workflows").mkdir()
         shutil.copy2(SCRIPTS / "workflows/review-pipeline.json", self.scripts / "workflows")
@@ -395,6 +395,8 @@ if [ "$7" = planning ]; then
   echo '{"design":"sound","why":"fixture"}' > "$rd/plan.json"
   printf '%s\n' 'Planning' 'Cost: 0'
 else
+  for arg do metric=$arg; done
+  echo '{"phase":"drafting","model":"gpt-6.2-sol","effort":"high"}' > "$metric"
   echo 'draft ready'
 fi
 ''')
@@ -404,6 +406,7 @@ fi
         self.assertIn("--model gpt-plan --harness codex --phase planning --effort low", planning)
         self.assertIn("--model gpt-draft --harness codex --phase drafting --effort medium", drafting)
         self.assertIn("draft ready", result.stdout)
+        self.assertIn("Model: GPT-6.2 Sol · high effort", result.stdout)
 
     def test_unpriced_configured_review_holds_without_dispatching(self):
         self.configure()

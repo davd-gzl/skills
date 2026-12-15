@@ -64,7 +64,7 @@ class SkippedOutsideTheDiff(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("a Body bullet opens on SKIP", out.stderr)
 
-def marker(models_json, *flags, ok=True):
+def marker(models_json, *flags, ok=True, writer=None, header="claude-opus-5-5, standard review"):
     d = pathlib.Path(tempfile.mkdtemp())
     (d / 'bin').mkdir()
     gh = d / 'bin' / 'gh'
@@ -72,9 +72,10 @@ def marker(models_json, *flags, ok=True):
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
     draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n"
-                     "Model: claude-opus-5-5, standard review\nCommit: abc1234\n\n"
+                     f"Model: {header}\nCommit: abc1234\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
     if models_json is not None: (rnd / 'models.json').write_text(models_json)
+    if writer is not None: (rnd / 'draft.metrics.json').write_text(writer)
     # The marker links the skills repository the workspace's workspace.json names.
     (d / 'workspace.json').write_text('{"skills_repo": "o/skills"}')
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", WORKSPACE_ROOT=str(d))
@@ -86,20 +87,43 @@ def marker(models_json, *flags, ok=True):
     return lines[lines.index('Body:') + 1]
 
 class MarkerModels(unittest.TestCase):
-    """The AI marker names every model a stage ran on, a Vibe stage marked as Mistral's."""
-    def test_the_model_line_names_the_model_without_models_json(self):
-        self.assertIn('> AI review, claude-opus-5-5, standard review,', marker(None))
-    def test_a_vibe_stage_is_named_beside_the_claude_one(self):
-        m = marker('{"find:1": {"model": "mistral-large-4-0", "harness": "vibe"},'
-                   ' "find:2": {"model": "mistral-large-4-0", "harness": "vibe"},'
-                   ' "judge:1": {"model": "claude-opus-5-5", "harness": "claude"}}')
-        self.assertIn('> AI review, mistral-large-4-0 on Mistral Vibe + claude-opus-5-5, standard review,', m)
+    def test_a_legacy_preset_does_not_imply_effort(self):
+        self.assertIn('> AI review, claude-opus-5-5, reviewed at ', marker(None))
+
+    def test_the_draft_writer_record_wins_over_workers_and_header(self):
+        line = marker('{"finder":{"model":"mistral-large-4-0","harness":"vibe"}}',
+                      writer='{"model":"gpt-6.2-sol","harness":"codex","effort":"medium",'
+                             '"effective_effort":"high","phase":"drafting"}')
+        self.assertIn('> AI review, GPT-6.2 Sol · high effort, reviewed at ', line)
+
+    def test_a_manual_draft_uses_its_recorded_model_and_effort(self):
+        line = marker('{"finder":{"model":"mistral-large-4-0","harness":"vibe"}}',
+                      header='GPT-6.2 Sol · high effort')
+        self.assertIn('> AI review, GPT-6.2 Sol · high effort, reviewed at ', line)
+
+    def test_an_unrecorded_effort_keeps_the_full_model_name(self):
+        self.assertIn('> AI review, GPT-6.2 Sol, reviewed at ', marker(None, header='GPT-6.2 Sol'))
+
+    def test_missing_attribution_holds_the_marker(self):
+        out = marker(None, header='Codex, heavy review', ok=False)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn('no recorded model for the review byline', out.stderr)
+
+    def test_legacy_worker_records_keep_actual_effort_without_the_harness(self):
+        line = marker('{"find:1":{"model":"mistral-large-4-0","harness":"vibe","variant":"low"},'
+                      '"find:2":{"model":"mistral-large-4-0","harness":"vibe","variant":"low"},'
+                      '"judge:1":{"model":"gpt-6.2-sol","harness":"codex","effective_effort":"high"},'
+                      '"judge:2":{"model":"discard","status":"failed"}}')
+        self.assertIn('> AI review, mistral-large-4-0 · low effort + GPT-6.2 Sol · high effort, reviewed at ', line)
+
     def test_a_models_json_of_another_shape_holds_the_post(self):
         out = marker('[]', ok=False)
         self.assertEqual(out.returncode, 1)
-        self.assertIn('not a JSON object of stages', out.stderr)
-    def test_no_model_leaves_models_json_unread(self):
-        self.assertIn('> AI review, standard review,', marker('{bad', '--no-model'))
+        self.assertIn('models.json is not a JSON object', out.stderr)
+
+    def test_no_model_skips_telemetry_and_hides_the_byline(self):
+        self.assertIn('> AI review, reviewed at ', marker('{bad', '--no-model', writer='{bad'))
+
 
 FAKE_GH_POST = """#!/usr/bin/env bash
 # A real post: the review comes back as id 5, and its comments list three on a.go:1, the first an

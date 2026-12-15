@@ -109,8 +109,10 @@ if [ -n "$METRICS" ]; then
   telemetry=$(mktemp "$parent/.review-metrics.XXXXXXXX")
   trap 'rm -f "$copy" "$telemetry"' EXIT
   jq --arg model "$MODEL" --arg phase "$PHASE" --arg effort "$EFFORT" --argjson ms "$elapsed" '
-    {model: $model, harness: "claude", phase: $phase, elapsed_ms: ([$ms, 0] | max), attempts: 1}
-    + (if $effort != "" then {effort: $effort} else {} end)
+    (.modelUsage | if type == "object" and length == 1 then keys[0] else null end) as $served
+    | (.reasoning_effort // $effort) as $reported_effort
+    | {model: (.model // $served // $model), harness: "claude", phase: $phase, elapsed_ms: ([$ms, 0] | max), attempts: 1}
+    + (if $reported_effort != "" then {effort: $reported_effort} else {} end)
     + (if (.usage | type) == "object" then {usage} else {} end)
     + (if (.total_cost_usd | type) == "number" then {cost: .total_cost_usd} else {} end)
   ' <<< "$out" > "$telemetry"

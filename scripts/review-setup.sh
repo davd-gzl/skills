@@ -641,7 +641,7 @@ preset_overrides = cfg.get('presets', {}).get(preset, {})
 stages_run = {}
 for table in (cfg, scope_overrides, preset_overrides):
     for key, stage in table.items():
-        if key not in ('presets', 'scope_stages') and not key.startswith('_') and isinstance(stage, dict):
+        if key not in ('presets', 'scope_stages', 'review_adapters') and not key.startswith('_') and isinstance(stage, dict):
             stages_run.setdefault(key, {}).update(stage)
 def off_claude(stage):
     stage_model = stage.get('model') or model or ''
@@ -649,7 +649,7 @@ def off_claude(stage):
     return (stage.get('harness') or auto_harness) != 'claude'
 if profile:
     args['review_profile'] = profile.get('name')
-if (profile and profile['drafting']['harness'] == 'codex') or any(off_claude(stage) for stage in stages_run.values()):
+if (profile and profile['drafting']['harness'] != 'claude') or any(off_claude(stage) for stage in stages_run.values()):
     import subprocess
     out = os.path.abspath(f'{S}/trees')
     # A re-run replaces the directory whole, so it may hold only what setup puts there: the bare repository and its

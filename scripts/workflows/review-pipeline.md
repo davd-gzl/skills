@@ -11,6 +11,39 @@ The workflow returns the `round assemble` command. The orchestrator runs it
 and writes the draft and overview. [review.md](../../review.md) describes the
 full review process.
 
+## Custom harnesses
+
+Run `scripts/review-start.sh --profile local quick plan owner/repo#42` to
+preview the selected profile, or drop `plan` to run it. The shell command
+and app shortcuts use the same workspace configuration.
+
+```json
+{
+  "profiles": {
+    "external": {"model": "provider/model", "harness": "local-adapter", "effort": "medium"}
+  },
+  "tasks": {"orchestrator": {"try": ["external"]}},
+  "review_profiles": {"local": {}},
+  "review_harnesses": {
+    "local-adapter": {"argv": ["/usr/local/bin/review-adapter"], "env": ["PROVIDER_API_KEY"]}
+  }
+}
+```
+
+Install the adapter and its dependencies outside the review trees. Use an
+absolute executable path in `argv`. Additional entries are passed as individual
+arguments. The adapter runs inside Agent OS isolation, with pinned review trees
+and scoped output paths.
+`env` is optional and names model API key variables to pass into that process.
+The round saves the selected command and variable names with its assignments.
+
+The adapter gets one JSON object on stdin with `model`, `label`, `prompt`,
+and the available `effort` and `phase`. It reads the prompt, runs the model or
+harness, and prints one JSON object on stdout. Return the model's answer as
+`text`. Optionally return the served `model`, applied `effort`, `usage`, or
+`cost`. For stages that ask for a JSON answer, put that JSON in the `text`
+string. Adapter diagnostics go to stderr.
+
 ## Planner
 
 `planner.skip` is true. Rules pack the bundles after experiments with an

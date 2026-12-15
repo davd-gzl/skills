@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 // diffs directories, never another directory, which would open whole. Paths relative to the target, the changed
 // files, the material and the risk table, are skipped: resolved here they would name the workspace's own file of that
 // name. What `shown` holds already is left out.
-const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
+const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines', 'review_adapters'])
 const DIR_KEYS = new Set(['rules_dir', 'diff_dir'])
 const SCRIPTS = fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)))
 export function named({ A, ROOT, under, inOut, shown }) {

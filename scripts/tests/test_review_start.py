@@ -257,7 +257,7 @@ echo "report ready"
         for profile, reason in (
             ({"ask": True}, "requires explicit approval"),
             ({"available": False}, "no available profile"),
-            ({"harness": "vibe"}, "takes the claude or codex harness"),
+            ({"harness": "vibe"}, "takes a claude, codex or configured review harness"),
         ):
             with self.subTest(profile=profile):
                 self.configure(**profile)
@@ -422,6 +422,49 @@ fi
         self.assertEqual(run.returncode, 4, run.stderr)
         self.assertIn("no dollar figure", run.stderr)
         self.assertFalse((self.root / "runner.argv").exists())
+
+    def test_custom_harness_uses_the_same_pin_for_preview_planning_workers_and_drafting(self):
+        (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()
+        self.stub("my-adapter", "exit 99")
+        adapter = {"argv": [str(self.scripts / "my-adapter"), "--fixture"]}
+        (self.root / "models.json").write_text(json.dumps({
+            "profiles": {"main": {"model": "claude-fixture", "harness": "my-adapter"}},
+            "tasks": {"orchestrator": {"try": ["main"]}},
+            "review_profiles": {"local": {}},
+            "review_harnesses": {"my-adapter": adapter},
+        }))
+        find_flag = lambda flags, flag: flags[flags.index(flag) + 1]
+        preview = self.launch("--profile", "local", "quick", "plan", configured=True)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_cfg = self.recorded("setup")
+        preview_pin = json.loads((self.root / find_flag(preview_cfg, "--review-profile-file")).read_text())
+        self.assertEqual(preview_pin["adapters"]["my-adapter"]["argv"], adapter["argv"])
+        self.assertEqual(find_flag(preview_cfg, "--harness"), "my-adapter")
+        self.assertFalse((self.root / "runner.argv").exists())
+
+        self.stub("node", f"printf '%s\\n' \"$@\" > \"$WORKSPACE_ROOT/runner.argv\"\necho '{{\"sha\":\"{HEAD}\"}}'")
+        self.stub("review-orchestrator.sh", r'''
+printf '%s\n' "$*" >> "$WORKSPACE_ROOT/adapter-phases.argv"
+if [ "$7" = planning ]; then
+  rd=$(jq -r .round_dir "$1")
+  echo '{"design":"sound","why":"fixture"}' > "$rd/plan.json"
+  printf '%s\n' 'Planning' 'Cost: 0'
+else
+  echo 'draft complete'
+fi
+''')
+        live = self.launch("--profile", "local", "quick", configured=True)
+        self.assertEqual(live.returncode, 0, live.stderr)
+        setup = self.recorded("setup")
+        pin = find_flag(setup, "--review-profile-file")
+        self.assertEqual(json.loads((self.root / pin).read_text()), preview_pin)
+        self.assertEqual(find_flag(self.recorded("runner"), "--harness"), "my-adapter")
+        phases = self.recorded("adapter-phases")
+        self.assertEqual(len(phases), 2)
+        for phase, output in zip(("planning", "drafting"), phases, strict=True):
+            self.assertIn(f"--harness my-adapter --phase {phase}", output)
+            self.assertIn(f"--profile-file {pin}", output)
+        self.assertIn("draft complete", live.stdout)
 
     def test_missing_rates_name_the_models_and_keep_the_explicit_override(self):
         self.configure()

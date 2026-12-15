@@ -20,7 +20,7 @@ class Report(unittest.TestCase):
         for name in (
             "review-orchestrator.sh", "workspace-root", "round", "prose-check.py",
             "workflows/review-orchestrator.mjs", "workflows/review-trees.sh",
-            "workflows/cli/codex.mjs", "workflows/cli/view.mjs",
+            "workflows/cli/codex.mjs", "workflows/cli/view.mjs", "workflows/cli/adapter.mjs",
         ):
             dst = self.scripts / name
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +135,17 @@ printf 'Host checked.\\n' > "$4"
 exit "${CHECK_STATUS:-0}"
 """)
         checker.chmod(0o755)
+
+    def adapter_pin(self):
+        adapter = self.root / "fixture-adapter"
+        adapter.write_text("#!/bin/sh\nexit 99\n")
+        adapter.chmod(0o755)
+        spec = {"argv": [str(adapter), "--configured", "two words"], "env": ["FIXTURE_API_KEY"]}
+        assignment = {"model": "fixture-model", "harness": "fixture", "effort": "high"}
+        pin = self.round / "review-profile.json"
+        pin.write_text(json.dumps({"version": 1, "head": self.config["sha"], "planning": assignment,
+                                   "drafting": assignment, "adapters": {"fixture": spec}}))
+        return pin, spec
 
     def test_success_preserves_report_and_cost(self):
         result = self.launch('{"result":"complete","is_error":false,"total_cost_usd":0.25}')
@@ -273,6 +284,74 @@ exit "${CHECK_STATUS:-0}"
         result = self.launch(self.events(), flags=("--harness", "codex"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("carries remotes", result.stderr)
+        self.assertFalse(self.call.exists())
+
+    def test_configured_adapter_plans_and_drafts_with_the_recorded_model(self):
+        self.trees(pinned=True)
+        self.draft()
+        pin, spec = self.adapter_pin()
+        split = self.round / ".planning.fixture"
+        split.mkdir()
+        check_log = self.root / "checked-adapter"
+        env = {"CHECK_LOG": str(check_log), "FIXTURE_API_KEY": "fixture-credential"}
+        response = json.dumps({"text": "complete", "model": "fixture-served", "effort": "medium",
+                               "cost": 0.125, "usage": {"input_tokens": 2}})
+        for phase, directory in (("planning", split), ("drafting", self.round)):
+            with self.subTest(phase=phase):
+                self.config["round_dir"] = str(directory)
+                result = self.launch(response, flags=("--harness", "fixture", "--profile-file", str(pin),
+                                     "--phase", phase, "--effort", "high", "--metrics-file", str(self.metrics)),
+                                     extra_env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("complete\nCost: 0.125, input 2", result.stdout)
+                call = json.loads(self.call.read_text())
+                flags = call["flags"]
+                self.assertEqual(flags[flags.index("--") + 1:], spec["argv"])
+                self.assertIn(spec["argv"][0], [flags[i + 1] for i, arg in enumerate(flags) if arg == "--ro"])
+                self.assertEqual([flags[i + 1] for i, arg in enumerate(flags) if arg == "--env"], spec["env"])
+                request = json.loads(call["prompt"])
+                self.assertEqual((request["model"], request["effort"], request["phase"]), ("fixture-model", "high", phase))
+                self.assertIn("Fixture prompt", request["prompt"])
+                metrics = json.loads(self.metrics.read_text())
+                self.assertEqual((metrics["model"], metrics["effort"], metrics["harness"], metrics["phase"]),
+                                 ("fixture-served", "medium", "fixture", phase))
+        self.assertEqual((self.round / "check.md").read_text(), "Host checked.\n")
+
+    def test_configured_adapter_refuses_a_symlink_and_a_different_phase_model(self):
+        self.trees(pinned=True)
+        pin, _ = self.adapter_pin()
+        split = self.round / ".planning.fixture"
+        split.mkdir()
+        self.config["round_dir"] = str(split)
+        flags = ("--harness", "fixture", "--profile-file", str(pin), "--phase", "planning", "--effort", "high")
+        saved = pin.with_suffix(".original")
+        pin.rename(saved)
+        pin.symlink_to(saved)
+        result = self.launch("", flags=flags)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected a regular review file", result.stderr)
+        pin.unlink()
+        saved.rename(pin)
+        result = self.launch("", flags=(*flags, "--model", "different-model"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pinned review profile disagrees", result.stderr)
+        self.assertFalse(self.call.exists())
+
+    def test_planning_refuses_an_adapter_from_the_original_review_tree(self):
+        self.trees()
+        pin, spec = self.adapter_pin()
+        executable = Path(self.config["head_worktree"]) / "adapter"
+        shutil.copy2(spec["argv"][0], executable)
+        profile = json.loads(pin.read_text())
+        profile["adapters"]["fixture"]["argv"][0] = str(executable)
+        pin.write_text(json.dumps(profile))
+        split = self.round / ".planning.fixture"
+        split.mkdir()
+        self.config["round_dir"] = str(split)
+        result = self.launch("", flags=("--harness", "fixture", "--profile-file", str(pin),
+                                        "--phase", "planning", "--effort", "high"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside review worktrees", result.stderr)
         self.assertFalse(self.call.exists())
 
     def test_empty_and_error_reports_are_refused(self):

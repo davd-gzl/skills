@@ -10,7 +10,7 @@ const ROOT = process.cwd()
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPTS = path.dirname(HERE)
 const RULES = path.join(SCRIPTS, '../review/orchestrator.md')
-const [descriptor, model, effort, phase, bin, metricsFile] = process.argv.slice(2)
+const [descriptor, model, effort, phase, bin, metricsFile, harness = 'codex', profileFile] = process.argv.slice(2)
 const under = (dir, p) => dir === p || p.startsWith(dir + path.sep)
 const home = p => path.join(os.homedir(), p)
 const resolve = p => path.resolve(ROOT, p)
@@ -113,9 +113,9 @@ function tokenCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? String(value) : 'unavailable'
 }
 
-function sandbox(args, input) {
+function sandbox(args, input, env) {
   return new Promise(resolve => {
-    const child = spawn(path.join(SCRIPTS, 'agent-sandbox.sh'), args, { cwd: ROOT })
+    const child = spawn(path.join(SCRIPTS, 'agent-sandbox.sh'), args, { cwd: ROOT, env })
     let out = '', err = '', overflow = false
     const maxOutput = 64 * 1024 * 1024
     child.stdout.setEncoding('utf8').on('data', chunk => {
@@ -158,6 +158,22 @@ async function main(temporary) {
   const base = directory(A.base_worktree)
   if (git('-C', head, 'rev-parse', 'HEAD') !== A.sha || git('-C', base, 'rev-parse', 'HEAD') !== A.base_sha) {
     throw Error('review trees disagree with the pinned head or merge base')
+  }
+  const reviewTrees = [head, base, A.head_nocomments].filter(Boolean)
+  let spec
+  if (harness !== 'codex') {
+    const pin = file(profileFile)
+    if (pin !== path.join(planning ? path.dirname(round) : out, 'review-profile.json') ||
+        reviewTrees.some(tree => under(fs.realpathSync(tree), pin))) {
+      throw Error('expected the pinned review profile beside this round')
+    }
+    const profile = readJSON(pin)
+    const assignment = profile[phase]
+    if (profile.version !== 1 || profile.head !== A.sha || assignment?.harness !== harness ||
+        assignment.model !== model || (assignment.effort || '') !== effort || !Object.hasOwn(profile.adapters || {}, harness)) {
+      throw Error(`pinned review profile disagrees with the ${phase} adapter assignment`)
+    }
+    spec = profile.adapters[harness]
   }
   if (planning) {
     const view = path.join(temporary, 'trees')
@@ -214,37 +230,40 @@ async function main(temporary) {
   const body = `${instructions}\n\n## Launch\n\n${prompt}`
   const DIRS = [treeArgs.head_worktree, treeArgs.base_worktree, out]
   const inOut = d => under(out, d)
-  const cli = codex({ A: treeArgs, ROOT, DIRS, OUT: [out], under, inOut, home, bin,
-    say: message => console.error(`review-orchestrator: ${message}`) })
+  const context = { A: treeArgs, ROOT, DIRS, OUT: [out], under, inOut,
+    say: message => console.error(`review-orchestrator: ${message}`) }
+  const cli = harness === 'codex' ? codex({ ...context, home, bin })
+    : (await import('./cli/adapter.mjs')).default({ ...context, spec, who: harness, phase, reviewTrees })
   const mounts = [...cli.box(), ...toolMounts, ...supplied.flatMap(p => ['--ro', p])]
   if (A.private_names) {
     const list = file(A.private_names)
     for (let i = 0; i < mounts.length; i += 2) {
       if (['--ro', '--rw', '--tmp'].includes(mounts[i]) && under(fs.realpathSync(mounts[i + 1]), list)) {
-        throw Error('the Codex sandbox would open the private-names list')
+        throw Error('the orchestrator sandbox would open the private-names list')
       }
     }
   }
-  const run = (flags, input) => sandbox([...mounts, '--', bin, ...flags], input)
+  const run = (flags, input) => sandbox([...mounts, '--', cli.bin || bin, ...flags], input, cli.env(phase))
   const started = performance.now()
   const response = await cli.call({ model, label: phase, body, opts: { effort }, run })
   const elapsed = Math.round(performance.now() - started)
   if (response.r.code !== 0 || !response.text) {
     process.stderr.write(response.r.err)
-    throw Error(`codex returned no valid report (${response.errors.join('; ') || 'sandbox exited unsuccessfully'})`)
+    throw Error(`${harness} returned no valid report (${response.errors.join('; ') || 'sandbox exited unsuccessfully'})`)
   }
   if (!planning) checkDraft(A, round, checker, temporary, result, overviewPath, stagedOverview)
   if (metricsFile) {
     const reportedEffort = response.servedEffort || response.effectiveEffort
     writeAtomic(metricsFile, JSON.stringify({
-      model: response.servedModel || model, harness: 'codex', phase, elapsed_ms: elapsed, attempts: 1,
+      model: response.servedModel || model, harness, phase, elapsed_ms: elapsed, attempts: 1,
       ...(reportedEffort ? { effort: reportedEffort } : {}),
       ...(response.usage && !Array.isArray(response.usage) && typeof response.usage === 'object' ? { usage: response.usage } : {}),
       ...(Number.isFinite(response.cost) ? { cost: response.cost } : {}),
     }) + '\n')
   }
   const { input_tokens, cached_input_tokens, output_tokens } = response.usage || {}
-  process.stdout.write(`${response.text}\nCost: unavailable, input ${tokenCount(input_tokens)}, cached input ${tokenCount(cached_input_tokens)}, output ${tokenCount(output_tokens)}\n`)
+  const cost = Number.isFinite(response.cost) ? response.cost : 'unavailable'
+  process.stdout.write(`${response.text}\nCost: ${cost}, input ${tokenCount(input_tokens)}, cached input ${tokenCount(cached_input_tokens)}, output ${tokenCount(output_tokens)}\n`)
 }
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'review-orchestrator-'))

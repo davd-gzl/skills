@@ -23,6 +23,8 @@ def read(path):
     snapshot = json.loads(path.read_text())
     if snapshot.get('version') != 1:
         raise ValueError(f'{path} has an unknown review profile format')
+    if 'adapters' in snapshot:
+        snapshot['adapters'] = models.review_adapters(snapshot['adapters'])
     return snapshot
 
 
@@ -51,10 +53,12 @@ def resolve(args):
         tasks = {**tasks, **overlay}
     config = {**config, 'tasks': tasks}
 
-    orchestrator = models.review_orchestrator(config, 'orchestrator')
-    planning = models.review_orchestrator(config, 'review_planner', orchestrator)
-    drafting = models.review_orchestrator(config, 'review_drafter', orchestrator)
-    runner_harness = args.harness or ('codex' if orchestrator['harness'] == 'codex' else None)
+    adapters = models.review_adapters(config.get('review_harnesses', {}))
+    orchestrator = models.review_orchestrator(config, 'orchestrator', adapters=adapters)
+    planning = models.review_orchestrator(config, 'review_planner', orchestrator, adapters=adapters)
+    drafting = models.review_orchestrator(config, 'review_drafter', orchestrator, adapters=adapters)
+    primary = orchestrator['harness']
+    runner_harness = args.harness or (primary if primary == 'codex' or primary in adapters else None)
     fallback = runner_harness or 'opencode'
 
     worker_config = {**config, 'tasks': {t: spec for t, spec in tasks.items()
@@ -65,11 +69,13 @@ def resolve(args):
         options = pipeline.get(stage)
         if options is None:
             continue
-        model = options.get('model')
-        if not model and stage in ('content_finder', 'reflector', 'cross_family'):
+        worker_model = options.get('model')
+        if not worker_model and stage in ('content_finder', 'reflector', 'cross_family'):
             continue  # optional stages keep their runtime fallback unless configured
-        model = model or orchestrator['model']
-        harness = options.get('harness') or ('claude' if model.startswith('claude-') else fallback)
+        model = worker_model or orchestrator['model']
+        inferred = 'claude' if model.startswith('claude-') else fallback
+        default_harness = fallback if not worker_model and fallback in adapters else inferred
+        harness = options.get('harness') or default_harness
         task = 'review_' + stage
         if task in tasks:
             tries, _, effort = models.task(config, task)
@@ -77,30 +83,33 @@ def resolve(args):
                 chosen = tries[0]
                 if chosen.get('ask'):
                     raise ValueError(f'{stage} profile {chosen["name"]} requires explicit approval')
-                if args.name:
+                if args.name or fallback in adapters or chosen.get('harness') in adapters:
                     harness = chosen.get('harness') or harness
                     if (effort := chosen.get('effort') or effort) and stage != 'cross_family':
                         options['effort'] = effort
-        stage_assignment = models.review_assignment(model, harness)
+        stage_assignment = models.review_assignment(model, harness, adapters)
         for key in ('effort', 'effort_critical', 'variants'):
             if options.get(key):
                 stage_assignment[key] = options[key]
-        inferred = 'claude' if model.startswith('claude-') else fallback
-        if harness == inferred and not options.get('harness'):
+        if fallback not in adapters and harness == inferred and not options.get('harness'):
             stage_assignment['implicit_harness'] = True
         stages[stage] = stage_assignment
 
     if args.effort:
         stages['finder']['effort'] = args.effort
+    used_harnesses = {primary, fallback, *(assignment['harness'] for assignment in (planning, drafting, *stages.values()))}
+    pinned = {name: spec for name, spec in adapters.items() if name in used_harnesses}
     return {'version': 1, 'name': args.name, 'head': args.head, 'orchestrator': orchestrator,
             'planning': planning, 'drafting': drafting, 'fallback_harness': fallback,
-            'runner_harness': runner_harness, 'stages': stages}
+            'runner_harness': runner_harness, 'stages': stages, **({'adapters': pinned} if pinned else {})}
 
 
 def apply_profile(cfg, path):
     """Lay the recorded assignments on the current review rules and budget."""
     snapshot = read(Path(path))
     models.review_models(cfg, {'profiles': {}, 'tasks': {}})
+    if snapshot.get('adapters'):
+        cfg['review_adapters'] = snapshot['adapters']
     for stage, options in snapshot['stages'].items():
         options = dict(options)
         if options.pop('implicit_harness', False):

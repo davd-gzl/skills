@@ -69,6 +69,110 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
+test('a pinned adapter receives a structured request and preserves real attribution on a cache hit', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-adapter-test-'))
+  try {
+    const round = path.join(ws, 'round')
+    const executable = path.join(ws, 'adapter')
+    const mounts = path.join(ws, 'mounts.log')
+    const pin = path.join(round, 'review-profile.json')
+    const head = 'a'.repeat(40)
+    const adapters = { fixture: { argv: [executable, 'literal $(unused)'], env: ['FIXTURE_API_KEY'] } }
+    const run = workspace(ws, OK, "return { ...a, live: !!a[Symbol.for('run-local.live')] }", {
+      options: { model: 'claude-fixture', effort: 'high', phase: 'Find' },
+      config: { sha: head, stages: { review_adapters: adapters } },
+      env: { WORKFLOW_TEST_MOUNTS: mounts, FIXTURE_API_KEY: 'fixture-model-key' },
+    })
+    fs.mkdirSync(round)
+    fs.writeFileSync(pin, JSON.stringify({ version: 1, head, adapters }))
+    const writeAdapter = generation => fs.writeFileSync(executable, `#!/usr/bin/env node
+const fs = require('node:fs')
+const request = JSON.parse(fs.readFileSync(0, 'utf8'))
+if (process.env.RUN_LOCAL_TEST_BRIDGE !== '1') process.exit(91)
+const text = JSON.stringify({generation: ${generation}, request, flag: process.argv[2]})
+console.log(JSON.stringify({text, model: 'served-fixture', effort: 'medium', usage: {input_tokens: 19}, cost: 0}))
+`, { mode: 0o755 })
+    writeAdapter(1)
+    for (const live of [true, false]) {
+      const result = run('--harness', 'fixture', '--cache')
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout), {
+        generation: 1, live, flag: 'literal $(unused)',
+        request: { model: 'claude-fixture', effort: 'high', label: 'probe', phase: 'Find',
+          prompt: 'probe\n\nEnd your answer with one JSON object matching this JSON Schema, and nothing after it:\n{"type":"object"}' },
+      })
+      const models = JSON.parse(fs.readFileSync(path.join(round, 'models.json'), 'utf8'))
+      assert.equal(models.probe.model, 'served-fixture')
+      assert.equal(models.probe.effort, 'medium')
+      assert.equal(models.probe.cached, live ? undefined : true)
+      if (live) assert.deepEqual(models.probe.usage, { input_tokens: 19 })
+    }
+    const options = fs.readFileSync(mounts, 'utf8').split('\n')
+    const values = key => options.flatMap((option, i) => option === key ? [options[i + 1]] : [])
+    assert.ok(values('--ro').includes(executable))
+    assert.deepEqual(values('--env'), ['FIXTURE_API_KEY', 'GOFLAGS'])
+    assert.ok(!options.includes('fixture-model-key'))
+    writeAdapter(2)
+    const changed = run('--harness', 'fixture', '--cache')
+    assert.equal(changed.status, 0, changed.stderr)
+    assert.equal(JSON.parse(changed.stdout).generation, 2)
+    assert.equal(JSON.parse(changed.stdout).live, true)
+    fs.writeFileSync(pin, JSON.stringify({ version: 1, head, adapters: { fixture: { argv: [executable] } } }))
+    const mismatched = run('--harness', 'fixture')
+    assert.equal(mismatched.status, 2)
+    assert.match(mismatched.stderr, /must match the pinned review-profile/)
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a custom stage rejects a reviewed executable and redacts error output from an allowed adapter', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-adapter-test-'))
+  try {
+    const round = path.join(ws, 'round')
+    const target = path.join(ws, 'target')
+    const adapter = path.join(ws, 'link')
+    const declared = { fixture: { argv: [adapter], env: ['FIXTURE_API_KEY'] } }
+    const run = workspace(ws, OK, 'return a', {
+      options: { harness: 'fixture' },
+      config: { head_worktree: target, stages: { finder: { harness: 'fixture' }, review_adapters: declared } },
+      env: { FIXTURE_API_KEY: 'fixture-model-key' },
+    })
+    fs.mkdirSync(round)
+    fs.mkdirSync(target)
+    fs.writeFileSync(path.join(round, 'review-profile.json'), JSON.stringify({ version: 1, adapters: declared }))
+    const reviewedFile = path.join(target, 'adapter')
+    const installedFile = path.join(ws, 'installed')
+    for (const executable of [reviewedFile, installedFile]) {
+      fs.writeFileSync(executable, '#!/bin/sh\nprintf failed-%s "$FIXTURE_API_KEY" >&2\nexit 7\n', { mode: 0o755 })
+    }
+    fs.symlinkSync(reviewedFile, adapter)
+    const blocked = run()
+    assert.equal(blocked.status, 2)
+    assert.match(blocked.stderr, /executable must be outside review worktrees/)
+    fs.unlinkSync(adapter)
+    fs.symlinkSync(installedFile, adapter)
+    const failed = run()
+    assert.equal(failed.status, 1)
+    assert.match(failed.stderr, /failed-\[redacted\]/)
+    assert.doesNotMatch(failed.stderr, /fixture-model-key/)
+    const args = path.join(ws, 'args.json')
+    const descriptor = JSON.parse(fs.readFileSync(args, 'utf8'))
+    const pin = path.join(round, 'review-profile.json')
+    declared.fixture.argv.push(`--script=${reviewedFile}`)
+    descriptor.stages.review_adapters = declared
+    fs.writeFileSync(args, JSON.stringify(descriptor))
+    fs.writeFileSync(pin, JSON.stringify({ version: 1, adapters: declared }))
+    const reviewedDependency = run()
+    assert.equal(reviewedDependency.status, 2)
+    assert.match(reviewedDependency.stderr, /arguments must use dependencies outside review worktrees/)
+    declared.fixture.argv.pop()
+    fs.writeFileSync(pin, JSON.stringify({ version: 1, adapters: declared }))
+    fs.writeFileSync(args, JSON.stringify({ ...descriptor, private_names: installedFile }))
+    const privateFile = run()
+    assert.equal(privateFile.status, 2)
+    assert.match(privateFile.stderr, /cannot open the private-names list/)
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('a completed finder keeps its empty record and restores it on a cache hit', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {

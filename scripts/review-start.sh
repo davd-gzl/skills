@@ -145,6 +145,9 @@ if [ -n "$PROFILE_FILE" ]; then
     phase_effort=$(jq -r ".$phase.effort // empty" <<< "$selected")
     phase_args=(--model "$phase_model" --harness "$phase_harness" --phase "$phase")
     if [ -n "$phase_effort" ]; then phase_args+=(--effort "$phase_effort"); fi
+    if jq -e --arg harness "$phase_harness" '.adapters[$harness] != null' <<< "$selected" > /dev/null; then
+      phase_args+=(--profile-file "$PROFILE_FILE")
+    fi
     if [ "$phase" = planning ]; then planning_args=("${phase_args[@]}"); else drafting_args=("${phase_args[@]}"); fi
     printf ':: review %s %s via %s%s\n' "$phase" "$phase_model" "$phase_harness" "${phase_effort:+ at $phase_effort effort}"
   done

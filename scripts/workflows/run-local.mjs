@@ -2,9 +2,9 @@
 //
 // The review runner outside Claude Code: runs scripts/workflows/review-pipeline.js unchanged, with agent(),
 // parallel(), pipeline(), log() and phase() served by `opencode run`, one headless session per stage, by
-// `claude -p`, Mistral's `vibe -p`, or `codex exec` on a configured harness.
+// `claude -p`, Mistral's `vibe -p`, `codex exec`, or a configured review adapter.
 //
-//   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe|codex]
+//   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness <name>]
 //        [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache] [--net-wait-min 60]
 //
@@ -48,6 +48,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import createAdapter from './cli/adapter.mjs'
 import { named } from './cli/view.mjs'
 import { DEFAULT_HARNESS, resolveTarget, SUPPORTED_HARNESSES } from './cli/target.mjs'
 
@@ -64,8 +66,8 @@ const flag = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 
 const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', DEFAULT_HARNESS)
-if (!argsPath || argsPath.startsWith('--') || !MODEL || !SUPPORTED_HARNESSES.includes(HARNESS)) {
-  console.error(`usage: run-local.mjs <args.json> --model <provider/model> [--harness ${SUPPORTED_HARNESSES.join('|')}] [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]`)
+if (!argsPath || argsPath.startsWith('--') || !MODEL) {
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness <name>] [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]')
   process.exit(2)
 }
 const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000
@@ -128,7 +130,7 @@ for (const overlay of [stages.scope_stages?.[A.scope], stages.presets?.[A.preset
   }
 }
 const configured = Object.entries(effectiveStages)
-  .filter(([name, stage]) => name !== 'presets' && name !== 'scope_stages' && !name.startsWith('_') && (stage?.model || stage?.harness))
+  .filter(([name, stage]) => !['presets', 'scope_stages', 'review_adapters'].includes(name) && !name.startsWith('_') && (stage?.model || stage?.harness))
 // args.harnesses declares the CLIs used by a custom workflow.
 const HARNESSES = new Set([targetOf({}).harness, ...configured.map(([, stage]) => targetOf(stage).harness), ...(A.harnesses || [])])
 // The round's trees, which every CLI is shown beside the workspace it runs from.
@@ -151,6 +153,22 @@ if (profileRecord && !profileRecord.isFile()) {
   process.exit(2)
 }
 const PINNED_PROFILE = profileRecord ? ['--ro', profileFile] : []
+const adapters = stages.review_adapters || {}
+if (typeof adapters !== 'object' || Array.isArray(adapters)) {
+  console.error('run-local: review_adapters must be an object')
+  process.exit(2)
+}
+if (Object.keys(adapters).length) {
+  try {
+    const pinned = JSON.parse(fs.readFileSync(profileFile, 'utf8'))
+    if (pinned.version !== 1 || (A.sha && pinned.head !== A.sha) || !isDeepStrictEqual(pinned.adapters, adapters)) {
+      throw new Error('profile mismatch')
+    }
+  } catch {
+    console.error('run-local: review adapters must match the pinned review-profile.json')
+    process.exit(2)
+  }
+}
 const under = (d, p) => p === d || p.startsWith(d + path.sep)
 const inOut = d => OUT.some(o => under(o, d))
 // The paths args names outside the workspace, read-only: setup's scratch, holding the diffs, the slice pack and the
@@ -241,9 +259,17 @@ const CACHE = argv.includes('--cache') ? path.join(ROUND, 'cache') : null
 const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24) + '.json')
 
 // Each CLI the round uses, set up before the first stage: a module's own checks stop the run here.
-const CLIS = {}
+const CLIS = Object.create(null)
 for (const h of HARNESSES) {
-  if (!SUPPORTED_HARNESSES.includes(h)) { console.error(`run-local: no CLI named ${h}; expected one of ${SUPPORTED_HARNESSES.join(', ')}`); process.exit(2) }
+  if (!SUPPORTED_HARNESSES.includes(h)) {
+    if (!Object.hasOwn(adapters, h)) {
+      console.error(`run-local: no CLI named ${h}; expected a built-in harness or a pinned review adapter`)
+      process.exit(2)
+    }
+    try { CLIS[h] = createAdapter({ spec: adapters[h], A, ROOT, DIRS, OUT, under, inOut, say, who: h }) }
+    catch (error) { console.error(`run-local: ${error.message}`); process.exit(2) }
+    continue
+  }
   // Opencode needs the workspace's ask rules to deny.
   if (h === 'opencode' && !fs.existsSync(WS_CONFIG)) { say(`an opencode stage needs ${WS_CONFIG}, whose ask rules it runs denied; none is there`); process.exit(2) }
   const mod = await import(path.join(HERE, 'cli', `${h}.mjs`))
@@ -297,19 +323,23 @@ globalThis.agent = async (prompt, opts = {}) => {
   const { model, harness: h } = targetOf(opts)
   if (dead[h]) throw dead[h]
   const variant = CLIS[h]?.takesEffort ? '' : variantFor(opts.effort, opts.variants || VARIANTS)
+  const cacheIdentity = CLIS[h]?.cacheIdentity
   const label = opts.label || 'agent'
   const body = prompt + (opts.schema ? `\n\nEnd your answer with one JSON object matching this JSON Schema, and nothing after it:\n${JSON.stringify(opts.schema)}` : '')
-  const cached = CACHE && cacheFile(label, model, h, opts.effort, variant, body)
+  const cached = CACHE && cacheFile(label, model, h, opts.effort, variant, body, ...(cacheIdentity ? [cacheIdentity, opts.phase] : []))
   let hit = null
   if (cached) try { hit = JSON.parse(fs.readFileSync(cached, 'utf8')) } catch {}
   if (hit) {
-    record(label, { model, harness: h, cached: true })
+    record(label, { model: hit.attribution?.model || model, harness: h, effort: hit.attribution?.effort, cached: true })
     saveFinderRecord(label, opts.record, hit.answer)
     say(`cached ${label} on ${model}`)
     return hit.answer
   }
-  const answer = await call(h, model, variant, label, body, opts)
-  if (cached) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(cached, JSON.stringify({ answer })) }
+  const { answer, attribution } = await call(h, model, variant, label, body, opts)
+  if (cached) {
+    fs.mkdirSync(CACHE, { recursive: true })
+    fs.writeFileSync(cached, JSON.stringify({ answer, ...(cacheIdentity ? { attribution } : {}) }))
+  }
   saveFinderRecord(label, opts.record, answer)
   // Marks an answer this call ran rather than replayed, under a symbol no model's JSON can carry: a disk
   // answer marked live is the disk now, so the pipeline asks no higher Disk retry level.
@@ -339,9 +369,12 @@ async function call(h, model, variant, label, body, opts) {
     // Another stage may have found the CLI refused for quota while this one waited.
     if (dead[h]) throw dead[h]
   }
-  const { r, session, text, cost, usage, effectiveEffort } = res
+  const { r, session, text, cost, usage, effectiveEffort, servedModel, servedEffort } = res
   const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
-  record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code,
+  const attribution = cli.cacheIdentity ? { model: servedModel || model, effort: servedEffort } : { model }
+  const effort = cli.cacheIdentity ? { requested_effort: opts.effort }
+    : cli.takesEffort ? { effort: opts.effort } : { variant }
+  record(label, { ...attribution, harness: h, ...effort, cost, session, code: r.code,
     elapsed_ms: Math.round(performance.now() - started), attempts,
     ...(usage ? { usage } : {}),
     ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
@@ -350,7 +383,7 @@ async function call(h, model, variant, label, body, opts) {
   if (failed) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
   if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
-  return opts.schema ? obj : text
+  return { answer: opts.schema ? obj : text, attribution }
 }
 
 // SLOTS agents at once, the rest queued, as the harness's own runner holds them.

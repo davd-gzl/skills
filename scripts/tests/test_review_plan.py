@@ -33,6 +33,21 @@ class Projection(unittest.TestCase):
                 self.assertIn(f'Focus width: {width}, scope: normal', current.stdout)
                 self.assertIn('| Bound check |', current.stdout)
 
+    def test_a_custom_default_harness_comes_from_the_pinned_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pin = pathlib.Path(directory) / 'review-profile.json'
+            pin.write_text(json.dumps({
+                'version': 1, 'name': 'fixture', 'head': 'a' * 40,
+                'adapters': {'fixture-adapter': {'argv': ['/usr/local/bin/review-adapter']}},
+                'stages': {},
+            }))
+            preview = plan('--model', 'claude-fixture', '--harness', 'fixture-adapter', '--review-profile-file', str(pin))
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertIn('| claude-fixture | fixture-adapter |', preview.stdout)
+            unpinned = plan('--model', 'claude-fixture', '--harness', 'fixture-adapter')
+            self.assertNotEqual(unpinned.returncode, 0)
+            self.assertIn("unknown review harness 'fixture-adapter'", unpinned.stderr)
+
     def test_structured_cost_matches_the_display_and_unknown_cost_is_null(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

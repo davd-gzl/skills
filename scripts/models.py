@@ -13,6 +13,7 @@ mounted in.
 """
 import json
 import pathlib
+import re
 import sys
 
 # absolute, not resolve: a skills checkout linked into the consumer still finds the consumer's root. Called through a
@@ -61,17 +62,49 @@ def first_model(name, models=None):
 # runner that reads them, and a launch must not fail on them meanwhile.
 TIERS = ('light', 'critical')
 REVIEW_HARNESSES = ('claude', 'codex', 'opencode', 'vibe')
+ADAPTER_NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')
+PROVIDER_KEY = re.compile(r'[A-Z][A-Z0-9_]*_API_KEY')
+PUBLISHING_KEY_PREFIXES = ('GIT', 'GH_', 'SSH_', 'KEYRING_', 'CI_', 'DOCKER_', 'NPM_', 'AWS_', 'GCP_', 'AZURE_',
+                           'SLACK_', 'DISCORD_', 'GLAB_', 'BITBUCKET_', 'PYPI_', 'TWINE_')
 
 
-def review_assignment(model, harness):
+def review_adapters(registry):
+    """Validate workspace or pinned review adapter definitions without reading their commands or environment."""
+    if not isinstance(registry, dict):
+        raise ValueError('review_harnesses must be an object of named adapters')
+    adapters = {}
+    for name, spec in registry.items():
+        if (not isinstance(name, str) or not ADAPTER_NAME.fullmatch(name)
+                or name in (*REVIEW_HARNESSES, 'constructor', 'prototype')):
+            raise ValueError(f'invalid custom review harness name {name!r}')
+        if not isinstance(spec, dict) or set(spec) - {'argv', 'env'}:
+            raise ValueError(f'review harness {name} must define argv and optional env')
+        argv = spec.get('argv')
+        if (not isinstance(argv, list) or not argv
+                or any(not isinstance(arg, str) or '\0' in arg for arg in argv)
+                or not pathlib.Path(argv[0]).is_absolute()):
+            raise ValueError(f'review harness {name} needs argv starting with an absolute executable path')
+        env = spec.get('env', [])
+        if not isinstance(env, list) or any(
+            not isinstance(key, str) or not PROVIDER_KEY.fullmatch(key) or key.startswith(PUBLISHING_KEY_PREFIXES)
+            for key in env
+        ):
+            raise ValueError(f'review harness {name} env takes only model provider API key names')
+        adapters[name] = {'argv': list(argv)}
+        if env:
+            adapters[name]['env'] = list(dict.fromkeys(env))
+    return adapters
+
+
+def review_assignment(model, harness, adapters=()):
     if not isinstance(model, str) or not model or model.startswith('-') or any(c.isspace() for c in model):
         raise ValueError(f'invalid review model {model!r}')
-    if harness not in REVIEW_HARNESSES:
+    if not isinstance(harness, str) or (harness not in REVIEW_HARNESSES and harness not in adapters):
         raise ValueError(f'unknown review harness {harness!r}')
     return {'model': model, 'harness': harness}
 
 
-def review_orchestrator(config, role='orchestrator', fallback=None):
+def review_orchestrator(config, role='orchestrator', fallback=None, adapters=None):
     if role not in config.get('tasks', {}):
         if fallback:
             return fallback
@@ -82,9 +115,12 @@ def review_orchestrator(config, role='orchestrator', fallback=None):
     chosen = tries[0]
     if chosen.get('ask'):
         raise ValueError(f'{role} profile {chosen["name"]} requires explicit approval')
-    result = review_assignment(chosen['model'], chosen.get('harness'))
-    if result['harness'] not in ('claude', 'codex'):
-        raise ValueError(f'{role} takes the claude or codex harness')
+    if adapters is None:
+        adapters = review_adapters(config.get('review_harnesses', {}))
+    harness = chosen.get('harness')
+    result = review_assignment(chosen['model'], harness, adapters)
+    if harness not in ('claude', 'codex') and harness not in adapters:
+        raise ValueError(f'{role} takes a claude, codex or configured review harness')
     if effort := chosen.get('effort') or effort:
         result['effort'] = effort
     return result

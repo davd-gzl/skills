@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness opencode|claude|vibe|codex] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -43,7 +43,7 @@ named sections of that list, plus every --extra stage=path#Heading the parent ad
 args.rules_dir, since an agent told path#Heading reads the whole file. The finders and the judges read their folder
 skills and get no rules file, so an --extra naming them is refused. --model names the session's model, which every stage no review_<stage> task of
 models.json names runs on, for the table and the rate the cost is read at. --harness names the same launch default
-as run-local.mjs. --topic adds one topic, args.topics, counted
+as run-local.mjs. A custom name comes from the resolved review profile. --topic adds one topic, args.topics, counted
 as --topics and listed under the table. --group <text> opens a topic group, args.topic_groups, and every --topic after
 it, up to the next --group, is that group's; a topic before any --group stays ungrouped. Each group is one bound
 finder carrying its topics alone, and each ungrouped topic a finder of its own.
@@ -256,8 +256,6 @@ def main():
         elif args[i] == '--model': model = args[i + 1]; i += 2  # the session's model, which every stage without a model key runs on
         elif args[i] == '--harness':
             harness = args[i + 1] if i + 1 < len(args) else ''
-            if harness not in ('opencode', 'claude', 'vibe', 'codex'):
-                sys.exit('review-plan: --harness takes opencode, claude, vibe or codex')
             i += 2
         elif args[i] == '--review-profile-file': review_profile_file = args[i + 1]; i += 2
         elif args[i] == '--diff': diff = args[i + 1:i + 4]; i += 4
@@ -317,6 +315,8 @@ def main():
                 cfg[stage][key] = parse(value)
         else:
             models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if harness is not None and harness not in models.REVIEW_HARNESSES and harness not in cfg.get('review_adapters', {}):
+            raise ValueError(f'unknown review harness {harness!r}')
         if root:
             # The consumer's workspace.json replaces a config key as setup's does at launch, so a --set it overrides is
             # said, never shown as applied while the projection prices the workspace's value.

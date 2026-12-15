@@ -41,6 +41,19 @@ class Models(unittest.TestCase):
         with self.assertRaises(ValueError):
             models.load(path=self.path)
 
+    def test_review_adapter_requires_an_absolute_command_and_provider_key_names(self):
+        definition = {'argv': ['/opt/custom/review', '--quiet'], 'env': ['MODEL_API_KEY', 'MODEL_API_KEY']}
+        self.assertEqual(models.review_adapters({'custom': definition}),
+                         {'custom': {'argv': ['/opt/custom/review', '--quiet'], 'env': ['MODEL_API_KEY']}})
+        for registry in (
+            [], {'codex': definition}, {'constructor': definition}, {'custom': {'argv': ['review']}},
+            {'custom': {'argv': ['/bin/review'], 'env': 'MODEL_API_KEY'}},
+            *({'custom': {'argv': ['/bin/review'], 'env': [name]}}
+              for name in ('GITHUB_API_KEY', 'SSH_API_KEY', 'KEYRING_API_KEY', 'GITHUB_TOKEN', 'SECRET=VALUE')),
+        ):
+            with self.subTest(registry=registry), self.assertRaises(ValueError):
+                models.review_adapters(registry)
+
     def test_review_stages_take_their_model_from_models_json_alone(self):
         cfg = {**CFG, 'tasks': {**CFG['tasks'], 'review_finder': {'try': ['off', 'a']}, 'review_cross_family': {'try': ['b']}}}
         review = models.review_models({'finder': {'cap': 4}, 'verifier': {}, '_doc': ''}, cfg)

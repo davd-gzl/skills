@@ -5,11 +5,12 @@
 # The session that launches it keeps every credential and every GitHub step.
 #
 #   ./scripts/review-orchestrator.sh <args.json> --model <model>
-#     [--harness claude|codex] [--effort <effort>] [--phase planning|drafting] [--metrics-file <file>] < <prompt file>
+#     [--harness <name>] [--profile-file <file>] [--effort <effort>]
+#     [--phase planning|drafting] [--metrics-file <file>] < <prompt file>
 #
 # The prompt comes on stdin; the orchestrator's report goes to stdout, then a `Cost:` line.
-# Claude is the default harness. Its workspace and trees take temporary writes. Codex sees the
-# same restricted workspace view as Codex review workers. The host runs checks using private names.
+# Claude is the default harness. Codex and configured adapters use the restricted review worker
+# view. A configured adapter requires the resolved round profile. The host checks private names.
 #
 # The `Cost:` line includes available usage. Codex reports tokens without a dollar figure.
 # Exit codes: 0, the report printed; 1, the orchestrator failed; 2, a bad argument.
@@ -20,7 +21,7 @@ ROOT=$("$HERE/workspace-root" "$0") || { echo "review-orchestrator: no workspace
 cd "$ROOT"
 [ $# -ge 1 ] || { echo "usage: ./scripts/review-orchestrator.sh <args.json> --model <model> < <prompt file>" >&2; exit 2; }
 ARGS=$1; shift
-MODEL="" HARNESS=claude EFFORT="" PHASE=drafting METRICS=""
+MODEL="" HARNESS=claude EFFORT="" PHASE=drafting METRICS="" PROFILE=""
 while [ "$#" -gt 0 ]; do
   [ -n "${2:-}" ] && [[ $2 != --* ]] || { echo "review-orchestrator: $1 requires a value" >&2; exit 2; }
   case "$1" in
@@ -29,6 +30,7 @@ while [ "$#" -gt 0 ]; do
     --effort) EFFORT=$2;;
     --phase) PHASE=$2;;
     --metrics-file) METRICS=$2;;
+    --profile-file) PROFILE=$2;;
     *) echo "review-orchestrator: unknown argument $1" >&2; exit 2;;
   esac
   shift 2
@@ -46,7 +48,9 @@ case "$HARNESS" in
     CODEX=$(command -v codex) || { echo "review-orchestrator: no codex on PATH" >&2; exit 2; }
     exec node "$HERE/workflows/review-orchestrator.mjs" "$ARGS" "$MODEL" "$EFFORT" "$PHASE" "$(realpath "$CODEX")" "$METRICS";;
   claude) ;;
-  *) echo "review-orchestrator: unknown harness $HARNESS" >&2; exit 2;;
+  *)
+    [ -n "$PROFILE" ] || { echo "review-orchestrator: harness $HARNESS requires a pinned review profile" >&2; exit 2; }
+    exec node "$HERE/workflows/review-orchestrator.mjs" "$ARGS" "$MODEL" "$EFFORT" "$PHASE" "" "$METRICS" "$HARNESS" "$PROFILE";;
 esac
 CLAUDE=$(command -v claude) || { echo "review-orchestrator: no claude on PATH" >&2; exit 2; }
 CLAUDE=$(realpath "$CLAUDE")

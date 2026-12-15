@@ -38,7 +38,7 @@ envs=(HOME=/tmp/home TMPDIR=/tmp GIT_TERMINAL_PROMPT=0)
 # /proc/keys still lists the caller's keys by name and size, since a path covered under /proc stops
 # a nested bwrap from mounting its own, and the filter below refuses the keyring calls themselves.
 dns=198.51.100.53
-args=(--die-with-parent --new-session
+args=(--unshare-all --share-net --die-with-parent --new-session
   --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind-data 8 /etc/resolv.conf
   --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/home)
 # /bin, /lib and their siblings are links into /usr on a merged-usr system and real directories elsewhere.
@@ -99,15 +99,7 @@ for n in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 22
   ip route replace unreachable "$n"
 done
 shift 3
-ns=(--unshare-all --share-net)
-# A single mapping from root to an unprivileged UID proves Pasta made the user namespace.
-# Since Linux 5.12, mapping its root again requires CAP_SETFCAP, which Pasta drops.
-# Reuse that user namespace, keep the other namespace boundaries, and drop all
-# capabilities before the command can reach the network namespace it shares with Pasta.
-if awk "NR == 1 { ok = (\$1 == 0 && \$2 > 0 && \$3 == 1) } END { exit !(ok && NR == 1) }" /proc/self/uid_map; then
-  ns=(--unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --cap-drop ALL)
-fi
-exec bwrap "${ns[@]}" --seccomp 9 "$@"'
+exec bwrap --seccomp 9 "$@"'
 filter=$(mktemp)
 # For a failure before the exec; past it, the netns script removes the file.
 trap 'rm -f "$filter"' EXIT

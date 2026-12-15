@@ -300,7 +300,7 @@ Run the `round assemble` command the run returned, which carries
 | 2 | nothing was written: fix the argument or the file its message names, then run it again |
 | 3 | a disclosure, and nothing was written: per *Disclosures and older defects* |
 
-- Read the `Verdict:` line against the findings: a Warning the change improves on over its base is the one case the tool cannot see, and a surviving Warning against an APPROVE is reconciled before shipping, either its band was wrong and it is a Nit, or the verdict moves.
+- Reconcile `Verdict:` with the findings before drafting. Check each blocker against `skills/review-judge/calibration.md`. To correct a settled finding's band, copy its whole verdict to `verdicts/zz-master-<n>.json`. Update its band and record the reason in `details`. Keep its index, state, evidence and disclosure intact. Rerun `round assemble`. Show why a strictly improved branch leaves an inherited Warning open in the draft and handover when the tool cannot express that judgment.
 - A pull request combining several reviewed apart, a backport or a release branch, keeps Criticals and Warnings alone: set `args.combined` true, and every other finding ships `SKIP` with `Not posted: a combined pull request carries its Criticals and Warnings alone`, the reviewer's own applying those fixes alone. This overrides `skills/review-comment.md` where severity never gates a post, and *Own PR* where every fix is applied.
 
 ## The draft

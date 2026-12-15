@@ -18,7 +18,7 @@ it.
   `projects/<repo>/AGENTS.md`.
 - Never `skills/short-form.md`, `skills/shortcuts.md`, `skills/reply.md` or
   `skills/thinking.md`: they shape a reply to the user, and you write none.
-- Never the finder's or the judge's folder skill: the runner already ran them.
+- Leave the finder and judge prompts to the runner. Read `skills/review-judge/calibration.md` when reconciling the verdict.
 
 ## What you never do
 
@@ -84,6 +84,7 @@ question: its `design` and `why` are the report's `Design:` line, and its
      the workspace root: it writes `claims.md` and `findings.md`. Exit 1 lists
      an anchor to move by reading the code, an `ungated:`, `rejected:` or
      `unsettled:` line, each row drafted as it stands and named in the report.
+     Reconcile the verdict per *Assembling the round* in `skills/review.md`.
   2. Write `comment_<model>.md` from `findings.md` per
      `skills/review-comment.md`, and the completeness answers under the
      Completeness heading of `claims.md`, naming in the round note each unit

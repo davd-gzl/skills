@@ -821,10 +821,10 @@ fn unjudged(rows: &[Row]) -> String {
 
 /// The round's verdict, per *The verdict* in `review-judge/calibration.md`, from the Criticals and
 /// Warnings a judge settled and did not refute, CONFIRMED or PLAUSIBLE: none outside test code is
-/// APPROVE; every one the merge base shares is NEEDS DISCUSSION, a defect the branch did not
+/// APPROVE; every one the merge base shares is COMMENT, a defect the branch did not
 /// introduce; any other, one the base does not share or no merge-base run settled, is REQUEST
 /// CHANGES. A row no judge settled blocks nothing and is counted at the end of the line, but rules
-/// out APPROVE: with nothing settled blocking, the round is NEEDS DISCUSSION. A round where no
+/// out APPROVE: with nothing settled blocking, the round is COMMENT. A round where no
 /// judge settled any, the `ungated` case, is UNVERIFIED.
 fn round_verdict(rows: &[Row]) -> String {
     let open = unjudged(rows);
@@ -836,7 +836,7 @@ fn round_verdict(rows: &[Row]) -> String {
         if open.is_empty() {
             format!("APPROVE. {why}")
         } else {
-            format!("NEEDS DISCUSSION. No settled Critical or Warning blocks; {open} unjudged.")
+            format!("COMMENT. No settled Critical or Warning blocks; {open} unjudged.")
         }
     };
     let deciding: Vec<&Row> = rows
@@ -873,7 +873,7 @@ fn round_verdict(rows: &[Row]) -> String {
         .collect();
     if blocking.is_empty() {
         let list: Vec<String> = in_code.iter().map(|r| format!("{}, the merge base shares it", named(r))).collect();
-        return format!("NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: {}.{left}", list.join("; "));
+        return format!("COMMENT. Not blocking, defects the branch did not introduce: {}.{left}", list.join("; "));
     }
     format!("REQUEST CHANGES. Blocking: {}.{left}", blocking.join("; "))
 }
@@ -2600,7 +2600,7 @@ mod tests {
         let shared = row(4, "Warning", "pkg/a.go", "CONFIRMED", Some(true));
         assert_eq!(
             round_verdict(&[in_test.clone(), shared.clone()]),
-            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it."
+            "COMMENT. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it."
         );
         let caused = row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false));
         let no_base = row(6, "Warning", "pkg/b.go", "PLAUSIBLE", None);
@@ -2615,16 +2615,16 @@ mod tests {
         let unrun_critical = Row { unrun: true, ..row(9, "Critical", "pkg/c.go", "PLAUSIBLE", None) };
         assert_eq!(
             round_verdict(&[shared.clone(), refused.clone(), unrun.clone(), unrun_critical.clone()]),
-            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unjudged."
+            "COMMENT. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unjudged."
         );
         // An unjudged one blocks nothing but rules out APPROVE.
         assert_eq!(
             round_verdict(&[nit.clone(), refuted.clone(), refused.clone()]),
-            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+            "COMMENT. No settled Critical or Warning blocks; 1 Warning unjudged."
         );
         assert_eq!(
             round_verdict(&[in_test.clone(), refused.clone()]),
-            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+            "COMMENT. No settled Critical or Warning blocks; 1 Warning unjudged."
         );
         assert_eq!(
             round_verdict(&[row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false)), refused.clone()]),
@@ -2637,7 +2637,7 @@ mod tests {
         );
         // The line post-review.sh reads the verdict from.
         let read = Regex::new(r"^Verdict:\s*([A-Z][A-Z ]*[A-Z])").unwrap();
-        for (rows, word) in [(vec![nit], "APPROVE"), (vec![shared], "NEEDS DISCUSSION")] {
+        for (rows, word) in [(vec![nit], "APPROVE"), (vec![shared], "COMMENT")] {
             let line = format!("Verdict: {}", round_verdict(&rows));
             assert_eq!(&read.captures(&line).unwrap()[1], word);
         }

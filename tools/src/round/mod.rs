@@ -76,9 +76,9 @@ pub const USAGE: &str = "round <subcommand> ...
       keeps its own ## SKIP section. Exit 1 when a row's file:line is not at the head.
       claims.md opens on a Verdict: line from the Criticals and Warnings a judge settled and did
       not refute, CONFIRMED or PLAUSIBLE, per review-judge/calibration.md: none outside test code
-      is APPROVE, every one the merge base shares is NEEDS DISCUSSION, any other REQUEST CHANGES;
+      is APPROVE, every one the merge base shares is COMMENT, any other REQUEST CHANGES;
       those no judge settled block nothing and are counted at the end of the line, but rule out
-      APPROVE, which reads NEEDS DISCUSSION instead, and a round where no judge settled any
+      APPROVE, which reads COMMENT instead, and a round where no judge settled any
       reads UNVERIFIED. Every craft Nit past the third, ranked by
       its state and the how: part of its evidence, ships SKIP with its reason. A verdict with
       a how field has its line composed from its how, where, tried, head, base and fix

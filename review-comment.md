@@ -27,7 +27,7 @@ Format:
 ```markdown
 # Review: [#<number>](https://github.com/<repo>/pull/<number>)
 Event: APPROVE | REQUEST_CHANGES | COMMENT
-Verdict: APPROVE | REQUEST CHANGES | NEEDS DISCUSSION | CLOSE, then one sentence naming the open concerns
+Verdict: APPROVE | REQUEST CHANGES | COMMENT | CLOSE, then one sentence naming the open concerns
 Model: <model>, <preset> review <— light, standard or heavy, the preset the round ran under>
 Commit: <short-sha> (latest, or stale — +N commits since)
 Overview: [overview](../overview.md)
@@ -76,7 +76,7 @@ Round: <n>. <the round note, re-review rounds only>
 
 - A PLAUSIBLE Warning names the check still to run as a statement, never a question; a PLAUSIBLE Nit or Suggestion ships `SKIP`.
 - Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
-- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, NEEDS DISCUSSION and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
+- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
 - Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself; the body's `## Review`, per `skills/pr-body.md`, names only the one to three that cost most. What the diff read back turns up goes in the change's `plan.md`.
 - Two defects where fixing one leaves the other are two sections, never one clause. The test is the author's next edit: if applying the first still ships the second, the second has its own anchor.
 - Order findings by what the reader needs first: the one that makes the others legible leads, whatever its band, then Critical, Warning, Missing test, Nit, Suggestion; file order within a band.

@@ -40,7 +40,7 @@ def dry_run(sections):
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n\n" + sections)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
     return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run'],
@@ -71,7 +71,7 @@ def marker(models_json, *flags, ok=True):
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n"
                      "Model: claude-opus-5-5, standard review\nCommit: abc1234\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
     if models_json is not None: (rnd / 'models.json').write_text(models_json)
@@ -127,7 +127,7 @@ class SameLinePosted(unittest.TestCase):
         gh.write_text(FAKE_GH_POST); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
         rnd = d / '1-abc1234'; rnd.mkdir()
         draft = rnd / 'comment_m.md'
-        draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. two points\n\n"
+        draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. two points\n\n"
                          "## a.go:1 [gh](https://x) · Nit\nThe first problem.\n\n"
                          "## a.go:1 [gh](https://x) · Suggestion\nThe second problem.\n")
         env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
@@ -145,7 +145,7 @@ def bare(sections, claims=None, args=(), crit=None, **env_extra):
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n\n" + sections)
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. a point\n\n" + sections)
     if claims is not None: (rnd / 'claims.md').write_text(claims)
     if crit is not None: (rnd / 'critical-1').mkdir(); (rnd / 'critical-1' / 'claims.md').write_text(crit)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", **env_extra)
@@ -264,7 +264,7 @@ def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None
     for rel, target in (links or {}).items():
         (rd / rel).parent.mkdir(parents=True, exist_ok=True); (rd / rel).symlink_to(target)
     draft = rd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. a point\n"
                      + header + "\n" + sections)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
     if workspace is not None:

@@ -54,8 +54,8 @@ about older defects outside the change's scope.
 ## The verdict
 
 - A surviving Warning rules out APPROVE, and so does one no judge settled,
-  which makes the verdict NEEDS DISCUSSION at least.
-- NEEDS DISCUSSION when the change improves strictly on its base and the Warning is a
+  which makes the verdict COMMENT at least.
+- COMMENT when the change improves strictly on its base and the Warning is a
   defect it did not introduce; REQUEST CHANGES when the branch causes the
   Warning or ships it to users. The verdict line names the Warning and says why
   it does or does not block.

@@ -5,21 +5,18 @@ verdict.
 
 ## Bands
 
-- **The state measures confidence. The band measures impact.** A Warning
-  describes a loss worth fixing before merge. Name who or what relies on the
-  affected behavior, the trigger and the consequence. A severe and immediate
-  loss is Critical. A bounded defect with easy recovery is a Nit. A latent
-  risk or trade-off is a Suggestion. A test that leaves a behavior unpinned is
-  a Missing test.
+- **The state records what the evidence establishes. The band records impact.**
+  A Warning describes a loss worth fixing before merge. Name who or what is
+  affected, the trigger and the consequence. A severe and immediate loss is
+  Critical. A bounded defect with easy recovery is a Nit. A latent risk or
+  trade-off is a Suggestion. An unpinned behavior is a Missing test.
 - **Band on what is lost and what recovery costs.** An ordinary read that
   aborts, a write that cannot be undone, or an incorrect value a caller relies
   on can warrant a Warning regardless of patch size. A consequential failure
   can warrant a Warning on a rare path.
-- **A repro establishes the behavior under the tested conditions.** For a
-  Warning, connect those conditions to supported use or show why the plausible
-  loss warrants blocking despite uncertain frequency. A synthetic stress run
-  alone measures behavior at its fixture's size and timing. State what remains
-  uncertain in the evidence and keep the band supported by it.
+- **Show the consequence on a supported path before blocking.** A synthetic
+  run establishes behavior at the fixture's size and timing. Tie its trigger
+  to supported use. Keep an unresolved finding PLAUSIBLE with the next check.
 - **A defect a CI job catches is dropped**, at any band; name the job.
 - **A test finding is a Missing test**, whatever the code it fails to pin; it
   never blocks.
@@ -53,10 +50,8 @@ about older defects outside the change's scope.
 
 ## The verdict
 
-- A surviving Warning rules out APPROVE, and so does one no judge settled,
-  which makes the verdict COMMENT at least.
-- COMMENT when the change improves strictly on its base and the Warning is a
-  defect it did not introduce; REQUEST CHANGES when the branch causes the
-  Warning or ships it to users. The verdict line names the Warning and says why
-  it does or does not block.
+- REQUEST CHANGES for a CONFIRMED Critical or Warning whose proven consequence
+  the branch adds. Compare the same trigger at head and merge base.
+- COMMENT for an inherited or unresolved Critical or Warning. Record the
+  pending check for unresolved findings.
 - When every finding above Nit sits in test code, the verdict is APPROVE.

@@ -36,7 +36,7 @@
 //
 // Every stage runs as the review-stage agent of a generated config: each `ask` rule of the workspace opencode.json
 // turned `deny`, since --auto approves whatever is not denied and a stage publishes nothing. The run writes
-// <round dir>/models.json, the model, CLI, variant or effort and session of every stage, which the round note cites, and
+// <round dir>/models.json, the model, CLI, effort, provider usage and elapsed time of each stage, and
 // <round dir>/run-local.log.
 //
 // The workspace, whose opencode.json and .worktrees/ this reads and whose directory every stage runs in, is
@@ -182,7 +182,7 @@ function run(h, args, input, label) {
   return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input, label)
 }
 
-function spawnGroup(bin, args, cwd, env, input, label) {
+function spawnGroup(bin, args, cwd, env, input, label = 'shell step') {
   return new Promise(resolve => {
     // Its own process group, so a timeout ends the stage and every child it started, and the stage resolves on exit
     // rather than waiting for an orphan still holding its output.
@@ -271,8 +271,10 @@ async function call(h, model, variant, label, body, opts) {
   // A call naming a CLI no stage of the round declared finds none set up, and dies as a stage whose CLI is missing.
   if (!cli) { say(`died ${label}: ${h} is not set up for this round`); throw new Error(`${label} died`) }
   // The wait runs from the first offline death, so a stage the network dropped late keeps the whole of it.
-  let deadline = null, wait = Math.min(30000, NET_WAIT), res, problem, failed
+  const started = performance.now()
+  let deadline = null, wait = Math.min(30000, NET_WAIT), res, problem, failed, attempts = 0
   for (;;) {
+    attempts++
     res = await cli.call({ model, variant, label, body, opts, run: (args, input) => run(h, args, input, label), stopped: () => !!dead[h] })
     problem = [res.r.err, ...res.errors].join(' ')
     failed = res.r.code !== 0 || (!res.text && res.errors.length)
@@ -289,6 +291,7 @@ async function call(h, model, variant, label, body, opts) {
   const { r, session, text, cost, usage, effectiveEffort } = res
   const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
   record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code,
+    elapsed_ms: Math.round(performance.now() - started), attempts,
     ...(usage ? { usage } : {}),
     ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
     ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}) })

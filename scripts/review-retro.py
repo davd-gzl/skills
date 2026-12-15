@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The numbers a round's retro is written from, per stage, from a workflow's transcripts.
+"""Review effort and outcomes from workflow transcripts or a runner's round records.
 
-    ./scripts/review-retro.py <workflow-dir> [--model <id>] [--served] [--tools] [--ranks]
+    ./scripts/review-retro.py <workflow-dir or round-dir> [--model <id>] [--served] [--tools] [--ranks]
 
 Per stage: agents, the model each ran on, turns, output tokens, cache read and cache
 write from each message's usage, counted once per message id, the context a turn
@@ -18,13 +18,19 @@ memory. --served prints, per agent, the models and efforts its turns ran on, whi
 draft's Model: line states. Exit 1 when any agent ran a turn on a model other than --model, or
 on two models, or had a reply stopped as a refusal: a safety classifier stops a reply and the
 harness finishes the agent on another model, and nothing else in the round records it. Exit 1 too
-when the directory holds no agent transcript, rather than a table of zeros priced at $0.00.
+when the directory holds neither agent transcripts nor runner records.
+
+A round directory from run-local.mjs uses models.json and result.json. It shows the recorded
+model, effort, elapsed time, provider usage and status per call. Replay rows carry no new use.
+Usage and cost on a retried stage describe its final attempt. Whole-round wall time cannot be
+calculated by adding elapsed times of concurrent calls. --model, --served, --tools and --ranks
+still require transcripts.
 
 -h or --help prints this text and exits 0. Exit codes: 0, the tables printed and every agent on
 --model; 1, an agent off --model, on two models or stopped as a refusal, no agent transcript, or no
 workflow directory named, which prints this text.
 """
-import collections, glob, json, os, re, subprocess, sys
+import collections, glob, json, math, os, re, subprocess, sys
 
 
 def label_of(text):
@@ -168,14 +174,101 @@ def cost_line(agents, session_model):
     return f"Measured cost: about ${total:,.2f} at the rates read {r.get('read', 'undated')}, cache writes at the 1-hour rate{note}"
 
 
+def runner_usage(record):
+    """Return uncached input, cache read, cache write and output from one provider's counters."""
+    usage = record.get('usage')
+    if not isinstance(usage, dict):
+        return (None,) * 4
+
+    def counter(name):
+        value = usage.get(name)
+        return value if type(value) is int and value >= 0 else None
+
+    total = counter('input_tokens')
+    if record['harness'] == 'codex':
+        read = counter('cached_input_tokens')
+        write = counter('cache_write_input_tokens')
+        uncached = total - read if total is not None and read is not None and read <= total else None
+    else:
+        read = counter('cache_read_input_tokens')
+        write = counter('cache_creation_input_tokens')
+        uncached = total
+    return uncached, read, write, counter('output_tokens')
+
+
+def runner_retro(directory, flags):
+    """Read an isolated run's structured records without needing its temporary transcripts."""
+    manifest = os.path.join(directory, 'models.json')
+    try:
+        with open(manifest, encoding='utf-8') as f:
+            models = json.load(f)
+    except FileNotFoundError:
+        sys.exit(f'review-retro: no agent-*.jsonl or models.json in {directory}')
+    except (OSError, ValueError) as e:
+        sys.exit(f'review-retro: {manifest}: {e}')
+    if not isinstance(models, dict) or not models or not all(
+        isinstance(row, dict) and row.get('model') and row.get('harness') for row in models.values()
+    ):
+        sys.exit(f'review-retro: no stage records in {manifest}')
+    needs_transcripts = {'--model', '--served', '--tools', '--ranks'}.intersection(flags)
+    if needs_transcripts:
+        sys.exit(f"review-retro: {', '.join(sorted(needs_transcripts))} requires agent transcripts")
+
+    print('| Call | Harness | Recorded model | Effort | Seconds | Attempts | Uncached input | Cache read | Cache write | Output | Status |')
+    print('| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |')
+    costs = []
+    live = 0
+    for label, row in models.items():
+        replay = row.get('cached') is True
+        elapsed = row.get('elapsed_ms')
+        attempts = row.get('attempts')
+        model_effort = row.get('effective_effort') or row.get('effort') or row.get('variant')
+        if replay:
+            status = 'replayed'
+            elapsed = None
+            attempts = 0
+            usage = (None,) * 4
+        else:
+            live += 1
+            status = 'failed' if row.get('status') == 'failed' or row.get('code', 0) != 0 else 'recorded'
+            usage = runner_usage(row)
+            cost = row.get('cost')
+            if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
+                costs.append(cost)
+        elapsed = f'{elapsed / 1000:.2f}' if type(elapsed) is int and elapsed >= 0 else '—'
+        cells = [label, row['harness'], row['model'], model_effort, elapsed, attempts, *usage, status]
+        print('| ' + ' | '.join('—' if x is None else str(x).replace('|', '&#124;').replace('\n', ' ') for x in cells) + ' |')
+    if costs:
+        print(f"Provider-reported cost: ${sum(costs):,.2f} across {len(costs)} of {live} live calls.")
+    else:
+        print('Provider-reported cost: unavailable.')
+
+    try:
+        with open(os.path.join(directory, 'result.json'), encoding='utf-8') as f:
+            result = json.load(f)
+    except FileNotFoundError:
+        print('Round outcome: result.json unavailable.')
+        return
+    except (OSError, ValueError) as e:
+        sys.exit(f'review-retro: could not read round result: {e}')
+    if not isinstance(result, dict):
+        sys.exit('review-retro: result.json does not hold a round result')
+    verdicts = [f'{key} {result[key]}' for key in ('candidates', 'confirmed', 'plausible', 'refuted', 'unverified')
+                if type(result.get(key)) is int]
+    if verdicts:
+        print('Round outcome: ' + ', '.join(verdicts) + '.')
+    if result.get('stopped'):
+        print(f"Round stopped: {result['stopped']}.")
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] in (['-h'], ['--help']): print(__doc__.strip()); return
     if not args or args[0].startswith('-'): sys.exit(__doc__)
     d = args[0]
     agents = {os.path.basename(f)[6:-6]: agent_stats(f) for f in sorted(glob.glob(os.path.join(d, 'agent-*.jsonl')))}
-    # A directory with no transcripts, the workflows parent or a worktree, would print an empty table and $0.00.
-    if not agents: sys.exit(f'review-retro: no agent-*.jsonl in {d}; pass one workflow directory, <session>/subagents/workflows/wf_<id>')
+    if not agents:
+        return runner_retro(d, args[1:])
     stage = collections.OrderedDict()
     for a in agents.values():
         s = stage.setdefault(a['label'], dict(n=0, turns=0, out=0, cr=0, cw=0, inp=0, ctx=0, fixed=0, opens=[], closes=[], models=set(), tools=collections.defaultdict(lambda: [0, 0, 0, 0])))

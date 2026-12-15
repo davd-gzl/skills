@@ -56,6 +56,14 @@ test('under --cache an answer the CLI gave is marked live, and its replay is not
       const r = run('--cache')
       assert.equal(r.status, 0, r.stderr)
       assert.deepEqual(JSON.parse(r.stdout), { live })
+      const call = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe
+      if (live) {
+        assert.equal(call.attempts, 1)
+        assert.ok(Number.isInteger(call.elapsed_ms) && call.elapsed_ms >= 0)
+      } else {
+        assert.equal(call.cached, true)
+        assert.equal(call.elapsed_ms, undefined)
+      }
     }
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })

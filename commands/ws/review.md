@@ -3,12 +3,13 @@ description: One review round on a target; quick is lean light, lean, normal or 
 argument-hint: "[quick] [lean|normal|full] [medium|high|xhigh] [light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
-On a pull request, read no other file until an exit below names one: run `./scripts/review-start.sh --model <session model> $ARGUMENTS` in the background, act on its exit, show what it printed, and answer a question on the round from its `overview.md` and `claims.md`. Its exits:
+On a pull request, first run `./scripts/review-start.sh --model <session model> $ARGUMENTS` in the background. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.
 
 - 0 under `plan`: show what it printed; nothing is left to run.
 - 0 where the round directory holds `disclosure.json`: show the report to the user and commit nothing, per *Disclosures and older defects* in `skills/review.md`.
 - 0 otherwise: the round is unfinished. Read `skills/review.md` whole, then finish the round before asking the user anything, per *The orchestrator agent* there: the GitHub reads the report lists, each draft section a read changes written again, the head check, the retro, a `settled` line on every `thin.json` cell, and the commit last.
-- 2: a round it does not run, a word it names, the user's own pull request or a re-review: run it per `skills/review.md`.
+- 2 with no checkout for the target: read `.gitmodules` and *Layout* in `skills/workspace.md` for the printed checkout command. An existing registration uses `git submodule update --init <path>`. Ask before adding or initializing the checkout. For a hand-run round, follow `skills/review.md`.
+- 2 otherwise: a round it does not run, an unsupported word, the user's own pull request or a re-review runs per `skills/review.md`.
 - 3: free what it names and run the same command again, which replays every call that finished.
 - 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
 - 5: the planning run found the design doubtful: show the user its `plan.md`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word.

@@ -62,11 +62,11 @@ class TestCheck(unittest.TestCase):
         cands = json.loads(path.read_text())['candidates'] if path.exists() else None
         return r, cands
 
-    def fake_sandbox(self, backend):
+    def fake_sandbox(self, warm_cache=True):
         """A stand-in sandbox of backend that logs the warm cache it is given to read and the directories it may
         write, and runs the command in place. Returns the log, the sandbox and a warm cache path."""
         log, sandbox, warm = self.dir / 'sandbox.log', self.dir / 'sandbox', self.dir / 'warm'
-        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --backend ] && {{ echo {backend}; exit 0; }}\n'
+        sandbox.write_text(f'#!/bin/sh\n[ "$1" = --supports-warm-cache ] && exit {0 if warm_cache else 1}\n'
                            f'echo "read=$SANDBOX_GOCACHE write=$SANDBOX_RW" >> {log}\necho "bin=$SANDBOX_BIN" >> {log}.bin\n'
                            'shift 2\nexec "$@"\n'); sandbox.chmod(0o755)
         return log, sandbox, warm
@@ -102,7 +102,7 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(cands, [])
 
     def test_a_warm_cache_is_built_first_and_named_to_every_sandboxed_run(self):
-        log, sandbox, warm = self.fake_sandbox('bwrap')
+        log, sandbox, warm = self.fake_sandbox()
         # Two packages sharing a last path element, which one go test -c -o refuses together.
         util = 'package util\n\nfunc F() int {\n\treturn 1\n}\n'
         util_test = 'package util\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal("want 1")\n\t}\n}\n'
@@ -121,7 +121,7 @@ class TestCheck(unittest.TestCase):
         self.assertIn('./scripts/test-check <head worktree>', r.stderr, 'refused as a usage error')
 
     def test_warm_only_builds_the_cache_and_runs_no_test(self):
-        log, sandbox, warm = self.fake_sandbox('bwrap')
+        log, sandbox, warm = self.fake_sandbox()
         # A caller's bin directory, which the build must not put before the toolchain.
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST},
                                   '--sandbox', str(sandbox), '--warm', str(warm), '--warm-only', env={**ENV, 'SANDBOX_BIN': str(self.dir)})
@@ -136,14 +136,24 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(r.returncode, 2, 'a warm-only run with no cache to build')
         self.assertIn('./scripts/test-check <head worktree>', r.stderr, 'refused as a usage error')
 
-    def test_no_warm_cache_is_built_under_docker(self):
-        log, sandbox, warm = self.fake_sandbox('docker')
+    def test_no_warm_cache_is_built_without_launcher_support(self):
+        log, sandbox, warm = self.fake_sandbox(warm_cache=False)
         r, cands = self.run_check({'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_ALL_TEST},
                                   '--sandbox', str(sandbox), '--warm', str(warm), '--pin')
         self.assertEqual((r.returncode, cands), (0, []), r.stderr)
-        self.assertIn(':: warm: skipped, the Docker sandbox reads no warm cache\n', r.stderr)
+        self.assertIn(':: warm: skipped, the launcher does not support a warm cache\n', r.stderr)
         self.assertEqual(list(warm.iterdir()), [])
         self.assertFalse(any(l.endswith(f'write={warm}') for l in log.read_text().splitlines()))
+
+    def test_warm_only_reports_unavailable_launcher(self):
+        _, sandbox, warm = self.fake_sandbox()
+        sandbox.write_text('#!/bin/sh\necho launcher-unavailable >&2\nexit 2\n')
+        result, _ = self.run_check(
+            {'calc/calc.go': BASE['calc/calc.go'] + SIGN, 'calc/sign_test.go': SIGN_NEG_TEST},
+            '--sandbox', str(sandbox), '--warm', str(warm), '--warm-only',
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('could not check warm-cache support: launcher-unavailable', result.stderr)
 
     def test_a_test_that_never_ends_at_the_base_times_out_and_pins(self):
         # Spin loops forever at the base; the head returns, so the changed test passes there and hangs at the base.

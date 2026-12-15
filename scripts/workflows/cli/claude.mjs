@@ -6,11 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-export default function claude({ argv, permission, DIRS, home, login, say, bin }) {
-  // --keep-transcripts, for a measurement run without --sandbox: each stage keeps its session, so what a finder opened
-  // can be read back from the session the round's models.json names; a review run keeps none. run-local.mjs refuses
-  // it beside --sandbox.
-  const KEEP = argv.includes('--keep-transcripts')
+export default function claude({ permission, DIRS, home, login, say, bin }) {
   // The generated config's denials, one Bash rule each.
   const DENIED = Object.entries(permission.bash).filter(([, r]) => r === 'deny').map(([p]) => `Bash(${p})`)
   // An empty gh config and the copy of claude's config, removed when the run ends.
@@ -24,8 +20,7 @@ export default function claude({ argv, permission, DIRS, home, login, say, bin }
   }
   // The launching session's own markers stay out, so each stage starts as a session of its own, and so do the usual
   // routes to a credential git or gh could publish with: the tokens, the gh config and keyring, the global git config
-  // and its credential helper, the SSH agent and key files. Outside the sandbox this stops a stage reaching one by
-  // accident, never one that goes looking: the files stay readable as the user.
+  // and its credential helper, the SSH agent and key files. The launcher exposes only the files named for the stage.
   const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLAUDECODE') &&
     !/ASKPASS|^VSCODE_GIT/.test(k) && !['CLAUDE_CODE_ENTRYPOINT', 'GH_TOKEN', 'GITHUB_TOKEN', 'SSH_AUTH_SOCK', 'MISTRAL_API_KEY', 'XDG_RUNTIME_DIR'].includes(k)))
   Object.assign(ENV, { GH_CONFIG_DIR: NOCREDS, GIT_CONFIG_GLOBAL: '/dev/null', DBUS_SESSION_BUS_ADDRESS: 'disabled:',
@@ -40,7 +35,7 @@ export default function claude({ argv, permission, DIRS, home, login, say, bin }
       const errors = []
       say(`start ${label} on ${model}${opts.effort ? ' at ' + opts.effort : ''}`)
       const r = await run(['-p', '--model', model, ...(opts.effort ? ['--effort', opts.effort] : []), '--output-format', 'json',
-        ...(KEEP ? [] : ['--no-session-persistence']), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
+        '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
         '--tools', 'Bash,Read,Write,Edit,Glob,Grep', '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep',
         '--add-dir', ...DIRS, '--disallowedTools', ...DENIED], body)
       let e = {}; try { e = JSON.parse(r.out) } catch { errors.push(r.out.trim().slice(-300)) }

@@ -1,5 +1,5 @@
 // node --test scripts/workflows/tests/run-local.test.mjs   (from the workspace root)
-// run-local.mjs's own refusals, checked before any CLI starts.
+// Fixture CLI dispatch, policy refusals, and resume behavior.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -9,20 +9,42 @@ import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const RUN_LOCAL = path.resolve(HERE, '..', 'run-local.mjs')
+const REVIEW_PLAN = path.resolve(HERE, '..', '..', 'review-plan.py')
+const PLAN_CONFIG = path.resolve(HERE, '..', 'review-pipeline.json')
 
 // A workspace holding a stand-in opencode, its script body after the shebang, and a runner making one 'probe' call
 // whose answer the runner's body returns; run(...flags) runs run-local.mjs on it.
 const OK = 'echo \'{"type":"text","sessionID":"s","part":{"text":"{\\"ok\\":true}"}}\''
-function workspace(ws, cli, body) {
+function workspace(ws, cli, body, { options = {}, config = {} } = {}) {
   fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
   const bin = path.join(ws, 'bin'); fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, 'opencode'), `#!/bin/sh\n${cli}\n`, { mode: 0o755 })
+  const bridge = path.join(bin, 'agent-os-fixture')
+  const check = '[ "$RUN_LOCAL_TEST_BRIDGE" = 1 ] || exit 90'
+  fs.writeFileSync(bridge, `#!/bin/sh
+[ "$1" = model ] || exit 91
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ "$#" -gt 0 ] || exit 92
+shift
+export RUN_LOCAL_TEST_BRIDGE=1
+exec "$@"
+`, { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'opencode'), `#!/bin/sh\n${check}\n${cli}\n`, { mode: 0o755 })
+  const events = [
+    { type: 'thread.started', thread_id: 'fixture' },
+    { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ ok: true }) } },
+    { type: 'turn.completed' },
+  ].map(e => JSON.stringify(e)).join('\n')
+  fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh
+${check}
+printf '%s\\n' '${events}'
+`, { mode: 0o755 })
   const runner = path.join(ws, 'runner.js')
-  fs.writeFileSync(runner, `const a = await agent('probe', { label: 'probe', schema: { type: 'object' } })\n${body}\n`)
+  fs.writeFileSync(runner, `const a = await agent('probe', ${JSON.stringify({ label: 'probe', schema: { type: 'object' }, ...options })})\n${body}\n`)
   const args = path.join(ws, 'args.json')
-  fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch') }))
+  fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch'), ...config }))
   return (...flags) => spawnSync('node', [RUN_LOCAL, args, '--model', 'fake/model', ...flags, '--runner', runner],
-    { env: { ...process.env, WORKSPACE_ROOT: ws, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+    { env: { ...process.env, WORKSPACE_ROOT: ws, CODEX_HOME: ws, AGENT_OS_BIN: bridge,
+      PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
 }
 
 test('under --cache an answer the CLI gave is marked live, and its replay is not', () => {
@@ -59,17 +81,69 @@ test('a stage the network dropped runs again once it is back, and dies at once u
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
-test('--keep-transcripts beside --sandbox is refused whatever CLI the round runs on', () => {
+test('--keep-transcripts is refused before a CLI starts, with and without --sandbox', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {
     fs.writeFileSync(path.join(ws, 'opencode.json'), '{}\n')
     const args = path.join(ws, 'args.json')
     fs.writeFileSync(args, JSON.stringify({ round_dir: path.join(ws, 'round'), scratch: path.join(ws, 'scratch') }))
-    for (const model of ['openai/gpt-5', 'claude-opus-5-5']) {
-      const r = spawnSync('node', [RUN_LOCAL, args, '--sandbox', '--keep-transcripts', '--model', model],
+    for (const flags of [[], ['--sandbox']]) {
+      const r = spawnSync('node', [RUN_LOCAL, args, ...flags, '--keep-transcripts', '--model', 'fake/model'],
         { env: { ...process.env, WORKSPACE_ROOT: ws }, encoding: 'utf8' })
-      assert.equal(r.status, 2, `${model}: ${r.stderr}`)
-      assert.match(r.stderr, /--keep-transcripts keeps no session under --sandbox/, model)
+      assert.equal(r.status, 2, r.stderr)
+      assert.match(r.stderr, /--keep-transcripts is unavailable because stage isolation is always on/)
     }
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('the launch default and a harness-only scope or preset agree with dispatch', () => {
+  const rows = [
+    { fallback: 'codex', expected: 'codex' },
+    { fallback: 'opencode', scope: 'codex', expected: 'codex' },
+    { fallback: 'opencode', scope: 'claude', preset: 'codex', expected: 'codex' },
+    { fallback: 'codex', scope: 'opencode', expected: 'opencode' },
+  ]
+  for (const { fallback, scope, preset, expected } of rows) {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+    try {
+      const stages = JSON.parse(fs.readFileSync(PLAN_CONFIG, 'utf8'))
+      if (scope) (stages.scope_stages.lean ||= {}).finder = { harness: scope }
+      if (preset) stages.presets.standard.finder = { ...stages.presets.standard.finder, harness: preset }
+      const config = path.join(ws, 'pipeline.json')
+      fs.writeFileSync(config, JSON.stringify(stages))
+      const material = path.join(ws, 'material.json')
+      fs.writeFileSync(material, JSON.stringify({ files: 1, added_lines: 8, deleted_lines: 0, prose_lines: 0 }))
+      const risk = path.join(ws, 'risk.json')
+      fs.writeFileSync(risk, JSON.stringify({ files: [{ path: 'change.js', kind: 'code', added: 8, deleted: 0 }] }))
+      const run = workspace(ws, OK, 'return a', {
+        options: { harness: preset || scope },
+        config: { stages, scope: 'lean', preset: 'standard' },
+      })
+      const plan = spawnSync(REVIEW_PLAN, ['--config', config, '--scope', 'lean', '--model', 'fake/model', '--harness', fallback,
+        '--material', material, '--risk', risk], { env: { ...process.env, WORKSPACE_ROOT: ws }, encoding: 'utf8' })
+      assert.equal(plan.status, 0, plan.stderr)
+      const rows = plan.stdout.split('\n')
+      const target = `| fake/model | ${expected} |`
+      assert.ok(rows.find(line => line.startsWith('| finder x') && line.includes(target)), plan.stdout)
+      assert.ok(rows.find(line => line.startsWith('| 1 | find:') && line.includes(target)), plan.stdout)
+      const dispatched = run('--harness', fallback)
+      assert.equal(dispatched.status, 0, dispatched.stderr)
+      const log = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8'))
+      assert.equal(log.probe.harness, expected)
+      assert.equal(log.probe.model, 'fake/model')
+    } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+  }
+})
+
+test('a missing host launcher stops a stage without starting its CLI', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const marker = path.join(ws, 'cli-executed')
+    const run = workspace(ws, `touch "${marker}"\n${OK}`, 'return a')
+    fs.rmSync(path.join(ws, 'bin', 'agent-os-fixture'))
+    const r = run()
+    assert.equal(r.status, 1, r.stderr)
+    assert.match(r.stderr, /install the host launcher or set AGENT_OS_BIN/)
+    assert.equal(fs.existsSync(marker), false)
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })

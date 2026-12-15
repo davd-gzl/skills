@@ -2,13 +2,14 @@
 //
 // The review runner outside Claude Code: runs scripts/workflows/review-pipeline.js unchanged, with agent(),
 // parallel(), pipeline(), log() and phase() served by `opencode run`, one headless session per stage, by
-// `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
+// `claude -p`, Mistral's `vibe -p`, or `codex exec` on a configured harness.
 //
 //   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe|codex]
-//        [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
+//        [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache] [--net-wait-min 60]
 //
-// --keep-transcripts applies only without --sandbox: a sandboxed claude stage's session dies with the sandbox's home.
+// Isolation is always on. --sandbox is kept for existing callers. --keep-transcripts is refused because a stage's
+// home and its transcript are temporary.
 //
 // A stage that dies because the machine lost the network, no route, no DNS or no reach to the API, runs again once
 // the network is back rather than dying: it waits 30 seconds, doubling to five minutes, for at most --net-wait-min
@@ -20,16 +21,16 @@
 // Each CLI's environment, sandbox mounts, checks and launch live in cli/<harness>.mjs beside this file, loaded for
 // each CLI the round uses. cli/view.mjs is the restricted view for a sandboxed stage on another provider's model.
 //
-// --sandbox runs each stage's CLI inside scripts/agent-sandbox.sh: the internet and nothing listening on this machine,
+// Each stage runs inside scripts/agent-sandbox.sh: the internet and nothing listening on this machine,
 // the CLI's own install and login and no GitHub or SSH credential, so git and gh have none to publish with, and the
 // workspace and the trees under review taking writes that vanish with the stage, so it keeps only what it leaves in
 // the target's directory, which holds the round directory and the overview, or in the scratch.
 //
 // --model is the session's model and every stage runs on it; a stage runs on another only where the user's
 // models.json names one for it, per Invariant 11 in skills/core.md. A stage whose model is claude-* runs on
-// `claude -p` whatever --harness says, outside the sandbox unless --sandbox, so a round can find on one
-// provider and judge on another. --variants lists the effort variants the --harness model offers, lowest first; a stage's effort takes
-// the lowest listed variant at or above it, else the highest, and no variant is passed when none is listed. The first
+// `claude -p` unless its stage explicitly names a harness, so a round can find on one provider and judge on another.
+// --variants lists the effort variants the --harness model offers, lowest first. A stage takes the lowest listed
+// variant at or above its effort, else the highest, and no variant is passed when none is listed. The first
 // quota or funds refusal stops every later dispatch on that CLI, so a model that cannot be paid for costs one call and
 // not seven.
 //
@@ -48,6 +49,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { named } from './cli/view.mjs'
+import { DEFAULT_HARNESS, resolveTarget, SUPPORTED_HARNESSES } from './cli/target.mjs'
 
 const HERE = path.dirname(fs.realpathSync(new URL(import.meta.url).pathname))
 // The workspace, as ./scripts/workspace-root above this file prints it for process.argv[1]; with none the run refuses.
@@ -61,17 +63,16 @@ const argv = process.argv.slice(2)
 const flag = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt }
 const argsPath = argv[0]
 const MODEL = flag('model')
-const HARNESS = flag('harness', 'opencode')
-const SUPPORTED_HARNESSES = ['opencode', 'claude', 'vibe', 'codex']
+const HARNESS = flag('harness', DEFAULT_HARNESS)
 if (!argsPath || argsPath.startsWith('--') || !MODEL || !SUPPORTED_HARNESSES.includes(HARNESS)) {
-  console.error(`usage: run-local.mjs <args.json> --model <provider/model> [--harness ${SUPPORTED_HARNESSES.join('|')}] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]`)
+  console.error(`usage: run-local.mjs <args.json> --model <provider/model> [--harness ${SUPPORTED_HARNESSES.join('|')}] [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]`)
   process.exit(2)
 }
 const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000
 if (!(NET_WAIT >= 0)) { console.error(`run-local: --net-wait-min takes the minutes a stage waits for the network, 0 or more; got ${flag('net-wait-min')}`); process.exit(2) }
 // A sandboxed stage's home is the sandbox's own, gone when the stage ends with any session in it, whatever the CLI.
-if (argv.includes('--keep-transcripts') && argv.includes('--sandbox')) {
-  console.error('run-local: --keep-transcripts keeps no session under --sandbox: it sits in the sandbox\'s home, gone when the stage ends')
+if (argv.includes('--keep-transcripts')) {
+  console.error('run-local: --keep-transcripts is unavailable because stage isolation is always on and its home is temporary')
   process.exit(2)
 }
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -100,7 +101,7 @@ const say = s => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`
 
 // The generated config: the workspace's ask rules denied, the round's own trees readable. A workspace that runs no
 // opencode keeps no opencode.json, and its stages take the publishing commands below denied, with the denials further
-// down; an opencode stage there is refused below, since it runs with the launching shell's credentials.
+// down. An opencode stage still requires the workspace's permissions to be configured.
 const WS_CONFIG = path.join(ROOT, 'opencode.json')
 const PUBLISH = ['git push*', 'git -C * push*', 'git -c * push*', 'gh pr create*', 'gh pr merge*', 'gh pr edit*', 'gh pr comment*',
   'gh pr review*', 'gh issue create*', 'gh issue edit*', 'gh issue comment*', 'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*']
@@ -116,16 +117,20 @@ permission.bash = { ...asMap(permission.bash), 'gh api * --input*': 'deny', 'gh 
 permission.external_directory = { ...asMap(permission.external_directory),
   ...Object.fromEntries([A.scratch, A.head_worktree, A.base_worktree, A.head_nocomments, ROUND].filter(Boolean)
     .map(d => [`${path.resolve(d)}/**`, 'allow'])) }
-const harnessFor = model => /^claude-/.test(model) ? 'claude' : HARNESS
-// A preset's stage models count too: the pipeline merges stages.presets[preset] over the stages when it starts.
-const PRESET_STAGES = ((A.stages || {}).presets || {})[A.preset] || {}
-// stages.cross_family is there only on setup's --second-judge, whose finder twins run on every round, so its harness
-// starts whenever the stage names a model.
-// A stage's own harness, models.json's for its profile, wins over the guess from its model's name.
-const STAGES_RUN = [...new Set([...Object.keys(A.stages || {}), ...Object.keys(PRESET_STAGES)])].filter(k => k !== 'presets')
-  .map(k => ({ ...(A.stages || {})[k], ...PRESET_STAGES[k] })).filter(s => s.model)
-// args.harnesses: every harness a workflow's own calls name, which flow's program lists ahead of the run.
-const HARNESSES = new Set([harnessFor(MODEL), ...STAGES_RUN.map(s => s.harness || harnessFor(s.model)), ...(A.harnesses || [])])
+const targetOf = opts => resolveTarget(opts, MODEL, HARNESS)
+// Apply scope then preset in the same order as review-pipeline.js. A harness-only stage still needs its CLI loaded.
+const stages = A.stages || {}
+const effectiveStages = { ...stages }
+for (const overlay of [stages.scope_stages?.[A.scope], stages.presets?.[A.preset]]) {
+  for (const [name, stage] of Object.entries(overlay || {})) {
+    effectiveStages[name] = stage && typeof stage === 'object' && !Array.isArray(stage)
+      ? { ...effectiveStages[name], ...stage } : stage
+  }
+}
+const configured = Object.entries(effectiveStages)
+  .filter(([name, stage]) => name !== 'presets' && name !== 'scope_stages' && !name.startsWith('_') && (stage?.model || stage?.harness))
+// args.harnesses declares the CLIs used by a custom workflow.
+const HARNESSES = new Set([targetOf({}).harness, ...configured.map(([, stage]) => targetOf(stage).harness), ...(A.harnesses || [])])
 // The round's trees, which every CLI is shown beside the workspace it runs from.
 const DIRS = [A.scratch, A.head_worktree, A.base_worktree, A.head_nocomments, ROUND].filter(Boolean).map(d => path.resolve(d))
 // Stages on two CLIs run side by side, so each go build takes two packages at a time unless the caller says otherwise.
@@ -144,6 +149,9 @@ const inOut = d => OUT.some(o => under(o, d))
 // The paths args names outside the workspace, read-only: setup's scratch, holding the diffs, the slice pack and the
 // risk table, sits above args.scratch, so neither list above shows it when it sits outside the workspace.
 const NAMED = named({ A, ROOT, under, inOut, shown: DIRS }).filter(p => !under(ROOT, p))
+// The author execution bridge comes from this checkout, which can sit outside the workspace overlay.
+const AUTHOR_TOOLS = ['agent-os-bridge', 'review-sandbox', 'sandbox-run.sh', 'workspace-root']
+  .map(name => path.join(HERE, '..', name)).filter(p => fs.existsSync(p))
 
 const variantFor = (effort, variants = VARIANTS) => {
   if (!variants.length || !effort) return ''
@@ -168,10 +176,9 @@ const record = (label, entry) => { ran[ran[label] ? `${label}#${Object.keys(ran)
 function run(h, args, input, label) {
   const cli = CLIS[h]
   const env = cli.env(label)
-  if (!cli.sandboxed) return spawnGroup(cli.bin, args, ROOT, env, input)
   const box = cli.box ? cli.box()
     : [...[ROOT, ...DIRS.filter(d => !inOut(d))].flatMap(d => ['--tmp', d]), ...OUT.flatMap(d => ['--rw', d]),
-      ...NAMED.flatMap(p => ['--ro', p]), ...cli.shown()]
+      ...[...new Set([...NAMED, ...AUTHOR_TOOLS])].flatMap(p => ['--ro', p]), ...cli.shown()]
   return spawnGroup(path.join(HERE, '..', 'agent-sandbox.sh'), [...box, '--env', 'GOFLAGS', '--', cli.bin, ...args], ROOT, env, input)
 }
 
@@ -223,18 +230,15 @@ const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSO
 const CLIS = {}
 for (const h of HARNESSES) {
   if (!SUPPORTED_HARNESSES.includes(h)) { console.error(`run-local: no CLI named ${h}; expected one of ${SUPPORTED_HARNESSES.join(', ')}`); process.exit(2) }
-  // An opencode stage runs with the launching shell's credentials, so it needs the workspace's ask rules to deny.
+  // Opencode needs the workspace's ask rules to deny.
   if (h === 'opencode' && !fs.existsSync(WS_CONFIG)) { say(`an opencode stage needs ${WS_CONFIG}, whose ask rules it runs denied; none is there`); process.exit(2) }
   const mod = await import(path.join(HERE, 'cli', `${h}.mjs`))
-  const sandboxed = mod.sandboxAlways || argv.includes('--sandbox')
-  const bin = sandboxed ? where(h) : h
-  CLIS[h] = { ...mod.default({ argv, A, ROOT, ROUND, DIRS, OUT, under, inOut, permission, home, login, say, bin }),
-    bin, sandboxed }
+  const bin = where(h)
+  CLIS[h] = { ...mod.default({ A, ROOT, ROUND, DIRS, OUT, under, inOut, permission, home, login, say, bin }), bin }
 }
 
 globalThis.agent = async (prompt, opts = {}) => {
-  const model = opts.model || MODEL
-  const h = opts.harness || harnessFor(model)
+  const { model, harness: h } = targetOf(opts)
   if (dead[h]) throw dead[h]
   const variant = CLIS[h]?.takesEffort ? '' : variantFor(opts.effort, opts.variants || VARIANTS)
   const label = opts.label || 'agent'

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness opencode|claude|vibe|codex] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -41,7 +41,8 @@ whose config entry carries a skills list, the planner's today, rules-<stage>.md,
 named sections of that list, plus every --extra stage=path#Heading the parent adds; the workflow takes the directory as
 args.rules_dir, since an agent told path#Heading reads the whole file. The finders and the judges read their folder
 skills and get no rules file, so an --extra naming them is refused. --model names the session's model, which every stage no review_<stage> task of
-models.json names runs on, for the table and the rate the cost is read at. --topic adds one topic, args.topics, counted
+models.json names runs on, for the table and the rate the cost is read at. --harness names the same launch default
+as run-local.mjs. --topic adds one topic, args.topics, counted
 as --topics and listed under the table. --group <text> opens a topic group, args.topic_groups, and every --topic after
 it, up to the next --group, is that group's; a topic before any --group stays ungrouped. Each group is one bound
 finder carrying its topics alone, and each ungrouped topic a finder of its own.
@@ -194,15 +195,6 @@ def run_on(stage):
     return stage.get('model') or SESSION[0]
 
 
-def harness_for(stage, model):
-    """The stage profile wins, then the selection used by run-local's default launch."""
-    if stage.get('harness'):
-        return stage['harness']
-    if model == 'session':
-        return 'resolved at launch'
-    return 'claude' if model.startswith('claude-') else 'opencode'
-
-
 def is_xf(finder):
     """A finder the runner packed as a twin on the cross-family model."""
     return bool(finder.get('xf'))
@@ -235,6 +227,7 @@ def main():
     path = os.path.join(HERE, 'workflows', 'review-pipeline.json')
     second_judge = False
     projection_out = None
+    harness = None
     cands = None; sets = []; preset = 'standard'; scope = 'normal'; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
     i = 0
     while i < len(args):
@@ -255,6 +248,11 @@ def main():
         elif args[i] == '--suite-min': suite_min = int(args[i + 1]); i += 2
         elif args[i] == '--compare': compare = True; i += 1
         elif args[i] == '--model': model = args[i + 1]; i += 2  # the session's model, which every stage without a model key runs on
+        elif args[i] == '--harness':
+            harness = args[i + 1] if i + 1 < len(args) else ''
+            if harness not in ('opencode', 'claude', 'vibe', 'codex'):
+                sys.exit('review-plan: --harness takes opencode, claude, vibe or codex')
+            i += 2
         elif args[i] == '--diff': diff = args[i + 1:i + 4]; i += 4
         elif args[i] == '--catalog': catalog = args[i + 1]; i += 2  # args.catalog: the catalog angle runs only where one is named
         elif args[i] == '--diff-out': diff_out = args[i + 1]; i += 2
@@ -346,7 +344,7 @@ def main():
     sections_json = json.load(open(sections_file)) if sections_file and os.path.exists(sections_file) else {}
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
-    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
+    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path, harness=harness)
     pack_of = lambda c: plan_of(c)[0]
     # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
     # cross-family finders' tail.
@@ -379,7 +377,7 @@ def main():
         print(f'{js}: parses' if r.returncode == 0 else f'{js}: DOES NOT PARSE\n{r.stderr.strip()[:600]}', '\n')
     if own_pr: cfg['_own_pr'] = True
     cfg['_suite_min'] = suite_min
-    packing = pack_of(cfg)
+    packing, _, _, targets = plan_of(cfg)
     # The cross-family finders run on the second provider's account, so the projection prices the session's finders
     # alone and they get a row of their own.
     xfs = [p for p in packing if is_xf(p)]
@@ -397,8 +395,8 @@ def main():
     print('| --- | --- | --- | --- | --- | --- | --- |')
     for name, model, effort, knob, reads, count in rows:
         stage = 'cross_family' if name.startswith('cross-family ') else name.split()[0]
-        harness = harness_for(cfg[stage], model)
-        print(f'| {name} | {model} | {harness} | {effort} | {knob} | {reads} | {count} |')
+        cli = targets[stage]['harness'] or 'resolved at launch'
+        print(f'| {name} | {model} | {cli} | {effort} | {knob} | {reads} | {count} |')
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
@@ -407,10 +405,11 @@ def main():
     for k, p in enumerate(packing, 1):
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
         second = '' if p.get('second_judge') is None else 'yes' if p['second_judge'] else 'no'
-        stage = cfg['cross_family'] if is_xf(p) else cfg['finder']
-        model = run_on(stage)
+        target = targets['cross_family' if is_xf(p) else 'finder']
+        model = target.get('model') or 'session'
+        cli = target['harness'] or 'resolved at launch'
         print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
-              f'{len(p["files"])} | {p["lines"]} | {model} | {harness_for(stage, model)} | {p.get("effort") or ""} | {second} | {framing} |')
+              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -481,18 +480,30 @@ def apply(cfg, preset, scope='normal'):
 # The runner's plan_only mode run with no agent: it cuts the bundles, packs the finders and counts the judges' batches,
 # and returns them, so the plan prices what the runner runs rather than a copy of it.
 RUN_PLAN = """
-const fs = require("fs"); const A = JSON.parse(fs.readFileSync(0, "utf8"));
+const fs = require("fs"); const { pathToFileURL } = require("node:url");
+const A = JSON.parse(fs.readFileSync(0, "utf8"));
 const src = fs.readFileSync(process.argv[1], "utf8").replace(/^export const meta/m, "const meta");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const none = () => { throw new Error("plan_only launches no agent") };
-new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src)(A, none, none, none, () => {}, () => {}, none)
-  .then(r => process.stdout.write(JSON.stringify(r)), e => { process.stderr.write(String((e && e.stack) || e)); process.exit(1) });
+async function main() {
+  const run = new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src);
+  const plan = await run(A, none, none, none, () => {}, () => {}, none);
+  const { resolveTarget } = await import(pathToFileURL(process.argv[2]));
+  plan.targets = {};
+  for (const stage of ["finder", "verifier", "cross_family"]) {
+    plan.targets[stage] = resolveTarget(A.stages[stage] || {}, A.model, A.harness);
+  }
+  process.stdout.write(JSON.stringify(plan));
+}
+main().catch(e => { process.stderr.write(String((e && e.stack) || e)); process.exit(1); });
 """
 _PLANS = {}
 
 
-def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
-    """(packing, judges): the finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
+def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None):
+    """Return the packing, judge counts and resolved stage targets.
+
+    The finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
     finder with its bundle, whether that bundle is critical, its slot and its framing; and how many judges' batches it
     cuts at the ceiling, a candidate on every changed code file and the cross-family tail. Read from the runner's
     plan_only return, run on the config and the risk table as setup hands them to it."""
@@ -503,6 +514,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
             'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
             # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
             **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
+            **({'harness': harness} if harness else {}),
             'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
             'file_kinds': {x: r['kind'] for x, r in rows.items() if r.get('kind')},
             'risk': {t: (risk or {}).get(t) or [x for x, r in rows.items() if r.get('tier') == t] for t in ('hot', 'warm', 'cold')},
@@ -511,8 +523,8 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
             **({'topic_groups': [{'group': g['group'], 'topics': [texts[i] for i in g['topics']]} for g in groups]} if groups else {})}
     key = json.dumps(args, sort_keys=True)
     if key not in _PLANS:
-        r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js')], input=key,
-                           capture_output=True, text=True)
+        r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js'),
+                            os.path.join(HERE, 'workflows', 'cli', 'target.mjs')], input=key, capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit(f'review-plan: the runner\'s plan_only run failed: {r.stderr.strip()[-600:]}')
         _PLANS[key] = json.loads(r.stdout)
@@ -529,7 +541,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     effort = next((b.get('effort') for b in bundles.values()), None)
     packing = [{**f, **row(f), 'effort': row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
                for f in got['finders']]
-    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0))
+    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0)), got['targets']
 
 
 def finders(*a, **k):

@@ -6,10 +6,10 @@
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.
 #
-#   ./scripts/review-start.sh --model <model> [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh --model <model> [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
 #
 # Words, per skills/commands/ws/review.md: quick (lean light), lean, normal, full, light, heavy, medium, high, xhigh,
-# mistral, plan (stop after setup), ai (the session's, ignored here). Any other word, the user's own pull request
+# mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
 # pass and a reproduction where the author is from outside the project, and writes plan.json; a doubtful design
@@ -19,7 +19,7 @@
 # The checkout is the projects/*/checkout whose remote is the target's repository. The round directory is reused
 # where one exists at the head, and the runner keeps each finished call under its cache/, so running the same
 # command again after a stop replays what finished and runs the rest. Setup's tables and the runner's log go to
-# files beside the round; what prints is the plan's tables, then the orchestrator's report. Setup gets no --prebuilt,
+# files beside the round. The plan tables end at :: review plan ready, before the run and its report. Setup gets no --prebuilt,
 # --delta, --analyzers or --suite-min: each judge builds the project's tool from its own tree, no tool is pinned in
 # toolchain_env, and the projection's high end counts no suite time.
 #
@@ -34,10 +34,19 @@ trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its o
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
-[ "${1:-}" = --model ] && [ -n "${2:-}" ] || { echo "usage: ./scripts/review-start.sh --model <model> [--past-ceiling] [--design-heard] [words...] <target>" >&2; exit 2; }
+[ "${1:-}" = --model ] && [ -n "${2:-}" ] || { echo "usage: ./scripts/review-start.sh --model <model> [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <target>" >&2; exit 2; }
 MODEL=$2; shift 2
-PAST="" HEARD=""
-while :; do case "${1:-}" in --past-ceiling) PAST=1; shift;; --design-heard) HEARD=1; shift;; *) break;; esac; done
+PAST="" HEARD="" HARNESS=()
+while :; do
+  case "${1:-}" in
+    --past-ceiling) PAST=1; shift;;
+    --design-heard) HEARD=1; shift;;
+    --harness)
+      [[ -n "${2:-}" && $2 != -* ]] || { echo "review-start: --harness requires a value" >&2; exit 2; }
+      HARNESS=(--harness "$2"); shift 2;;
+    *) break;;
+  esac
+done
 [ $# -ge 1 ] || { echo "review-start: no target" >&2; exit 2; }
 TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; X=()
 for w in "${@:1:$#-1}"; do
@@ -61,7 +70,12 @@ for c in projects/*/checkout; do
   REMOTE=$(git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$OWNER/$REPO([.]git)?$" 'tolower($2) ~ tolower(r) {print $1; exit}') || true
   [ -n "$REMOTE" ] && { CO=$c; break; }
 done
-[ -n "$CO" ] || { echo "review-start: no projects/*/checkout has a remote on $OWNER/$REPO" >&2; exit 2; }
+[ -n "$CO" ] || {
+  printf 'review-start: no projects/*/checkout has a remote on %s/%s\n' "$OWNER" "$REPO" >&2
+  printf 'review-start: check .gitmodules before adding a checkout. See Layout in skills/workspace.md.\n' >&2
+  printf 'review-start: git submodule add https://github.com/%s/%s.git projects/<project>/checkout\n' "$OWNER" "$REPO" >&2
+  exit 2
+}
 git -C "$CO" fetch -q "$REMOTE" "$BASE" "pull/$N/head:refs/remotes/$REMOTE/pr-$N"
 HEAD_SHA=$(git -C "$CO" rev-parse "$REMOTE/pr-$N")
 [ "$HEAD_SHA" = "$HEAD_OID" ] || echo ":: the fetched head $HEAD_SHA is not the pull request's $HEAD_OID; reviewing the fetched one"
@@ -141,10 +155,11 @@ fi
 PRESET=${PRESET:-standard} SCOPE=${SCOPE:-normal}
 CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
 "$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
-  --model "$MODEL" --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
+  --model "$MODEL" "${HARNESS[@]}" ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
   --notes "The user's words: $WORDS" > "$S/setup.txt" 2>&1
 grep -E '^\||^Projected' "$S/setup.txt"
 ! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
+printf ':: review plan ready\n'
 [ -z "$PLAN" ] || exit 0
 # Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
 cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$S/round/projection.json" 2>/dev/null) || cost=""
@@ -158,7 +173,7 @@ if [ -s "$RD/result.json" ] && jq -e '.stopped | strings | startswith("disk")' "
 jq --arg w "$WORDS" --arg d "$S/description.md" --argjson r "$DR" '.user_words = $w | .description_file = $d | if $r > 0 then .disk_retry = $r else . end' "$S/round/args.json" > "$S/round/args.json.new"
 mv "$S/round/args.json.new" "$S/round/args.json"
 PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
-WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --sandbox --cache --model "$MODEL" > "$RD/result.json" 2> "$S/runner.log"
+WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --sandbox --cache --model "$MODEL" "${HARNESS[@]}" > "$RD/result.json" 2> "$S/runner.log"
 # A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
 if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
 

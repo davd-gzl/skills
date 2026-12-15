@@ -402,4 +402,22 @@ class ThinCells(unittest.TestCase):
                                     'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]}'})
         self.assertEqual(out.returncode, 0, out.stderr)
 
+class Help(unittest.TestCase):
+    def test_help_prints_exit_codes_without_a_workspace(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                with tempfile.TemporaryDirectory() as outside:
+                    env = dict(os.environ, WORKSPACE_ROOT=str(pathlib.Path(outside) / 'missing'))
+                    out = subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), flag],
+                                         cwd=outside, env=env, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(out.stderr, '')
+                self.assertTrue(out.stdout.startswith('Post a drafted pull-request review'))
+                self.assertIn('Exit codes:', out.stdout)
+                self.assertRegex(out.stdout, r'(?m)^\s+0\s+The review posted')
+                self.assertRegex(out.stdout, r'(?m)^\s+1\s+The script refused')
+                self.assertRegex(out.stdout, r'(?m)^\s+2\s+The invocation is invalid')
+                self.assertIn("check the pull request's reviews before retrying", out.stdout)
+                self.assertNotIn('set -euo pipefail', out.stdout)
+
 if __name__ == '__main__': unittest.main()

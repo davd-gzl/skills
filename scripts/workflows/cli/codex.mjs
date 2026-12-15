@@ -4,8 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import view from './view.mjs'
 
-export const sandboxAlways = true
-
 export function resultFromEvents(output) {
   let session = '', text = '', usage, completed = false, failed = false
   const errors = []

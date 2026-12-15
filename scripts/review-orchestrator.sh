@@ -51,10 +51,17 @@ if [ -f "$HOME/.claude/.credentials.json" ]; then box+=(--file "$HOME/.claude/.c
 if [ -f "$HOME/.claude.json" ]; then cp "$HOME/.claude.json" "$copy"; box+=(--file "$copy:.claude.json"); fi
 
 # No setting source, so none of the session's hooks, its sync and its worktree prune among them, runs in here.
-out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
+if ! out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
   --tools Read,Write,Edit,Bash --allowedTools Read,Write,Edit,Bash --setting-sources '' --strict-mcp-config \
-  --disable-slash-commands --output-format json --add-dir "${dirs[@]}") || true
-jq -er '.result, "Cost: \(.total_cost_usd), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
-  + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)",
-  if .is_error then error("claude failed") else empty end' <<< "$out" \
-  || { echo "review-orchestrator: claude failed: ${out: -300}" >&2; exit 1; }
+  --disable-slash-commands --output-format json --add-dir "${dirs[@]}"); then
+  echo "review-orchestrator: sandboxed claude exited unsuccessfully" >&2
+  exit 1
+fi
+jq -ers '
+  if length != 1 then error("expected one claude result") else .[0] end
+  | if .is_error != false or (.result | type != "string") then error("invalid claude result") else . end
+  | select(.result | test("\\S"))
+  | ("Cost: \(.total_cost_usd), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
+    + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)") as $cost
+  | .result, $cost' <<< "$out" \
+  || { echo "review-orchestrator: claude returned no valid report" >&2; exit 1; }

@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // The private-names list stays out, under any key: it names exactly what a stage must not learn.
 // Every file args names at any depth, relative to the workspace or not, under the workspace or in setup's scratch,
@@ -15,6 +16,7 @@ import path from 'node:path'
 // name. What `shown` holds already is left out.
 const TARGET_RELATIVE = new Set(['private_names', 'files', 'material', 'risk', 'file_lines'])
 const DIR_KEYS = new Set(['rules_dir', 'diff_dir'])
+const SCRIPTS = fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)))
 export function named({ A, ROOT, under, inOut, shown }) {
   const paths = (v, k) => typeof v === 'string' ? (v && !/\s/.test(v) && v.length < 1024 ? [[v, k]] : [])
     : Array.isArray(v) ? v.flatMap(x => paths(x, k)) : v && typeof v === 'object'
@@ -64,7 +66,9 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // link there into skills/ shows as the file it points at, and skills/ itself, which holds them, is shown whole; the
   // toolchains the round's PATH names, never the others built beside them.
   const TOOLCHAINS = [...String(A.toolchain_env || '').matchAll(/[^\s:=]*\.worktrees\/toolchain\/[^/\s:]+/g)].map(m => path.resolve(ROOT, m[0]))
-  const TOOLS = [...['round', 'prose-check.py', 'sandbox-run.sh', 'keyring-filter.py'].map(s => path.join(ROOT, 'scripts', s)),
+  const TOOLS = [...['round', 'prose-check.py'].map(s => path.join(ROOT, 'scripts', s)),
+    ...['agent-os-bridge', 'review-sandbox', 'sandbox-run.sh', 'workspace-root'].map(s => path.join(SCRIPTS, s)),
+    ...['agent-os-bridge', 'review-sandbox', 'sandbox-run.sh', 'workspace-root'].map(s => path.join(ROOT, 'scripts', s)),
     path.join(ROOT, 'skills'), ...TOOLCHAINS, path.join(path.dirname(path.resolve(A.scratch)), 'bin'),
     ...[...String(A.toolchain_env || '').matchAll(/\b(?:GNOROOT|SANDBOX_GOCACHE)=['"]?([^\s;'"]+)/g)].map(m => path.resolve(ROOT, m[1]))]
     // A GNOROOT inside a tree under review is shown with that tree, whose writes a read-only mount would refuse.
@@ -80,5 +84,5 @@ export default function view({ A, ROOT, DIRS, OUT, under, inOut, who }) {
   // sandbox-run.sh keeps its build cache there, every tree's included: a nested run gets an empty one of its own.
   const SANDBOX_STATE = path.join(ROOT, '.worktrees/sandbox')
   return ['--empty', ROOT, ...(fs.existsSync(SANDBOX_STATE) ? ['--empty', SANDBOX_STATE] : []), ...TREES.flatMap(d => ['--tmp', d]),
-    ...OUT.flatMap(d => ['--rw', d]), ...[...TOOLS, ...NAMED].flatMap(p => ['--ro', p])]
+    ...OUT.flatMap(d => ['--rw', d]), ...[...new Set(TOOLS), ...NAMED].flatMap(p => ['--ro', p])]
 }

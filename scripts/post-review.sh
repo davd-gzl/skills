@@ -53,8 +53,23 @@
 # this was called through, else the nearest directory at or above the current one whose skills/scripts
 # is this file's own directory. With none, the marker is refused and scrub-text finds its own.
 # prose-check.py and scrub-text are the ones beside this file.
+#
+# Exit codes:
+#   0  The review posted and the draft was updated, or a dry run, --list or help printed.
+#   1  The script refused a draft or a check failed. See stderr for the reason. A missing
+#      GitHub write scope is also recorded on the draft's Status: line.
+#   2  The invocation is invalid, such as a missing draft, an invalid flag or a WORKSPACE_ROOT
+#      that names no directory.
+# A failed command such as gh or python3 can return its own status, including 1 or 2. After a
+# failed live run, check the pull request's reviews before retrying. A failure can leave threads
+# in a pending review or leave a submitted review without a Posted: line in the draft.
 
 set -euo pipefail
+
+print_help() { sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+
+case "${1:-}" in -h|--help) print_help; exit 0;; esac
+
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
 ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
@@ -77,7 +92,7 @@ while [ $# -gt 0 ]; do
                case "$2" in *=https://*) LINKS+=("$2") ;; *) echo "--link must be <label>=https://...: $2" >&2; exit 2 ;; esac; shift ;;
     --event)   [ $# -ge 2 ] || { echo "--event needs a value" >&2; exit 2; }; EVENT_FLAG=$2; shift ;;
     --event=*) EVENT_FLAG=${1#--event=} ;;
-    -h|--help) sed -n '3,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) print_help; exit 0 ;;
     -*)        echo "unknown flag: $1" >&2; exit 2 ;;
     *)         [ -z "$DRAFT" ] || { echo "one draft at a time: $1" >&2; exit 2; }
                [ -f "$1" ] || { echo "no such file: $1" >&2; exit 2; }

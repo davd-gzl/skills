@@ -9,7 +9,7 @@
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
-#       [--critical-path] [--coverage] [--loop] [--past-cap]
+#       [--critical-path] [--coverage] [--loop] [--past-cap] [--harness <cli>] [--plan-only]
 #
 # WORKSPACE_ROOT names the consumer's workspace, whose models.json, workspace.json and projects/ setup reads. A copy of
 # this script outside that workspace, a skills branch's worktree among them, finds neither fallback below and exits 2
@@ -32,7 +32,10 @@
 # models.json and workspace.json it reads; its sibling scripts and the runner's config are the ones beside this
 # file, followed through the consumer's link to it. Prints the tables the launch reply
 # pastes, the finder table among them, and the path of args.json. --model names the session's model, which every stage
-# without a model key runs on. --topic adds one args.topics entry, printed under the plan's table. --group <text> opens a
+# without a model key runs on. --harness supplies the runner's default CLI to the plan.
+# --plan-only prepares the plan and its artifacts without starting target programs, builds or tests.
+# --suite-min <minutes> includes measured test-suite time in the plan's upper estimate.
+# --topic adds one args.topics entry, printed under the plan's table. --group <text> opens a
 # topic group and every --topic after it, up to the next --group, is that group's: args.topic_groups lists them,
 # [{group, topics}], and args.topics still every topic in the order given; each group runs one bound finder carrying
 # its topics alone, and a topic before any --group runs a finder of its own. --own-pr auto, the default, sets
@@ -83,7 +86,7 @@ HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <s
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
 case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
-PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""
+PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -99,6 +102,8 @@ while [ $# -gt 0 ]; do
     --extra) EXTRA+=(--extra "$2"); shift 2;;
     --prebuilt) PREBUILT=$2; shift 2;;
     --model) MODEL=$2; shift 2;;
+    --harness) HARNESS=$2; shift 2;;
+    --plan-only) PLAN_ONLY=1; shift;;
     --own-pr) OWN_PR=$2; shift 2;;
     # A topic names the last --group before it, by index, or -1 before any.
     --topic) TOPICS+=("$2"); OWNER+=($(( ${#TGROUPS[@]} - 1 ))); PLAN_X+=(--topic "$2"); shift 2;;
@@ -130,7 +135,7 @@ case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EF
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
 # it, so the evidence gate would fail open: such a binary stops the launch. A skills head reviewed by its own copy builds
 # its round binary first, which cargo leaves as it is where nothing the binary needs moved.
-if [ "$(cd "$HEAD_WT/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && [ -f "$HEAD_WT/tools/Cargo.toml" ]; then
+if [ -z "$PLAN_ONLY" ] && [ "$(cd "$HEAD_WT/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && [ -f "$HEAD_WT/tools/Cargo.toml" ]; then
   cargo build --release -q --manifest-path "$HEAD_WT/tools/Cargo.toml" >&2 || { echo "review-setup: cargo build of $HEAD_WT/tools failed" >&2; exit 1; }
 fi
 usage=$("$HERE/round" assemble 2>&1 || true)
@@ -198,7 +203,7 @@ fi
 # A prebuilt gno finds its standard library through GNOROOT, else through the source path compiled into it, so a binary
 # whose build worktree was removed fails every gno test on the stdlib. The root is resolved here and pinned in toolchain_env.
 GNOROOT_PIN=""
-if [ "${PREBUILT##*/}" = gno ]; then
+if [ -z "$PLAN_ONLY" ] && [ "${PREBUILT##*/}" = gno ]; then
   bin=$(PATH="$SCRATCH/bin:$HOME/bin:$PATH" command -v gno || true)
   # A relative --scratch makes command -v answer a relative path, which the `cd /` below cannot run.
   [ -n "$bin" ] && bin=$(realpath "$bin")
@@ -282,7 +287,7 @@ test_check() {
     "$HERE/test-check" "$head" "$base" "$@" --sandbox "$HERE/sandbox-run.sh")
 }
 GOWARM=""
-if [ -f "$HEAD_WT/go.mod" ]; then
+if [ -z "$PLAN_ONLY" ] && [ -f "$HEAD_WT/go.mod" ]; then
   mod=$(sed -n 's/^module[[:space:]]\+"\{0,1\}\([^[:space:]"]*\).*/\1/p' "$HEAD_WT/go.mod" | head -1 | tr -c 'A-Za-z0-9._\n-' _)
   # A leading dot would name . or .., or a .trash. directory the sweep below deletes.
   case $mod in ''|.*) mod=unnamed;; esac
@@ -520,7 +525,7 @@ else
 fi
 # The project delta's sections reach the finders, the judges and the master through args.project_rules, written below.
 plan_out=$("$HERE/review-plan.py" --preset "$PRESET" --scope "$SCOPE" ${EFFORT:+--set "finder.effort=$EFFORT"} --rules-out "$SCRATCH/rules" --diff "$HEAD_WT" "$DIFF_BASE" "$DIFF_HEAD" ${CATALOG:+--catalog "$CATALOG"} \
-  --material-out "$SCRATCH/material.json" --projection-out "$SCRATCH/projection.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
+  --material-out "$SCRATCH/material.json" --projection-out "$SCRATCH/projection.json" --diff-out "$SCRATCH/diff.md" --risk "$SCRATCH/risk.json" --sections "$SCRATCH/sections.json" ${MODEL:+--model "$MODEL"} ${HARNESS:+--harness "$HARNESS"} $([ "$OWN_PR" = yes ] && echo --own-pr) "${EXTRA[@]}" "${PLAN_X[@]}" 2>&1) \
   || { printf '%s\n' "$plan_out" >&2; echo "review-setup: review-plan.py failed" >&2; exit 1; }
 # The cross-family finders the plan packed: a twin of each finder of the session's model, where the config names that model.
 NXF=$(printf '%s\n' "$plan_out" | sed -n 's/^Bundles: [0-9]* of at most [0-9]* lines of code, [0-9]* hot, \([0-9]*\) cross-family finders*\..*/\1/p')
@@ -546,7 +551,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -581,7 +586,8 @@ cap = f'ulimit -d {mem_kb // 5}; ' if mem_kb else ''
 args = {
     'target': target or 'the target', 'repo': repo or 'the repository', 'sha': head, 'base_sha': base,
     'head_worktree': head_wt, 'base_worktree': base_wt, 'round_dir': round_dir or f'{S}/round',
-    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + (f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")} SANDBOX_GOCACHE={shlex.quote(os.environ["GOWARM"])}' if os.environ.get('GOWARM') else ''),
+    'review_sandbox': os.path.join(os.environ['HERE'], 'review-sandbox'),
+    'scratch': f'{S}/work', 'toolchain_env': f'{cap}export PATH=' + (f'{os.environ["GO_BIN"]}:' if os.environ.get('GO_BIN') else '') + f'{S}/bin:$HOME/bin:$PATH' + (f'; export GNOROOT={shlex.quote(os.environ["GNOROOT_PIN"])}' if os.environ.get('GNOROOT_PIN') else '') + f'; export WORKSPACE_ROOT={shlex.quote(os.environ["ROOT"])} SANDBOX={shlex.quote(os.environ["HERE"] + "/sandbox-run.sh")} SANDBOX_BIN={shlex.quote(os.path.abspath(S) + "/bin")}' + (f' SANDBOX_GOCACHE={shlex.quote(os.environ["GOWARM"])}' if os.environ.get('GOWARM') else ''),
     'material': json.load(open(f'{S}/material.json')), 'diff_file': f'{S}/diff.md', 'diff_file_blank': f'{S}/diff-blank.md', 'diff_dir': f'{S}/diffs', 'slice_pack': f'{S}/slices.md',
     'head_nocomments': f'{S}/head-nocomments', 'file_lines': {f['path']: f['added'] + f['deleted'] for f in risk.get('files', [])},
     'file_kinds': {f['path']: f['kind'] for f in risk.get('files', []) if f.get('kind')},
@@ -597,10 +603,19 @@ if os.environ.get('CRITICAL_PATH'): args['critical_path'] = True
 # it is shown, so the round's trees come from a bare repository holding exactly the head and the merge base, which
 # run-local.mjs requires before such a stage reads one. A stage naming no model runs on the session's.
 xf = (cfg.get('cross_family') or {}).get('model') or ''
-off_claude = lambda s: (s.get('harness') or ('claude' if (s.get('model') or model or 'claude-').startswith('claude-') else 'other')) != 'claude'
-stages_run = [s for k, s in cfg.items() if k not in ('presets', 'cross_family') and not k.startswith('_') and isinstance(s, dict)] + \
-    [s for s in ((cfg.get('presets') or {}).get(preset) or {}).values() if isinstance(s, dict)]
-if (xf and not xf.startswith('claude-')) or any(off_claude(s) for s in stages_run):
+default_harness = os.environ['HARNESS']
+scope_overrides = cfg.get('scope_stages', {}).get(os.environ['SCOPE'], {})
+preset_overrides = cfg.get('presets', {}).get(preset, {})
+stages_run = {}
+for table in (cfg, scope_overrides, preset_overrides):
+    for key, stage in table.items():
+        if key not in ('presets', 'scope_stages') and not key.startswith('_') and isinstance(stage, dict):
+            stages_run.setdefault(key, {}).update(stage)
+def off_claude(stage):
+    stage_model = stage.get('model') or model or ''
+    auto_harness = 'claude' if stage_model.startswith('claude-') else default_harness or ('opencode' if stage_model else 'claude')
+    return (stage.get('harness') or auto_harness) != 'claude'
+if any(off_claude(stage) for stage in stages_run.values()):
     import subprocess
     git = lambda *a, **k: subprocess.run(['git', *a], check=True, capture_output=True, **k).stdout
     out = os.path.abspath(f'{S}/trees')
@@ -783,6 +798,8 @@ echo ":: args at $SCRATCH/args.json${THREADS:+, no threads}${PRIOR:+, priors fro
 # :core:testDebugUnitTest took 24 minutes, run by a judge, since nothing had built before the judges started. The head
 # worktree runs the task once here, detached so it outlives setup, and its log ends on the exit code. JAVA_HOME is the
 # caller's, so a project pinning a JDK in its AGENTS.md has it exported before setup runs.
+# A plan never runs a task from the head.
+[ -z "$PLAN_ONLY" ] || exit 0
 # The warm-up runs the head's gradlew outside any sandbox, so a pull request's author must be one the forge trusts:
 # an outside author's, or one whose association cannot be read, gets none.
 if [ -x "$HEAD_WT/gradlew" ] && [ "$WARM" != no ] && [ -n "$REPO" ] && [ -n "$n" ]; then

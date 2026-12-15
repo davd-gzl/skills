@@ -228,7 +228,11 @@ class PublishWords(GateCase):
         post5, post6 = (f'./scripts/post-review.sh {d} --as-ai' for d in (five, six))
         self.assertEqual(self.posts(post5, every, start5, 'what about the other one?'), 0, 'a round the session started with ai')
         self.assertEqual(self.posts(post6, every, start5, 'hi'), 2, 'a target the session started no round on')
-        for call in ('./skills/scripts/review-start.sh --model m o/r#6', './skills/scripts/review-start.sh --help ai o/r#6',
+        with_harness = starts('./scripts/review-start.sh --model m --harness codex ai o/r#6')
+        self.assertEqual(self.posts(post6, every, with_harness, 'hi'), 0)
+        for call in ('./skills/scripts/review-start.sh --model m o/r#6',
+                     './skills/scripts/review-start.sh --model m --harness ai o/r#6',
+                     './skills/scripts/review-start.sh --model m --harness codex plan ai o/r#6', './skills/scripts/review-start.sh --help ai o/r#6',
                      './skills/scripts/review-start.sh --model m plan ai o/r#6', 'grep -n review-start.sh ai o/r#6 notes.md',
                      'echo ./review-start.sh ai o/r#6', 'cat > x <<EOF\n./review-start.sh ai o/r#6\nEOF',
                      './skills/scripts/not-review-start.sh ai o/r#6', './review-start.sh --model m ai o/r#6 o/r#7'):

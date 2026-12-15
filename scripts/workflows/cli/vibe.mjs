@@ -9,8 +9,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import view from './view.mjs'
 
-export const sandboxAlways = true
-
 export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, say, bin }) {
   const VIEW = view({ A, ROOT, DIRS, OUT, under, inOut, who: 'vibe' })
   // vibe keeps its key in the keyring, which the sandbox hides.

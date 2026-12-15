@@ -422,6 +422,11 @@ const guarantees = rawGuarantees.map(g => {
       || (g.independent !== undefined && typeof g.independent !== 'boolean')) {
     throw new Error('Each guarantee needs a unique lowercase id, statement, repository-relative files and evidence')
   }
+  const proofs = g.formal_proof === undefined ? [] : g.formal_proof
+  if (!Array.isArray(proofs) || proofs.some(p => !p || !['full', 'partial'].includes(p.coverage)
+    || ['tool', 'obligation', 'assumptions'].some(key => typeof p[key] !== 'string' || !p[key].trim()))) {
+    throw new Error(`guarantee ${g.id}: formal_proof needs an array of tool, obligation, assumptions and full or partial coverage`)
+  }
   guaranteeIds.add(g.id)
   const files = [...new Set(g.files)]
   const anchor = files.find(file => PACKED.some(f => f.kind === 'code' && !f.xf && f.bundle.code.includes(file)))
@@ -432,7 +437,8 @@ const guarantees = rawGuarantees.map(g => {
   const second = g.independent ? PACKED.find(f => f.xf && f.bundle.id === finder.bundle.id && f.slot === finder.slot) : null
   if (g.independent && !second) throw new Error(`guarantee ${g.id} needs an independent twin of its owner; enable the second model`)
   const item = { id: g.id, statement: g.statement, evidence: g.evidence, requires_run: g.requires_run ?? true,
-    files, bundles, owner: finder.label, job: finder.job, ...(second ? { second: second.label, second_job: second.job } : {}) }
+    files, bundles, owner: finder.label, job: finder.job, ...(second ? { second: second.label, second_job: second.job } : {}),
+    ...(proofs.length ? { formal_proof: proofs.map(({ tool, obligation, assumptions, coverage }) => ({ tool, obligation, assumptions, coverage })) } : {}) }
   finder.guarantees ||= []
   finder.guarantees.push(item)
   if (second) {
@@ -442,6 +448,9 @@ const guarantees = rawGuarantees.map(g => {
   return item
 })
 const assignedGuarantees = f => f.guarantees || f.independentGuarantees || []
+const proofOptions = g => g.formal_proof?.length
+  ? ` Formal proof options (unrun): ${g.formal_proof.map(p => `${p.tool} (${p.coverage} coverage): ${p.obligation} (assumptions: ${p.assumptions})`).join('; ')}.`
+  : ''
 const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
 const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code' && !f.xf).length > 1 ? 'pair' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
@@ -566,7 +575,7 @@ function finderPrompt(f, opts) {
     A.slice_pack && !own ? `- The slice pack, written once for the round: ${A.slice_pack}. Each changed function whole at the head and the merge base, the removed code, and the callers and callees one hop out; read your files' part first.` : '',
     `- The whole change, for context: ${map}.`,
     files.length ? `- Your files, in risk order, hot first: ${files.join(', ')}.` : '',
-    checks.length ? `- ${f.xf ? 'Read these guarantees independently and report your own evidence.' : 'You own these guarantees.'} Read the listed files across bundle boundaries and include each under walked. Use angle guarantee:<id> for evidence or a candidate about that guarantee. A read can settle a guarantee marked read; cite the relevant source lines under dropped.settled_by. Mark checks that require execution unfinished with the evidence still needed.\n${checks.map(g => `  - guarantee:${g.id}: ${g.statement}. Read ${g.files.join(', ')}. Evidence (${g.requires_run ? 'run' : 'read'}): ${g.evidence}`).join('\n')}` : '',
+    checks.length ? `- ${f.xf ? 'Read these guarantees independently and report your own evidence.' : 'You own these guarantees.'} Read the listed files across bundle boundaries and include each under walked. Use angle guarantee:<id> for evidence or a candidate about that guarantee. A read can settle a guarantee marked read; cite the relevant source lines under dropped.settled_by. Mark checks that require execution unfinished with the evidence still needed.\n${checks.map(g => `  - guarantee:${g.id}: ${g.statement}. Read ${g.files.join(', ')}. Evidence (${g.requires_run ? 'run' : 'read'}): ${g.evidence}${proofOptions(g)}`).join('\n')}` : '',
     f.framing ? `- Your framing: ${f.framing}` : '',
     readsCatalog(f) && ALLOWED('catalog') && mySections.length ? `- What the project's catalog says breaks where your files sit, each a question to ask of the changed code, following its call paths outside the diff too; a candidate one of these lines raised gives that line, word for word, under catalog_line:\n${mySections.map(s => `  - ${sectionName(s)}:\n${(s.lines || []).map(l => `    - ${l}`).join('\n')}`).join('\n')}` : '',
     walksCraft(f) ? `- The craft angle too, per craft.md in your skill's folder, each candidate with angle craft.` : '',
@@ -1017,7 +1026,7 @@ const coveredGuarantees = guarantees.map(g => {
   const secondEvidence = g.second_job && guaranteeEvidence.get(`${g.id}:${g.second_job}`)
   const settled = g.second_job ? ownerEvidence && secondEvidence && `${ownerEvidence} · Independent: ${secondEvidence}` : ownerEvidence
   if (!settled) THIN.push(thinCell({ topic: `guarantee:${g.id}: ${g.statement}`, files: g.files },
-    `Finder ${g.job} (${g.owner}) owns this open check. Evidence needed: ${g.evidence}`))
+    `Finder ${g.job} (${g.owner}) owns this open check. Evidence needed: ${g.evidence}${proofOptions(g)}`))
   return { ...g, status: settled ? 'settled' : 'open', ...(settled ? { settled } : {}) }
 })
 // args.finders_only: the round stops once the finders return, judging nothing, to measure what the finders raise;
@@ -1060,7 +1069,7 @@ const REFLECTING = agent(`${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
 ${coveredGuarantees.length ? `Check these guarantees against the evidence they require. The round handover tracks each open guarantee.
-${coveredGuarantees.map(g => `- guarantee:${g.id} (${g.status}, Finder ${g.job}): ${g.statement}. Files: ${g.files.join(', ')}. Evidence needed: ${g.evidence}.${g.settled ? ` Owner’s evidence: ${g.settled}` : ''}`).join('\n')}
+${coveredGuarantees.map(g => `- guarantee:${g.id} (${g.status}, Finder ${g.job}): ${g.statement}. Files: ${g.files.join(', ')}. Evidence needed: ${g.evidence}${proofOptions(g)}${g.settled ? ` Owner’s evidence: ${g.settled}` : ''}`).join('\n')}
 ` : ''}${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...(REFLECTOR_OPTS || stageOpts('verifier')) })).catch(() => null)
   .then(async r => { if (POLL) await sh(`touch "${DONE}"`); return r })
 // The first wave: the finders' candidates, grouped, judged once the reflector's group.json parses, before its own

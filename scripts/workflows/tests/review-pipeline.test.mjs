@@ -143,7 +143,11 @@ test('a guarantee has one primary owner across bundles and the plan launches no 
   const files = ['store/a.go', 'load/b.go']
   const guarantee = { id: 'reload', statement: 'Loaded state preserves the stored value',
     files, evidence: 'Compare the write and reload paths', requires_run: false, independent: true }
-  const runCheck = { ...guarantee, id: 'restart', requires_run: true, evidence: 'Passing restart test' }
+  const proofs = [
+    { tool: 'Z3', obligation: 'Preserve the object key', assumptions: 'Unique object keys', coverage: 'partial' },
+    { tool: 'tminus', obligation: 'Preserve the value across restart', assumptions: 'Store contract matches the implementation', coverage: 'full' },
+  ]
+  const runCheck = { ...guarantee, id: 'restart', requires_run: true, evidence: 'Passing restart test', formal_proof: proofs }
   const args = nargs({ ...base, guarantees: [guarantee, runCheck] })
   const plan = await go({ ...args, plan_only: true }, ans())
   const owner = plan.result.finders.find(f => f.guarantees)
@@ -153,6 +157,7 @@ test('a guarantee has one primary owner across bundles and the plan launches no 
   assert.equal(owner.slot, 'B')
   assert.equal(owner.xf, false)
   assert.deepEqual(owner.guarantees.map(g => g.bundles), [[1, 2], [1, 2]])
+  assert.deepEqual(owner.guarantees[1].formal_proof, proofs)
   const second = owner.guarantees[0].second
   assert.equal(plan.result.finders.find(f => f.job === owner.guarantees[0].second_job).label, second)
   const run = await go(args, ans({ [second]: {
@@ -171,16 +176,24 @@ test('a guarantee has one primary owner across bundles and the plan launches no 
   assert.match(run.by(owner.label)[0].prompt, /Read store\/a.go, load\/b.go/)
   assert.match(run.by(second)[0].prompt, /Read these guarantees independently/)
   assert.match(run.by(second)[0].prompt, /Evidence \(read\): Compare the write and reload paths/)
+  for (const label of [owner.label, second, 'reflect']) {
+    const prompt = run.by(label)[0].prompt
+    assert.match(prompt, /Formal proof options \(unrun\): Z3 \(partial coverage\): Preserve the object key/)
+    assert.match(prompt, /tminus \(full coverage\): Preserve the value across restart/)
+  }
   assert.deepEqual(run.result.guarantees.map(g => [g.id, g.status]), [['reload', 'settled'], ['restart', 'open']])
+  assert.deepEqual(run.result.guarantees[1].formal_proof, proofs)
   const open = run.result.thin.filter(c => c.unit.startsWith('guarantee:'))
   assert.equal(open.length, 1)
   assert.match(open[0].why, /Evidence needed: Passing restart test/)
+  assert.match(open[0].why, /assumptions: Unique object keys/)
   assert.match(run.by('reflect')[0].prompt, /guarantee:reload \(settled, Finder/)
   const partial = await go(args, ans({ [owner.label]: { candidates: [], unfinished: [], walked: [files[0]],
     dropped: [{ ...SETTLED, file: files[0], angle: 'guarantee:reload' }] } }))
   assert.equal(partial.result.guarantees[0].status, 'open')
   await assert.rejects(go({ ...args, guarantees: [guarantee, guarantee], plan_only: true }, ans()), /unique lowercase id/)
   await assert.rejects(go({ ...args, guarantees: [{ ...guarantee, files: ['absent.go'] }], plan_only: true }, ans()), /needs an anchor/)
+  await assert.rejects(go({ ...args, guarantees: [{ ...runCheck, formal_proof: [{ ...proofs[0], coverage: 'unknown' }] }], plan_only: true }, ans()), /formal_proof needs an array/)
 })
 
 test('zones come first: a catalog section gathers its files across directories, small zones merge, a file no section holds takes its directory', async () => {

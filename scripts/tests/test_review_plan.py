@@ -33,12 +33,15 @@ class Projection(unittest.TestCase):
                 for name in ('load/b.go', 'store/a.go')
             ]}))
             guarantees.write_text(json.dumps([{'id': 'reload', 'statement': 'Stored values survive reload',
-                'files': ['store/a.go', 'load/b.go'], 'evidence': 'A passing reload check'}]))
+                'files': ['store/a.go', 'load/b.go'], 'evidence': 'A passing reload check',
+                'formal_proof': [{'tool': 'Z3', 'coverage': 'partial', 'obligation': 'Value x | y is unchanged',
+                                  'assumptions': 'The key identifies one value'}]}]))
             result = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
                           '--guarantees', str(guarantees))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('| Guarantee | Owner | Independent finder | Bundles | Evidence |', result.stdout)
             self.assertRegex(result.stdout, r'(?m)^\| reload — Stored values survive reload \| Finder 2 .* \| — \| 1, 2 \| A passing reload check \|$')
+            self.assertIn('| reload | Z3 | partial | Value x \\| y is unchanged | The key identifies one value |', result.stdout)
             mixed = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
                          '--guarantees', str(guarantees), '--group', 'Existing bound', '--topic', 'The first limit holds')
             self.assertEqual(mixed.returncode, 0, mixed.stderr)

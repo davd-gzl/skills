@@ -456,6 +456,12 @@ def main():
             second = f'Finder {g["second_job"]} ({cell(g["second"])})' if g.get('second_job') else '—'
             print(f'| {cell(g["id"])} — {cell(g["statement"])} | Finder {g["job"]} ({cell(g["owner"])}) | {second} | '
                   f'{", ".join(map(str, g["bundles"]))} | {cell(g["evidence"])} |')
+        proofs = [(g['id'], proof) for g in owned for proof in g.get('formal_proof', [])]
+        if proofs:
+            print('\n| Guarantee | Formal proof tool | Coverage | Obligation | Assumptions |')
+            print('| --- | --- | --- | --- | --- |')
+            for id_, proof in proofs:
+                print('| ' + ' | '.join(cell(v) for v in (id_, proof['tool'], proof['coverage'], proof['obligation'], proof['assumptions'])) + ' |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:

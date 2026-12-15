@@ -58,7 +58,10 @@ three steps and nothing else:
    step 1 ran. `guarantees` names behaviors that join independently reviewed
    areas, in the format in *Sizing* in `skills/review.md`. Use an empty list
    when there are none. State each guarantee in your own words from the code
-   and list the evidence that would settle it. Return `why` as the report.
+   and list the evidence that would settle it. When formal proof is suitable,
+   name the tool, model assumptions, exact obligation and whether it covers
+   the guarantee or a subclaim under `formal_proof`.
+   Return `why` as the report.
 
 ## The round
 

@@ -4,7 +4,7 @@
 // parallel(), pipeline(), log() and phase() served by `opencode run`, one headless session per stage, by
 // `claude -p` under --harness claude, or by Mistral's `vibe -p` under --harness vibe.
 //
-//   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe]
+//   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness opencode|claude|vibe|codex]
 //        [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache] [--net-wait-min 60]
 //
@@ -18,8 +18,7 @@
 // sh(cmd) runs a shell step in args.head_worktree.
 //
 // Each CLI's environment, sandbox mounts, checks and launch live in cli/<harness>.mjs beside this file, loaded for
-// each CLI the round uses: cli/claude.mjs, cli/opencode.mjs and cli/vibe.mjs; cli/view.mjs is the view the last two
-// show a sandboxed stage on another provider's model.
+// each CLI the round uses. cli/view.mjs is the restricted view for a sandboxed stage on another provider's model.
 //
 // --sandbox runs each stage's CLI inside scripts/agent-sandbox.sh: the internet and nothing listening on this machine,
 // the CLI's own install and login and no GitHub or SSH credential, so git and gh have none to publish with, and the
@@ -63,8 +62,9 @@ const flag = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 
 const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', 'opencode')
-if (!argsPath || argsPath.startsWith('--') || !MODEL || !['opencode', 'claude', 'vibe'].includes(HARNESS)) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness opencode|claude|vibe] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]')
+const SUPPORTED_HARNESSES = ['opencode', 'claude', 'vibe', 'codex']
+if (!argsPath || argsPath.startsWith('--') || !MODEL || !SUPPORTED_HARNESSES.includes(HARNESS)) {
+  console.error(`usage: run-local.mjs <args.json> --model <provider/model> [--harness ${SUPPORTED_HARNESSES.join('|')}] [--sandbox | --keep-transcripts] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]`)
   process.exit(2)
 }
 const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000
@@ -222,7 +222,7 @@ const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSO
 // Each CLI the round uses, set up before the first stage: a module's own checks stop the run here.
 const CLIS = {}
 for (const h of HARNESSES) {
-  if (!['opencode', 'claude', 'vibe'].includes(h)) { console.error(`run-local: no CLI named ${h}; a stage's harness is opencode, claude or vibe`); process.exit(2) }
+  if (!SUPPORTED_HARNESSES.includes(h)) { console.error(`run-local: no CLI named ${h}; expected one of ${SUPPORTED_HARNESSES.join(', ')}`); process.exit(2) }
   // An opencode stage runs with the launching shell's credentials, so it needs the workspace's ask rules to deny.
   if (h === 'opencode' && !fs.existsSync(WS_CONFIG)) { say(`an opencode stage needs ${WS_CONFIG}, whose ask rules it runs denied; none is there`); process.exit(2) }
   const mod = await import(path.join(HERE, 'cli', `${h}.mjs`))
@@ -275,15 +275,17 @@ async function call(h, model, variant, label, body, opts) {
     // Another stage may have found the CLI refused for quota while this one waited.
     if (dead[h]) throw dead[h]
   }
-  const { r, session, text, cost } = res
-  record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code })
+  const { r, session, text, cost, usage, effectiveEffort } = res
+  const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
+  record(label, { model, harness: h, ...(cli.takesEffort ? { effort: opts.effort } : { variant }), cost, session, code: r.code,
+    ...(usage ? { usage } : {}),
+    ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
+    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}) })
   if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
   if (failed) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
+  if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
-  if (!opts.schema) return text
-  const obj = answerJson(text, opts.schema)
-  if (!obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
-  return obj
+  return opts.schema ? obj : text
 }
 
 // SLOTS agents at once, the rest queued, as the harness's own runner holds them.

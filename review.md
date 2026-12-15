@@ -300,7 +300,7 @@ Run the `round assemble` command the run returned, which carries
 | 2 | nothing was written: fix the argument or the file its message names, then run it again |
 | 3 | a disclosure, and nothing was written: per *Disclosures and older defects* |
 
-- Read the `Verdict:` line against the findings: a Warning the change improves on over its base is the one case the tool cannot see, and a surviving Warning against an APPROVE is reconciled before shipping, either its band was wrong and it is a Nit, or the verdict moves.
+- Reconcile `Verdict:` with the findings per `skills/review-judge/calibration.md`. For a band correction, add an entry with `index`, `band` and `reason` to the round's `bands.json` array, then rerun `round assemble`. A `zz-master-<n>.json` verdict settles evidence.
 - A pull request combining several reviewed apart, a backport or a release branch, keeps Criticals and Warnings alone: set `args.combined` true, and every other finding ships `SKIP` with `Not posted: a combined pull request carries its Criticals and Warnings alone`, the reviewer's own applying those fixes alone. This overrides `skills/review-comment.md` where severity never gates a post, and *Own PR* where every fix is applied.
 
 ## The draft
@@ -310,7 +310,7 @@ and `skills/writing-style.md`, each read whole before its first line.
 
 - Read `args.project_rules.master` first where setup wrote it: the project's own draft notes.
 - Each finding carries its evidence in one line, from its `Observed:` line in `claims.md`, and findings rank by that evidence within each band, so a reader sees `confirmed by an end-to-end run` apart from `confirmed by a unit test`.
-- A PLAUSIBLE Critical or Warning posts naming the check still to run, per `skills/review-comment.md`; run that check first where it fits the round, so its row reads CONFIRMED.
+- A PLAUSIBLE finding keeps the check still needed in `findings.md`. Run it where it fits the round and record what it establishes.
 - Everything in `claims.md` above Completeness is the tool's and stays as written; the master replaces the Completeness placeholder with its answers.
 - Write `overview.md` at the slug root per `review/overview.md`.
 

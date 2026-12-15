@@ -179,7 +179,7 @@ Write your verdicts to `<round dir>/verdicts/<agent>.json` as `{"verdicts":
 assemble` joins each to its candidate.
 
 Handed every candidate of a pull request at once, the merger's case, also give
-an overall verdict, APPROVE, NEEDS DISCUSSION or REQUEST CHANGES per `calibration.md`,
+an overall verdict, APPROVE, COMMENT or REQUEST CHANGES per `calibration.md`,
 and one line on whether the design solves the problem the description states.
 
 ## Final message

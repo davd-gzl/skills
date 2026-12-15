@@ -68,18 +68,17 @@ pub const USAGE: &str = "round <subcommand> ...
       block per anchor in posting order, two findings on one file:line sharing its block
       row after row, each header closed with the highest band of its rows as
       ' · <Band>', which is what post-review.sh --list and --band read, and SKIP in
-      front where every row is a PLAUSIBLE Nit, Suggestion or Missing test or an UNVERIFIED
-      row, which no judge ran.
+      front where every row is held, PLAUSIBLE or UNVERIFIED.
       A block whose line no hunk of git diff <base> <sha> covers sits outside the diff, and
       goes under ## Body as a bullet with no anchor; where that diff yields no hunk, a block
       on a file the --risk table does not list does. A block outside the diff that ships SKIP
       keeps its own ## SKIP section. Exit 1 when a row's file:line is not at the head.
-      claims.md opens on a Verdict: line from the Criticals and Warnings a judge settled and did
-      not refute, CONFIRMED or PLAUSIBLE, per review-judge/calibration.md: none outside test code
-      is APPROVE, every one the merge base shares is NEEDS DISCUSSION, any other REQUEST CHANGES;
-      those no judge settled block nothing and are counted at the end of the line, but rule out
-      APPROVE, which reads NEEDS DISCUSSION instead, and a round where no judge settled any
-      reads UNVERIFIED. Every craft Nit past the third, ranked by
+      claims.md opens on a Verdict: line per review-judge/calibration.md. A CONFIRMED Critical
+      or Warning outside test code with a proven branch-added consequence yields REQUEST CHANGES.
+      Inherited and unresolved serious findings yield COMMENT. A round where no judge ran any
+      Critical or Warning reads UNVERIFIED. Optional round-dir bands.json corrects the bands of
+      assembled rows using an array of objects with index, band and reason. It preserves the
+      evidence and state. Every craft Nit past the third, ranked by
       its state and the how: part of its evidence, ships SKIP with its reason. A verdict with
       a how field has its line composed from its how, where, tried, head, base and fix
       fields, in that order, over any evidence string, as the runner does, before any check

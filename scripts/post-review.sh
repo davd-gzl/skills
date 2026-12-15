@@ -101,8 +101,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$DRAFT" ] || { echo "usage: $0 <path-to-comment_<model>.md> [--dry-run] [--as-ai] [--event APPROVE|COMMENT|REQUEST_CHANGES]" >&2; exit 2; }
-# A Critical or a Warning under SKIP is a finding the author never reads; the one reason to keep it is another section carrying it.
-grep -E '^## SKIP .*· (Critical|Warning)[[:space:]]*$' "$DRAFT" 2>/dev/null | sed 's/^/post-review: warning, a skipped finding that blocks: /' >&2 || true
+# Report skipped Criticals and Warnings before filtering the draft.
+grep -E '^## SKIP .*· (Critical|Warning)[[:space:]]*$' "$DRAFT" 2>/dev/null | sed 's/^/post-review: skipped Critical or Warning: /' >&2 || true
 [ $NO_MODEL = 0 ] || [ $AS_AI = 1 ] || { echo "--no-model only changes the --as-ai marker" >&2; exit 2; }
 case "$EVENT_FLAG" in ""|APPROVE|COMMENT|REQUEST_CHANGES) ;; *) echo "--event must be APPROVE, COMMENT or REQUEST_CHANGES: $EVENT_FLAG" >&2; exit 2 ;; esac
 

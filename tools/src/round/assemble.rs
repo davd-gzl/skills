@@ -8,7 +8,7 @@
 //! per tier and an empty Completeness section; and
 //! `findings.md`, one block per anchor in posting order with everything the writer needs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use regex::Regex;
 use std::fs;
 use std::sync::LazyLock;
@@ -631,6 +631,11 @@ fn rows(
         } else {
             v.band.clone()
         };
+        let check = if check.is_empty() && v.state == "PLAUSIBLE" && matches!(band.as_str(), "Critical" | "Warning") {
+            "Run a check of the reported outcome at the head and merge base.".to_string()
+        } else {
+            check
+        };
         out.push(Row {
             index: v.index.unwrap_or(0),
             state: if bare { "UNVERIFIED".to_string() } else { v.state.clone() },
@@ -746,11 +751,40 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
 fn downgrade_unbased(rows: &mut [Row]) {
     for r in rows.iter_mut() {
         let deciding = r.band == "Critical" || r.band == "Warning";
-        if r.state == "CONFIRMED" && deciding && !has_part(&r.observed, "base") {
+        if r.state == "CONFIRMED" && deciding && part(&r.observed, "base").is_empty() {
             r.state = "PLAUSIBLE".to_string();
             r.downgraded = "its judge read CONFIRMED, but the evidence carries no base: part, so no run at the merge base backs it".to_string();
         }
     }
+}
+
+/// A band correction changes presentation and leaves the assembled evidence and state intact.
+fn apply_band_corrections(round: &Path, rows: &mut [Row]) -> Result<(), String> {
+    let path = round.join("bands.json");
+    let error = |reason: &str| format!("{}: {reason}", path.display());
+    let source = match fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(error(&e.to_string())),
+    };
+    let changes: Vec<Value> = serde_json::from_str(&source).map_err(|e| error(&e.to_string()))?;
+    let mut seen = HashSet::new();
+    for change in changes {
+        let index = number(&change, "index");
+        let band = text(&change, "band");
+        let reason = text(&change, "reason");
+        if index == 0 || !BAND_ORDER.contains(&band.as_str()) || reason.is_empty() {
+            return Err(error("each correction needs a positive index, a valid band and a reason"));
+        }
+        if !seen.insert(index) {
+            return Err(error(&format!("duplicate correction for row {index}")));
+        }
+        let row = rows.iter_mut().find(|row| row.index == index)
+            .ok_or_else(|| error(&format!("row {index} does not exist")))?;
+        row.details = format!("{} Band corrected from {} to {band}: {reason}", row.details, row.band).trim_start().to_string();
+        row.band = band;
+    }
+    Ok(())
 }
 
 /// How strong a row's evidence is, for ranking within a band: its state, then the `how` part of
@@ -799,13 +833,34 @@ fn hold_below_warning(rows: &mut [Row]) {
     }
 }
 
-/// The Criticals and Warnings no judge settled, an UNVERIFIED row, a candidate no verdict reached
-/// or one whose verdict `--evidence yes` rejected, counted by band: `1 Critical and 2 Warnings`,
-/// empty where there are none.
-fn unjudged(rows: &[Row]) -> String {
+fn is_test(row: &Row) -> bool {
+    super::risk::kind_of(&row.file, &[]) == super::Kind::Test
+}
+
+fn pending_comparison(row: &Row) -> Option<&'static str> {
+    if !matches!(row.band.as_str(), "Critical" | "Warning") || is_test(row)
+        || (row.state != "CONFIRMED" && (row.state != "PLAUSIBLE" || row.downgraded.is_empty()))
+    {
+        return None;
+    }
+    match (part(&row.observed, "head").is_empty(), part(&row.observed, "base").is_empty(), row.base) {
+        (true, true, _) => Some("Record the check's output at the head and merge base."),
+        (true, false, _) => Some("Record the check's output at the head."),
+        (false, true, _) => Some("Repeat the head check at the merge base."),
+        (false, false, None) => Some("Record whether the merge base shows the same outcome."),
+        (false, false, Some(_)) => None,
+    }
+}
+
+/// Critical and Warning rows with a check still needed, counted by band.
+fn unresolved(rows: &[Row]) -> String {
     let count = |band: &str| {
         rows.iter()
-            .filter(|r| r.band == band && (r.unrun || r.state == "UNVERIFIED"))
+            .filter(|r| {
+                r.band == band
+                    && (r.unrun || matches!(r.state.as_str(), "PLAUSIBLE" | "UNVERIFIED")
+                        || pending_comparison(r).is_some())
+            })
             .count()
     };
     let parts: Vec<String> = [("Critical", "Criticals"), ("Warning", "Warnings")]
@@ -819,16 +874,11 @@ fn unjudged(rows: &[Row]) -> String {
     parts.join(" and ")
 }
 
-/// The round's verdict, per *The verdict* in `review-judge/calibration.md`, from the Criticals and
-/// Warnings a judge settled and did not refute, CONFIRMED or PLAUSIBLE: none outside test code is
-/// APPROVE; every one the merge base shares is NEEDS DISCUSSION, a defect the branch did not
-/// introduce; any other, one the base does not share or no merge-base run settled, is REQUEST
-/// CHANGES. A row no judge settled blocks nothing and is counted at the end of the line, but rules
-/// out APPROVE: with nothing settled blocking, the round is NEEDS DISCUSSION. A round where no
-/// judge settled any, the `ungated` case, is UNVERIFIED.
+/// Only a confirmed Critical or Warning outside test code with a different outcome at the
+/// merge base blocks. Inherited defects and unresolved findings warrant a comment.
 fn round_verdict(rows: &[Row]) -> String {
-    let open = unjudged(rows);
-    let left = if open.is_empty() { String::new() } else { format!(" {open} unjudged.") };
+    let open = unresolved(rows);
+    let left = if open.is_empty() { String::new() } else { format!(" {open} unresolved.") };
     if ungated(rows).is_some() {
         return format!("UNVERIFIED. No judge settled any Critical or Warning.{left}");
     }
@@ -836,21 +886,22 @@ fn round_verdict(rows: &[Row]) -> String {
         if open.is_empty() {
             format!("APPROVE. {why}")
         } else {
-            format!("NEEDS DISCUSSION. No settled Critical or Warning blocks; {open} unjudged.")
+            format!("COMMENT. No proven Critical or Warning blocks; {open} unresolved.")
         }
     };
     let deciding: Vec<&Row> = rows
         .iter()
         .filter(|r| {
             !r.unrun
-                && (r.state == "CONFIRMED" || r.state == "PLAUSIBLE")
+                && r.state == "CONFIRMED"
+                && pending_comparison(r).is_none()
                 && (r.band == "Critical" || r.band == "Warning")
         })
         .collect();
     let in_code: Vec<&Row> = deciding
         .iter()
         .copied()
-        .filter(|r| super::risk::kind_of(&r.file, &[]) != super::Kind::Test)
+        .filter(|r| !is_test(r))
         .collect();
     let named = |r: &Row| format!("row {}, {} at `{}:{}`", r.index, r.band, r.file, r.line);
     if deciding.is_empty() {
@@ -862,18 +913,12 @@ fn round_verdict(rows: &[Row]) -> String {
     }
     let blocking: Vec<String> = in_code
         .iter()
-        .filter(|r| r.base != Some(true))
-        .map(|r| {
-            let why = match r.base {
-                Some(false) => "the merge base behaves differently, so the branch introduces it",
-                _ => "no run shows the merge base shares it",
-            };
-            format!("{}, {why}", named(r))
-        })
+        .filter(|r| r.base == Some(false))
+        .map(|r| format!("{}, the merge base behaves differently, so the branch introduces it", named(r)))
         .collect();
     if blocking.is_empty() {
         let list: Vec<String> = in_code.iter().map(|r| format!("{}, the merge base shares it", named(r))).collect();
-        return format!("NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: {}.{left}", list.join("; "));
+        return format!("COMMENT. Not blocking, defects the branch did not introduce: {}.{left}", list.join("; "));
     }
     format!("REQUEST CHANGES. Blocking: {}.{left}", blocking.join("; "))
 }
@@ -941,15 +986,20 @@ fn block_skips(block: &[&Row]) -> bool {
     block.iter().all(|r| skips(r))
 }
 
-/// Whether a row ships SKIP: a PLAUSIBLE Nit, Suggestion or Missing test, a read that could not
-/// settle it, and an UNVERIFIED one, which no judge ran and the user flips to posted once its
-/// check is run. A Missing test is an absence a grep settles, so an unjudged one may name a test
-/// that exists. A row the craft Nit cap or a combined pull request holds back ships SKIP too.
+fn skip_reason(row: &Row) -> &str {
+    if !row.held.is_empty() {
+        &row.held
+    } else if matches!(row.state.as_str(), "PLAUSIBLE" | "UNVERIFIED") {
+        "the check is still needed to settle this finding"
+    } else if pending_comparison(row).is_some() {
+        "the head and base comparison is incomplete"
+    } else {
+        ""
+    }
+}
+
 fn skips(row: &Row) -> bool {
-    !row.held.is_empty()
-        || row.state == "UNVERIFIED"
-        || (row.state == "PLAUSIBLE"
-            && (row.band == "Nit" || row.band == "Suggestion" || row.band == "Missing test"))
+    !skip_reason(row).is_empty()
 }
 
 /// The sections `claims_md` writes, the old shape's `## Candidates` among them, which a rebuild
@@ -993,12 +1043,15 @@ fn draft_status(round: &Path) -> Option<(HashMap<(String, usize), String>, Strin
 fn draft_cells<'a>(rows: &'a [Row], draft: &Option<(HashMap<(String, usize), String>, String)>) -> HashMap<usize, String> {
     let mut out = HashMap::new();
     for block in blocks(rows) {
-        let first = block[0];
+        let first = block.iter().copied().find(|r| !skips(r)).unwrap_or(block[0]);
         for r in &block {
-            let cell = if r.index != first.index {
+            let cell = if r.index != first.index && skips(r) {
+                "SKIP".to_string()
+            } else if r.index != first.index {
                 format!("with row {}", first.index)
             } else if let Some((map, text)) = draft {
                 match map.get(&(r.file.clone(), r.line)) {
+                    Some(_) if skips(r) => "SKIP".to_string(),
                     Some(s) => s.clone(),
                     None if text.contains(&format!("{}#L{}", r.file, r.line)) || text.contains(&format!("{}:{}", r.file, r.line)) => "Body".to_string(),
                     None => "not in the draft".to_string(),
@@ -1119,8 +1172,8 @@ fn claims_md(
         if !r.downgraded.is_empty() {
             out.push_str(&format!("- Downgraded: {}\n", r.downgraded));
         }
-        if !r.held.is_empty() {
-            out.push_str(&format!("- Not posted: {}\n", r.held));
+        if skips(r) {
+            out.push_str(&format!("- Not posted: {}\n", skip_reason(r)));
         }
     }
     if !dropped.is_empty() {
@@ -1321,7 +1374,7 @@ fn findings_md(
     if !outside.is_empty() {
         out.push_str("\n## Body\n\n");
         for block in outside {
-            let r = block[0];
+            let r = block.iter().copied().find(|r| !skips(r)).unwrap_or(block[0]);
             out.push_str(&format!(
                 "- {}: {}:{}{}, outside the diff, so no anchor\n",
                 r.band, r.file, r.line, link(r)
@@ -1332,7 +1385,7 @@ fn findings_md(
         }
     }
     for block in blocks.iter().filter(section) {
-        let r = block[0];
+        let r = block.iter().copied().find(|r| !skips(r)).unwrap_or(block[0]);
         let skip = if block_skips(block) { "SKIP " } else { "" };
         let link = link(r);
         // The band closes the header, which is what ./scripts/post-review.sh --list and --band read:
@@ -1375,8 +1428,8 @@ fn row_fields(out: &mut String, r: &Row, indent: &str) {
     if !r.downgraded.is_empty() {
         out.push_str(&format!("{indent}Downgraded: {}\n", r.downgraded));
     }
-    if !r.held.is_empty() {
-        out.push_str(&format!("{indent}Not posted: {}\n", r.held));
+    if skips(r) {
+        out.push_str(&format!("{indent}Not posted: {}\n", skip_reason(r)));
     }
 }
 
@@ -1595,7 +1648,7 @@ fn strip_local_paths(cands: &mut [Candidate], verdicts: &mut [Verdict], dropped:
 /// as theirs to fix, and a row no run decided is one they cannot act on.
 fn unsettled(rows: &[Row]) -> Vec<String> {
     rows.iter()
-        .filter(|r| r.state == "PLAUSIBLE" || r.state == "UNVERIFIED")
+        .filter(|r| r.state == "PLAUSIBLE" || r.state == "UNVERIFIED" || pending_comparison(r).is_some())
         .map(|r| {
             format!(
                 "#{} {} {} {}:{}, run its check until it reads CONFIRMED or REFUTED",
@@ -1712,6 +1765,16 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     number_rows(&mut rows);
     if evidence {
         downgrade_unbased(&mut rows);
+    }
+    apply_band_corrections(round, &mut rows)?;
+    for row in &mut rows {
+        if let Some(check) = pending_comparison(row) {
+            row.check = if row.check.is_empty() {
+                check.to_string()
+            } else {
+                format!("{}; {check}", row.check)
+            };
+        }
     }
     cap_craft_nits(&mut rows);
     if flag(&opts, "combined") {
@@ -1945,7 +2008,7 @@ mod tests {
         fs::write(
             round.join("verdicts/big-1.json"),
             r#"{"verdicts": [
-                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 12, "tldr": "a zero TTL never expires", "details": "The clamp is missing. Fix: clamp at the setter.", "evidence": "go test -run TestTTL: FAIL, entry alive at 5m", "repro_path": "tests/01-ttl.go", "base_behaves_the_same": false, "refuted_by": ""}
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 12, "tldr": "a zero TTL never expires", "details": "The clamp is missing. Fix: clamp at the setter.", "evidence": "head: go test -run TestTTL: FAIL, entry alive at 5m; base: PASS", "repro_path": "tests/01-ttl.go", "base_behaves_the_same": false, "refuted_by": ""}
               ]}"#,
         )
         .unwrap();
@@ -2039,13 +2102,13 @@ mod tests {
         let (round, _) = fixture("mechanism");
         fs::write(
             round.join("verdicts/big-1.json"),
-            r#"{"verdicts": [{"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 12, "tldr": "a zero TTL never expires", "evidence": "TestTTL: FAIL", "verify_by": "go test -run 'A|B'", "mechanism": "ttl-clamp"}]}"#,
+            r#"{"verdicts": [{"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 12, "tldr": "a zero TTL never expires", "evidence": "head: TestTTL: FAIL; base: PASS", "verify_by": "go test -run 'A|B'", "mechanism": "ttl-clamp", "base_behaves_the_same": false}]}"#,
         )
         .unwrap();
         let (_, claims, _) = run_on(&round, &[]);
         assert!(claims.contains("| Tier | Mechanism |\n"), "{claims}");
         assert!(claims.contains("| 1 | CONFIRMED | Warning | pkg/a.go:12 | go test -run 'A\\|B' |  | ttl-clamp |\n"), "{claims}");
-        assert!(claims.contains("- Observed: TestTTL: FAIL\n"), "{claims}");
+        assert!(claims.contains("- Observed: head: TestTTL: FAIL; base: PASS\n"), "{claims}");
         assert!(claims.contains("| UNVERIFIED | Nit | pkg/b.go:4 | grep -n 'err' pkg/b.go |  |  |\n"), "a row no judge ran names no mechanism: {claims}");
         let blocking = super::super::blocking_rows(&claims).unwrap();
         assert_eq!(blocking.len(), 1, "{blocking:?}");
@@ -2115,7 +2178,7 @@ mod tests {
         assert_eq!(code, 0);
         assert!(
             claims.contains("| 1 | CONFIRMED | Warning | pkg/a.go:12 | go test ./pkg -run TestTTL \\| mutate TTL to 0 |  |")
-                && claims.contains("- Observed: go test -run TestTTL: FAIL, entry alive at 5m\n- Test: [`tests/01-ttl.go`](tests/01-ttl.go)\n"),
+                && claims.contains("- Observed: head: go test -run TestTTL: FAIL, entry alive at 5m; base: PASS\n- Test: [`tests/01-ttl.go`](tests/01-ttl.go)\n"),
             "{claims}"
         );
     }
@@ -2190,7 +2253,7 @@ mod tests {
             "{claims}"
         );
         assert!(!claims.contains("pkg/a.go:40 | grep"), "{claims}");
-        assert!(findings.contains("## pkg/b.go:2 · Warning\nState: PLAUSIBLE, band: Warning, angle: critic, on the finder's read only\nTL;DR: nothing covers the empty case\nCheck: go test -run TestEmpty\n"), "{findings}");
+        assert!(findings.contains("## SKIP pkg/b.go:2 · Warning\nState: PLAUSIBLE, band: Warning, angle: critic, on the finder's read only\nTL;DR: nothing covers the empty case\nCheck: go test -run TestEmpty\n"), "{findings}");
     }
 
     #[test]
@@ -2277,13 +2340,13 @@ mod tests {
         .unwrap();
         fs::write(
             round.join("verdicts/judge.json"),
-            r#"{"verdicts": [{"index": 2, "state": "CONFIRMED", "band": "Warning", "file": "pkg/pool.go", "line": 228, "tldr": "off by one", "evidence": "TestBound: FAIL"}]}"#,
+            r#"{"verdicts": [{"index": 2, "state": "CONFIRMED", "band": "Warning", "file": "pkg/pool.go", "line": 228, "tldr": "off by one", "evidence": "head: TestBound: FAIL; base: PASS", "base_behaves_the_same": false}]}"#,
         )
         .unwrap();
         let (code, claims, _) = run_on(&round, &[]);
         assert_eq!(code, 0, "{claims}");
         assert!(claims.contains("| 2 | CONFIRMED | Warning | pkg/pool.go:228 | go test -run TestBound |"), "{claims}");
-        assert!(claims.contains("- Observed: TestBound: FAIL\n"), "{claims}");
+        assert!(claims.contains("- Observed: head: TestBound: FAIL; base: PASS\n"), "{claims}");
         assert!(claims.contains("| UNVERIFIED | Suggestion | pkg/pool.go:227 | apply the rename patch |"), "{claims}");
     }
 
@@ -2310,7 +2373,7 @@ mod tests {
         fs::write(
             round.join("verdicts/judge.json"),
             r#"{"verdicts": [
-                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/render.go", "line": 96, "tldr": "quadratic", "evidence": "TestQuadratic: FAIL"},
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/render.go", "line": 96, "tldr": "quadratic", "evidence": "head: TestQuadratic: FAIL; base: PASS", "base_behaves_the_same": false},
                 {"index": 2, "state": "REFUTED", "band": "Warning", "file": "pkg/render.go", "line": 96, "tldr": "toml fence", "refuted_by": "TestFenceToml: PASS"}
               ]}"#,
         )
@@ -2321,7 +2384,7 @@ mod tests {
         assert_eq!(rows.len(), 2, "{claims}");
         assert!(claims.contains("| 1 | CONFIRMED | Warning | pkg/render.go:96 | go test -run TestQuadratic |"), "{claims}");
         assert!(claims.contains("| 2 | REFUTED | Warning | pkg/render.go:96 | go test -run TestFenceToml |"), "{claims}");
-        assert!(claims.contains("- Observed: TestQuadratic: FAIL\n") && claims.contains("- Refuted by: TestFenceToml: PASS\n"), "{claims}");
+        assert!(claims.contains("- Observed: head: TestQuadratic: FAIL; base: PASS\n") && claims.contains("- Refuted by: TestFenceToml: PASS\n"), "{claims}");
     }
 
     #[test]
@@ -2359,7 +2422,7 @@ mod tests {
         fs::write(
             round.join("verdicts/judge.json"),
             r#"{"verdicts": [
-                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/team.go", "line": 87, "tldr": "accepted", "evidence": "TestUpper: FAIL"},
+                {"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/team.go", "line": 87, "tldr": "accepted", "evidence": "head: TestUpper: FAIL; base: PASS", "base_behaves_the_same": false},
                 {"index": 2, "state": "CONFIRMED", "band": "Nit", "file": "pkg/team.go", "line": 87, "tldr": "locked", "evidence": "TestTransfer: FAIL"},
                 {"index": 3, "state": "CONFIRMED", "band": "Nit", "file": "pkg/render.go", "line": 12, "tldr": "dropped", "evidence": "TestPicker: FAIL"}
               ]}"#,
@@ -2369,7 +2432,7 @@ mod tests {
         assert_eq!(code, 0, "{findings}");
         assert_eq!(claims.matches("| pkg/team.go:87 |").count(), 2, "{claims}");
         assert_eq!(findings.matches("## pkg/team.go:87").count(), 1, "{findings}");
-        assert!(findings.contains("## pkg/team.go:87 · Warning\nState: CONFIRMED, band: Warning, angle: lines\nTL;DR: accepted\nCheck: go test -run TestUpper\nEvidence: TestUpper: FAIL\nState: CONFIRMED, band: Nit, angle: reach\nTL;DR: locked\n"), "{findings}");
+        assert!(findings.contains("## pkg/team.go:87 · Warning\nState: CONFIRMED, band: Warning, angle: lines\nTL;DR: accepted\nCheck: go test -run TestUpper\nEvidence: head: TestUpper: FAIL; base: PASS\nState: CONFIRMED, band: Nit, angle: reach\nTL;DR: locked\n"), "{findings}");
         assert!(findings.starts_with("# Findings in posting order, from round assemble: 3 findings under 2 anchors, of which 2 to post, 0 SKIP;"), "two findings share pkg/team.go:87: {findings}");
     }
 
@@ -2378,7 +2441,7 @@ mod tests {
         let (round, _) = fixture("outside-diff");
         fs::write(
             round.join("verdicts/outside.json"),
-            r#"{"verdicts": [{"index": 7, "state": "CONFIRMED", "band": "Warning", "file": "locales/en/settings.json", "line": 25, "tldr": "the label still names the old setting", "evidence": "grep: one hit"}]}"#,
+            r#"{"verdicts": [{"index": 7, "state": "CONFIRMED", "band": "Warning", "file": "locales/en/settings.json", "line": 25, "tldr": "the label still names the old setting", "evidence": "head: old label displayed; base: correct label displayed", "base_behaves_the_same": false}]}"#,
         )
         .unwrap();
         let risk = round.join("risk.json");
@@ -2485,7 +2548,7 @@ mod tests {
         )
         .unwrap();
         let (_, claims, findings) = run_on(&round, &[]);
-        assert!(claims.contains("| 5 | CONFIRMED | Warning | chart/values.yaml:336 | grep -rn oldKey over the chart; helm template not run, no helm on this host |"), "{claims}");
+        assert!(claims.contains("| 5 | CONFIRMED | Warning | chart/values.yaml:336 | grep -rn oldKey over the chart; helm template not run, no helm on this host; Record the check's output at the head and merge base. |"), "{claims}");
         assert!(claims.contains("- Observed: grep: no hit at the head\n"), "{claims}");
         assert!(!findings.contains("Check: helm template"), "{findings}");
     }
@@ -2576,7 +2639,7 @@ mod tests {
             file: file.into(),
             line: 5,
             check: String::new(),
-            observed: String::new(),
+            observed: "head: FAIL; base: PASS".into(),
             artifact: String::new(),
             tier: String::new(),
             angle: String::new(),
@@ -2600,13 +2663,13 @@ mod tests {
         let shared = row(4, "Warning", "pkg/a.go", "CONFIRMED", Some(true));
         assert_eq!(
             round_verdict(&[in_test.clone(), shared.clone()]),
-            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it."
+            "COMMENT. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it."
         );
         let caused = row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false));
         let no_base = row(6, "Warning", "pkg/b.go", "PLAUSIBLE", None);
         assert_eq!(
             round_verdict(&[shared.clone(), caused, no_base]),
-            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it; row 6, Warning at `pkg/b.go:5`, no run shows the merge base shares it."
+            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it. 1 Warning unresolved."
         );
         // A row no judge settled decides nothing and is counted instead: an UNVERIFIED verdict, a
         // candidate no verdict reached.
@@ -2615,29 +2678,29 @@ mod tests {
         let unrun_critical = Row { unrun: true, ..row(9, "Critical", "pkg/c.go", "PLAUSIBLE", None) };
         assert_eq!(
             round_verdict(&[shared.clone(), refused.clone(), unrun.clone(), unrun_critical.clone()]),
-            "NEEDS DISCUSSION. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unjudged."
+            "COMMENT. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unresolved."
         );
         // An unjudged one blocks nothing but rules out APPROVE.
         assert_eq!(
             round_verdict(&[nit.clone(), refuted.clone(), refused.clone()]),
-            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+            "COMMENT. No proven Critical or Warning blocks; 1 Warning unresolved."
         );
         assert_eq!(
             round_verdict(&[in_test.clone(), refused.clone()]),
-            "NEEDS DISCUSSION. No settled Critical or Warning blocks; 1 Warning unjudged."
+            "COMMENT. No proven Critical or Warning blocks; 1 Warning unresolved."
         );
         assert_eq!(
             round_verdict(&[row(5, "Critical", "pkg/b.go", "CONFIRMED", Some(false)), refused.clone()]),
-            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it. 1 Warning unjudged."
+            "REQUEST CHANGES. Blocking: row 5, Critical at `pkg/b.go:5`, the merge base behaves differently, so the branch introduces it. 1 Warning unresolved."
         );
         // No judge settled any: the runner's ungated case.
         assert_eq!(
             round_verdict(&[nit.clone(), unrun, unrun_critical]),
-            "UNVERIFIED. No judge settled any Critical or Warning. 1 Critical and 1 Warning unjudged."
+            "UNVERIFIED. No judge settled any Critical or Warning. 1 Critical and 1 Warning unresolved."
         );
         // The line post-review.sh reads the verdict from.
         let read = Regex::new(r"^Verdict:\s*([A-Z][A-Z ]*[A-Z])").unwrap();
-        for (rows, word) in [(vec![nit], "APPROVE"), (vec![shared], "NEEDS DISCUSSION")] {
+        for (rows, word) in [(vec![nit], "APPROVE"), (vec![shared], "COMMENT")] {
             let line = format!("Verdict: {}", round_verdict(&rows));
             assert_eq!(&read.captures(&line).unwrap()[1], word);
         }
@@ -2736,7 +2799,7 @@ mod tests {
         assert!(claims.contains("| 3 | UNVERIFIED | Nit | pkg/a.go:30 |"), "fields without where are rejected like a string: {claims}");
         assert!(claims.contains("| 4 | CONFIRMED | Warning | pkg/a.go:40 |"), "{claims}");
         assert!(claims.contains("- Observed: how: unit test run; where: head and merge base; who: 1 of 1 judges; head: FAIL; base: FAIL\n"), "the fields win over a hand-written string that would fail the parse: {claims}");
-        assert!(claims.contains("Verdict: REQUEST CHANGES. Blocking: row 1, Warning"), "{claims}");
+        assert!(claims.contains("Verdict: REQUEST CHANGES. Blocking: row 2, Critical"), "{claims}");
     }
 
     #[test]
@@ -2752,7 +2815,7 @@ mod tests {
         assert_eq!(code, 1, "{claims}");
         assert!(claims.contains("| 4 | UNVERIFIED | Warning | pkg/z.go:7 | go test -run TestWrite |"), "{claims}");
         assert!(claims.contains("- Observed: not used: the verdict's evidence lacks how: or where:, so it was rejected; judge it again\n"), "{claims}");
-        assert!(claims.contains("Verdict: UNVERIFIED. No judge settled any Critical or Warning. 1 Warning unjudged.\n"), "{claims}");
+        assert!(claims.contains("Verdict: UNVERIFIED. No judge settled any Critical or Warning. 1 Warning unresolved.\n"), "{claims}");
         assert!(findings.contains("## SKIP pkg/z.go:7 · Warning\n"), "{findings}");
     }
 
@@ -2772,11 +2835,53 @@ mod tests {
         let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
         assert_eq!(code, 0, "{claims}");
         assert!(claims.contains("| 1 | PLAUSIBLE | Warning | pkg/a.go:10 |"), "{claims}");
+        assert!(findings.contains("## SKIP pkg/a.go:10 · Warning\n"), "{findings}");
+        assert!(findings.contains("Check: Repeat the head check at the merge base.\n"), "{findings}");
         assert!(claims.contains("- Downgraded: its judge read CONFIRMED, but the evidence carries no base: part, so no run at the merge base backs it\n"), "{claims}");
         assert!(findings.contains("State: PLAUSIBLE, band: Warning"), "{findings}");
         assert!(claims.contains("| 2 | CONFIRMED | Critical | pkg/a.go:20 |"), "{claims}");
         assert!(claims.contains("| 3 | CONFIRMED | Nit | pkg/a.go:30 |"), "a Nit needs no base run: {claims}");
         assert_eq!(claims.matches("- Downgraded:").count(), 1, "{claims}");
+    }
+
+    #[test]
+    fn a_band_correction_leaves_a_judge_disagreement_plausible() {
+        let round = round_of(
+            "band-correction",
+            &[],
+            &[
+                ("judge-g1.json", r#"{"verdicts":[{"index":1,"file":"pkg/a.go","line":10,"state":"CONFIRMED","band":"Warning","how":"unit test","where":"head and merge base","head":"FAIL","base":"PASS","base_behaves_the_same":false,"verify_by":"go test -run TestTTL"}]}"#),
+                ("second-judge-g1.json", r#"{"verdicts":[{"index":1,"file":"pkg/a.go","line":10,"state":"REFUTED","band":"Warning","how":"read","where":"head only","refuted_by":"pkg/a.go:8 guards the interval"}]}"#),
+            ],
+        );
+        let (code, claims, _) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 0, "{claims}");
+        assert!(claims.contains("Verdict: COMMENT. No proven Critical or Warning blocks; 1 Warning unresolved."), "{claims}");
+
+        fs::write(round.join("bands.json"), r#"[{"index":1,"band":"Nit","reason":"Recovery only takes a refresh"}]"#).unwrap();
+        let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 0, "{claims}");
+        assert!(claims.contains("| 1 | PLAUSIBLE | Nit |"), "{claims}");
+        assert!(findings.contains("## SKIP pkg/a.go:10 · Nit\n"), "{findings}");
+        assert!(findings.contains("Check: go test -run TestTTL\n"), "{findings}");
+        assert!(findings.contains("Band corrected from Warning to Nit: Recovery only takes a refresh"), "{findings}");
+        assert!(findings.contains("the first reads CONFIRMED, the second-family judge REFUTED"), "{findings}");
+    }
+
+    #[test]
+    fn an_upgraded_band_preserves_the_state_but_needs_comparison_to_block() {
+        let round = round_of(
+            "band-upgrade",
+            &[],
+            &[("judge-g1.json", r#"{"verdicts":[{"index":1,"file":"pkg/a.go","line":10,"state":"CONFIRMED","band":"Nit","how":"read","where":"head only","verify_by":"go test -run TestTTL"}]}"#)],
+        );
+        fs::write(round.join("bands.json"), r#"[{"index":1,"band":"Warning","reason":"The value controls retries"}]"#).unwrap();
+        let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 0, "{claims}");
+        assert!(claims.contains("Verdict: COMMENT. No proven Critical or Warning blocks; 1 Warning unresolved."), "{claims}");
+        assert!(claims.contains("| 1 | CONFIRMED | Warning |"), "{claims}");
+        assert!(findings.contains("## SKIP pkg/a.go:10 · Warning\n"), "{findings}");
+        assert!(findings.contains("Check: go test -run TestTTL; Record the check's output at the head and merge base.\n"), "{findings}");
     }
 
     #[test]

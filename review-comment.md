@@ -27,7 +27,7 @@ Format:
 ```markdown
 # Review: [#<number>](https://github.com/<repo>/pull/<number>)
 Event: APPROVE | REQUEST_CHANGES | COMMENT
-Verdict: APPROVE | REQUEST CHANGES | NEEDS DISCUSSION | CLOSE, then one sentence naming the open concerns
+Verdict: APPROVE | REQUEST CHANGES | COMMENT | CLOSE, then one sentence naming the open concerns
 Model: <model>, <preset> review <— light, standard or heavy, the preset the round ran under>
 Commit: <short-sha> (latest, or stale — +N commits since)
 Overview: [overview](../overview.md)
@@ -55,7 +55,7 @@ Round: <n>. <the round note, re-review rounds only>
 - Under the summary, the Body has two jobs: cross-cutting synthesis the per-line comments cannot carry, and every finding no single line owns, as a list per *Posted comments* in `skills/writing-style.md`. Below the list goes the clip showing the feature doing what the bullets say. A paragraph there is a finding that should have been anchored.
 - Every demonstrative in a finding naming an edit points at its anchor. This timer, this map, this call carrying a link somewhere else is the tell: the sentence wanted a second anchor.
 - **Never pin a line the finding does not want changed.** Anchor a finding naming an edit on the line that gets edited. Where that line sits outside the diff the finding has no anchor at all, and it goes in the Body as a bullet carrying its own links, never on the nearest changed line.
-- The Body is about the branch, never about the review. Two shapes fail it: the imperative, `Read the caption path`, homework for the author who wrote that path, and the report, `This looked at the three token routes`, the reviewer's afternoon. The tell: neither asserts anything that can be wrong. Write the problem no line owns, or the one property the anchored comments cannot carry between them.
+- The Body gives the author the consequence, the conditions and the evidence needed to act. Keep judge, sandbox and retry logistics in `claims.md` or the retro. If a check could not run and the missing result affects the conclusion, name the missing check and what it would settle.
 - On a security fix, an advisory or an embargoed repository, post only what changes behaviour, the fix's coverage or the verdict. A Nit on a test's wording, a comment, a count or a name ships `SKIP`. A Missing test there counts as coverage only where the mutation it catches reopens the bound the fix closes; one pinning a boundary no deployment reaches, a size its application caps far below, ships `SKIP` too, with the cap and its command on the `Not posted:` line.
 - Post every finding the author should act on, and open with the one that changes what they do next. An action is a fix, a decision or an answer, and severity never gates it: a Nit naming a concrete problem gets its own section. Never drop a real finding to make the review shorter; shorten the finding instead.
 - **Every finding gets a section here, and the ones that will not go out get `SKIP`.** Draft each skipped finding as `## SKIP <path>:<line>` with the text a posted section would carry, closed by one line, `Not posted: <reason>`, as its own paragraph with a blank line above it, so un-SKIPping is the whole decision. `SKIP` covers what needs no action from the author, a check CI already reports, a cosmetic nit no enabled linter enforces, and a finding about a code comment's own wording. Every finding about the changelog ships `SKIP` too, a missing or misplaced entry included, and never becomes a Body bullet.
@@ -74,9 +74,9 @@ Round: <n>. <the round note, re-review rounds only>
 
 ### General rules
 
-- A PLAUSIBLE Warning names the check still to run as a statement, never a question; a PLAUSIBLE Nit or Suggestion ships `SKIP`.
+- A PLAUSIBLE finding stays `SKIP` with its pending check. When it matters to the conclusion, the summary states what the check would establish.
 - Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
-- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, NEEDS DISCUSSION and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
+- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
 - Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself; the body's `## Review`, per `skills/pr-body.md`, names only the one to three that cost most. What the diff read back turns up goes in the change's `plan.md`.
 - Two defects where fixing one leaves the other are two sections, never one clause. The test is the author's next edit: if applying the first still ships the second, the second has its own anchor.
 - Order findings by what the reader needs first: the one that makes the others legible leads, whatever its band, then Critical, Warning, Missing test, Nit, Suggestion; file order within a band.
@@ -171,7 +171,7 @@ Verify each line before handing over:
 5. `./scripts/prose-check.py <draft>` counts the sentences per section, its `**Proposed fix:**` line out of every count, the code names per sentence, the Body's lines and the sentences of the `Verdict:` line: a hit is rewritten in plain words, naming only the symbols the claim needs. A row kept on purpose is acknowledged by a line above the draft's first section, which never posts, quoting the row's last line, `<!-- prose-check: <that line> -->`: `scripts/post-review.sh` refuses a draft holding a row neither fixed nor acknowledged. Each section carries one distinct problem. Count the `<details>` blocks too, and delete the one attached to a merge conflict or to anything the author confirms by opening the app.
 6. No verdict restating the `Event:` line outside the opening summary, no bold but the `Proposed fix:` label, no imported emphasis caps, every `skills/writing-style.md` rule holds.
 7. Every `Suggestion:` was applied in a worktree and run both ways, the case the finding is about and the case the current code already handles. Run the path carrying no user action: the page load, the reconnect, the re-render. The current code guards that path and the finding is about the path with a click in it, so a fix that drops the guard becomes the bug it was written against. Name every result in `claims.md`.
-8. Every finding names the set it holds for, and the band follows the size of that set. One example value standing in for the set understates both: "a French browser" where every non-English browser fails is a Critical wearing a Warning's clothes.
+8. Every finding names the affected set. Check its consequence and band against `skills/review-judge/calibration.md`.
 9. Open every link and read the lines it lands on: each must contain the number, symbol, or behavior claimed. `./scripts/round links` proves that every link resolves at the pinned ref and that its range fits the file; the claim on the lines is read.
 10. Re-run every claim against the tree before the draft is shown, including the ones carried from an earlier revision. Print the code beside the sentence.
 

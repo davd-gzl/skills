@@ -244,7 +244,8 @@ fn run(args: &[String]) -> Result<Vec<Hit>, String> {
 /// word the table does not name.
 fn default_event(verdict: &str) -> Option<&'static str> {
     let v = verdict.trim().to_uppercase().replace('_', " ");
-    [("APPROVE", "APPROVE"), ("REQUEST CHANGES", "REQUEST_CHANGES"), ("NEEDS DISCUSSION", "COMMENT"), ("CLOSE", "COMMENT"), ("COMMENT", "COMMENT")]
+    // Earlier drafts used NEEDS DISCUSSION for the COMMENT verdict.
+    [("APPROVE", "APPROVE"), ("REQUEST CHANGES", "REQUEST_CHANGES"), ("COMMENT", "COMMENT"), ("CLOSE", "COMMENT"), ("NEEDS DISCUSSION", "COMMENT")]
         .into_iter()
         .find(|(word, _)| v.starts_with(word))
         .map(|(_, event)| event)
@@ -580,7 +581,7 @@ mod tests {
     fn a_clean_draft_has_no_hits() {
         let round = round_with(
             "check-clean",
-            "# Review: [#1](https://x/pull/1)\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION, the clamp.\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\nThe clamp is missing.\n\n```go\n// a — dash in code is fine?\n```\n",
+            "# Review: [#1](https://x/pull/1)\nEvent: COMMENT\nVerdict: COMMENT, the clamp.\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\nThe clamp is missing.\n\n```go\n// a — dash in code is fine?\n```\n",
             "# Subject\n\nWhat it is for.\n\n## TLDR\n",
         );
         assert_eq!(check_cmd(&[round.display().to_string()]), 0);
@@ -679,6 +680,12 @@ mod tests {
         assert_eq!(check_cmd(&[round.display().to_string()]), 1);
         let table = fs::read_to_string(round.join("check.md")).unwrap();
         assert!(table.contains("| overview.md | 1 | overview without its ## TLDR section |"), "{table}");
+    }
+
+    #[test]
+    fn comment_and_its_legacy_verdict_have_the_same_event() {
+        assert_eq!(default_event("COMMENT. One follow-up."), Some("COMMENT"));
+        assert_eq!(default_event("NEEDS DISCUSSION. One follow-up."), Some("COMMENT"));
     }
 
     #[test]

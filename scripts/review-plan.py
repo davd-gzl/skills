@@ -403,8 +403,8 @@ def main():
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
-    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Effort | Second judge | Framing | Temperature | Split target |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for k, p in enumerate(packing, 1):
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
         second = '' if p.get('second_judge') is None else 'yes' if p['second_judge'] else 'no'
@@ -412,7 +412,7 @@ def main():
         model = target.get('model') or 'session'
         cli = target['harness'] or 'resolved at launch'
         print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
-              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} |')
+              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} | {p.get("temperature") or ""} | {p.get("line_limit") or ""} |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -421,7 +421,9 @@ def main():
         nxf = len(xfs)
         sj = xf and any(p.get('second_judge') for p in packing)
         cut = ', '.join(f'{s} on bundle {b}' for b, p in bundles.items() for s in p.get('cut') or [])
-        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} hot, '
+        cap = bundle_cap(cfg.get('finder', {}))
+        reported_size = max(max(p.get('line_limit') or cap, p['lines']) for p in bundles.values())
+        print(f'\nBundles: {len(bundles)} of at most {reported_size} lines of code, {crit} hot, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A hot bundle\'s finder also takes the bound angle'
               + (f', each finder over a bundle has a twin on {xf}' if nxf else '')
               + (f', {xf} judges each hot batch a second time' if sj else '')
@@ -542,7 +544,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     # Each code finder carries its bundle's map row: its zones, its label, its effort and whether a second judge follows.
     bundles = {b['id']: b for b in got.get('bundles', [])}
     # The bundle's label goes under tag, since a finder's own label is its name.
-    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut')}
+    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut', 'temperature', 'line_limit')}
     # The runtime describes each finder's launch; older runners expose a shared effort on bundles.
     effort = next((b.get('effort') for b in bundles.values()), None)
     packing = [{**f, **row(f), 'effort': (f.get('launch') or {}).get('effort') or row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}

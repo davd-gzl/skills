@@ -224,8 +224,9 @@ const byRisk = files => files.slice().sort((x, y) => (TIER_RANK[tierOf(x)] ?? 2)
 // The bundles, per Sizing in skills/review.md, cut by rule and never by an agent: the changed code files grouped by
 // zone, merged in the catalog's order, then directories in path order, until the next zone would pass
 // finder.bundle_lines, 400, or where it maps model ids to line counts, the count of the finder stage's model, else its
-// default key, times the importance preset's finder.bundle_scale; a change under it is one bundle, a zone over it splits
-// by directory and a directory over it by file. Tests, docs and config ride with the bundle whose code shares the
+// default key, times the importance preset's finder.bundle_scale. Cold code can use the full base size; warm code
+// can use at least the standard size. A change under the preset target stays together. Oversized zones split by
+// directory, then file. Tests, docs and config ride with the bundle whose code shares the
 // longest directory with them and never count. A bundle is critical, labelled hot, where it holds a file the risk
 // table ranks hot, round risk's critical paths among them, or the change sits on a critical path, args.critical_path.
 // The changed files and their lines are the risk table's, args.file_lines.
@@ -239,36 +240,51 @@ const sectionOf = f => SECTIONS.find(s => (s.files || []).includes(f))
 const zoneOf = f => { const s = sectionOf(f); return s ? sectionName(s) : dirOf(f) || 'root' }
 const sizeOf = fs => fs.reduce((m, f) => m + linesOfFile(f), 0)
 const groupBy = (fs, key) => [...new Set(fs.map(key))].map(k => fs.filter(f => key(f) === k))
+const lineLimitOf = f => {
+  const tier = tierOf(f)
+  if (tier === 'cold') return Math.max(BUNDLE_LINES, BASE_LINES)
+  if (tier === 'warm') return Math.max(BUNDLE_LINES, Math.round(BASE_LINES / 2))
+  return BUNDLE_LINES
+}
 function cutBundles() {
   const code = DIFF_FILES.filter(isCode).sort()
-  let groups = []
-  if (sizeOf(code) <= BUNDLE_LINES) groups = [code]
-  else {
-    // The section zones in the catalog's order, then the directory zones in path order.
-    const rank = fs => { const s = sectionOf(fs[0]); return s ? SECTIONS.indexOf(s) : SECTIONS.length }
-    const zones = groupBy(code, f => (sectionOf(f) ? 's:' : 'd:') + zoneOf(f)).sort((x, y) => rank(x) - rank(y))
-    let cur = [], n = 0
-    const close = () => { if (cur.length) groups.push(cur); cur = []; n = 0 }
-    const add = fs => { if (n + sizeOf(fs) > BUNDLE_LINES) close(); cur.push(...fs); n += sizeOf(fs) }
-    for (const z of zones) {
-      if (sizeOf(z) <= BUNDLE_LINES) { add(z); continue }
-      // A zone over the size splits by directory, each piece merging with its neighbours as a small zone does.
-      for (const d of groupBy(z, dirOf)) {
-        if (sizeOf(d) <= BUNDLE_LINES) { add(d); continue }
-        for (const f of d) add([f])
-      }
-    }
-    close()
+  const bundles = []
+  const addBundle = (files, line_limit) => {
+    // Keep a small related focus with a stricter bundle when it fits without widening that bundle.
+    const earlier = bundles.find(b => b.line_limit < line_limit && sizeOf(b.code) + sizeOf(files) <= b.line_limit
+      && files.every(f => b.code.some(c => zoneOf(c) === zoneOf(f) || dirOf(c) === dirOf(f))))
+    if (earlier) { earlier.code.push(...files); earlier.files.push(...files); return }
+    bundles.push({ id: bundles.length + 1, code: files, files: [...files], line_limit })
   }
-  if (!groups.length) groups = [[]]
-  const bundles = groups.map((g, i) => ({ id: i + 1, code: g, files: [...g] }))
+  if (sizeOf(code) <= BUNDLE_LINES) addBundle(code, BUNDLE_LINES)
+  else {
+    // Pack one line limit at a time so a colder file cannot widen a hotter file's bundle.
+    const rank = fs => { const s = sectionOf(fs[0]); return s ? SECTIONS.indexOf(s) : SECTIONS.length }
+    for (const tier of groupBy(code, lineLimitOf).sort((a, b) => lineLimitOf(a[0]) - lineLimitOf(b[0]))) {
+      const limit = lineLimitOf(tier[0])
+      const zones = groupBy(tier, f => (sectionOf(f) ? 's:' : 'd:') + zoneOf(f)).sort((x, y) => rank(x) - rank(y))
+      let cur = [], n = 0
+      const close = () => { if (cur.length) addBundle(cur, limit); cur = []; n = 0 }
+      const add = fs => { if (n + sizeOf(fs) > limit) close(); cur.push(...fs); n += sizeOf(fs) }
+      for (const z of zones) {
+        if (sizeOf(z) <= limit) { add(z); continue }
+        for (const d of groupBy(z, dirOf)) {
+          if (sizeOf(d) <= limit) { add(d); continue }
+          for (const f of d) add([f])
+        }
+      }
+      close()
+    }
+  }
   for (const f of DIFF_FILES.filter(f => !isCode(f))) {
     const score = u => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(f) ? testedDir(f) : dirOf(f), dirOf(c))))
     bundles.reduce((best, u) => score(u) > score(best) ? u : best, bundles[0]).files.push(f)
   }
   return bundles.map(u => {
     const critical = (u.code.length > 0 && (CRITICAL_PATH || u.code.some(isHot))) || u.files.some(f => isConfig(f) && isHot(f))
-    return { ...u, code_lines: sizeOf(u.code), critical, label: critical ? 'hot' : u.code.length ? 'code' : 'other', zones: [...new Set(u.code.map(zoneOf))] }
+    const sizedFiles = u.code.length ? u.code : u.files
+    const temperature = ['hot', 'warm', 'cold'].find(tier => sizedFiles.some(f => tierOf(f) === tier)) || 'unrated'
+    return { ...u, code_lines: sizeOf(u.code), temperature, critical, label: critical ? 'hot' : u.code.length ? 'code' : 'other', zones: [...new Set(u.code.map(zoneOf))] }
   })
 }
 const BUNDLES = cutBundles()
@@ -395,7 +411,8 @@ for (const l of ONLY || []) if (!FINDERS.some(f => f.label === l)) log(`only_fin
 const cellText = u => u.bound ? `bound ${u.angle}` : u.angle
 const SHAPE_NAME = BUNDLES.length > 1 ? 'split' : PACKED.filter(f => f.kind === 'code' && !f.xf).length > 1 ? 'pair' : 'single'
 const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group}, ${f.topics.length} bound${f.topics.length === 1 ? '' : 's'}` : f.kind === 'topic' ? f.topic.topic : `${filesOf(f).length} files, ${f.lines} changed lines of code${f.bundle && f.bundle.critical ? ', critical' : ''}`}; ${f.cells.map(cellText).join(', ')}`
-log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${BUNDLE_LINES} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
+const reportedBundleSize = Math.max(...BUNDLES.map(b => Math.max(b.line_limit, b.code_lines)))
+log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${reportedBundleSize} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
 
 const CANDIDATE = {
   type: 'object',
@@ -862,7 +879,7 @@ if (A.plan_only === true) {
   // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
-  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
+  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, temperature: u.temperature, line_limit: u.line_limit, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
     finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
       ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}),
       ...(CONTENT_FINDER_OPTS && isContentFinder(f) ? { launch: finderOpts(f) } : {}) })),

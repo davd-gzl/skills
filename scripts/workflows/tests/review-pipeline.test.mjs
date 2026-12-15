@@ -106,6 +106,35 @@ test('the importance word scales the bundles, light all of finder.bundle_lines, 
   assert.deepEqual([await count('light'), await count('standard'), await count('heavy')], [1, 2, 3], '240 lines at 400, 200 and 100')
 })
 
+test('temperature widens cold and warm focuses without changing complexity or critical-path checks', async () => {
+  const stages = SHIPPED()
+  stages.finder.effort = 'xhigh'
+  const file_lines = { 'hot/a.go': 80, 'hot/b.go': 80, 'warm/a.go': 80, 'warm/b.go': 80,
+    'cold/a.go': 130, 'cold/b.go': 130, 'cold/a_test.go': 600 }
+  const risk = { hot: ['hot/a.go', 'hot/b.go'], warm: ['warm/a.go', 'warm/b.go'],
+    cold: ['cold/a.go', 'cold/b.go', 'cold/a_test.go'] }
+  const r = await go(nargs({ stages, preset: 'heavy', plan_only: true, critical_path: true, file_lines, risk }), ans())
+  const hotConfig = await go(nargs({ stages, preset: 'heavy', plan_only: true,
+    file_lines: { 'cold/a.go': 130, 'cold/app.toml': 2 },
+    file_kinds: { 'cold/app.toml': 'config' },
+    risk: { hot: ['cold/app.toml'], cold: ['cold/a.go'] } }), ans())
+  assert.deepEqual(hotConfig.result.bundles.map(b => [b.temperature, b.line_limit, b.critical]), [['cold', 400, true]])
+  const nearby = await go(nargs({ stages, preset: 'heavy', plan_only: true,
+    file_lines: { 'pkg/a.go': 80, 'pkg/b.go': 80, 'pkg/c.go': 3 },
+    risk: { hot: ['pkg/a.go', 'pkg/b.go'], cold: ['pkg/c.go'] } }), ans())
+  assert.deepEqual(nearby.result.bundles.map(b => [b.files, b.line_limit]), [
+    [['pkg/a.go', 'pkg/c.go'], 100], [['pkg/b.go'], 100],
+  ])
+  assert.deepEqual(r.result.bundles.map(b => [b.temperature, b.line_limit, b.code_lines, b.effort, b.critical]), [
+    ['hot', 100, 80, 'xhigh', true],
+    ['hot', 100, 80, 'xhigh', true],
+    ['warm', 200, 160, 'xhigh', true],
+    ['cold', 400, 260, 'xhigh', true],
+  ])
+  assert.deepEqual(r.result.bundles[3].files, ['cold/a.go', 'cold/b.go', 'cold/a_test.go'])
+  assert.equal(r.calls.length, 0)
+})
+
 test('zones come first: a catalog section gathers its files across directories, small zones merge, a file no section holds takes its directory', async () => {
   const s = (name, files) => ({ name, files, lines: [`${name} breaks`] })
   const sections = { sections: [s('VM', ['vm/a.go', 'store/b.go']), s('P2P', ['p2p/c.go'])], unmapped: [] }
@@ -804,7 +833,7 @@ test('setup\'s file_kinds wins over the docs/ path rule: code under a docs/ dire
 test('plan_only returns the bundles and the finder table, launching no agent', async () => {
   const r = await go(nargs({ plan_only: true, critical_path: true }), ans())
   assert.equal(r.calls.length, 0)
-  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', zones: ['pkg'], effort: 'high', second_judge: false, cut: [] }])
+  assert.deepEqual(r.result.bundles, [{ id: 1, files: ['pkg/a.go', 'pkg/b.go'], code_lines: 40, critical: true, label: 'hot', temperature: 'unrated', line_limit: 400, zones: ['pkg'], effort: 'high', second_judge: false, cut: [] }])
   assert.deepEqual(r.result.finders.map(f => f.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach+bounds'])
   assert.deepEqual(r.result.finders.map(f => f.cells), [['A'], ['B']])
   assert.match(r.result.table, /^find:pkg:A-lines\+removed, code: 2 files, 40 changed lines of code, critical; A\n/)

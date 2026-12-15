@@ -298,7 +298,7 @@ test('light keeps one finder on a critical bundle; a bound listed twice is kept 
   assert.deepEqual(finds(light).map(c => c.opts.label), ['find:pkg:AB-lines+removed+reach+bounds'])
   const bound = { file: 'pkg/a.go', line: 3, guards: 'cap' }
   const r = await go(nargs({ critical_path: true, skip_judges: true }), ans({ 'find:pkg:B-reach+bounds': { candidates: [cand({ disclosure: true })], unfinished: [], bounds: [bound, bound] } }))
-  assert.deepEqual(r.result.bounds, [bound])
+  assert.deepEqual(r.result.bounds, [{ ...bound, reports: [{ finder: 2 }] }])
   assert.equal(r.result.stopped, 'disclosure')
   assert.ok(r.result.candidates.every(c => !c.disclosure || c.summary === undefined), 'a disclosure row carries no words')
 })
@@ -371,10 +371,21 @@ test('skip_judges runs the finders and the reflector, judges nothing, and return
   assert.equal(r.result.skip_judges, true)
 })
 
-test('the bounds a critical bundle\'s B lists reach the reflector and the result', async () => {
-  const r = await go(nargs({ critical_path: true }), ans({ 'find:pkg:B-reach+bounds': { candidates: [], unfinished: [], dropped: [SETTLED], bounds: [{ file: 'pkg/a.go', line: 23, guards: 'one value for many names' }] } }))
-  assert.match(r.by('reflect')[0].prompt, /The bounds the finders checked[^\n]*\n- pkg\/a\.go:23, one value for many names/)
-  assert.deepEqual(r.result.bounds, [{ file: 'pkg/a.go', line: 23, guards: 'one value for many names' }])
+test('discovered bounds reach the reflector with both finders’ evidence and distinct properties at one line', async () => {
+  const size = { file: 'pkg/a.go', line: 23, guards: 'Capacity stays within the declared limit' }
+  const length = { ...size, guards: 'Length never exceeds capacity' }
+  const source = 'pkg/a.go:23 checks capacity before assigning it'
+  const independent = 'pkg/a.go:24 stores the checked capacity'
+  const r = await go(nargs({ critical_path: true }), ans({
+    'find#1': { candidates: [], unfinished: [], bounds: [{ ...size, settled_by: source }, length] },
+    'find#2': { candidates: [], unfinished: [], bounds: [{ ...size, settled_by: independent }] },
+  }))
+  assert.match(r.by('reflect')[0].prompt, /pkg\/a\.go:23, Capacity stays within the declared limit\. Finder 1 cites evidence, Finder 2 cites evidence/)
+  assert.deepEqual(r.result.bounds, [
+    { ...size, reports: [{ finder: 1, settled_by: source }, { finder: 2, settled_by: independent }] },
+    { ...length, reports: [{ finder: 1 }] },
+  ])
+  assert.equal(r.result.thin, undefined, 'verified bounds alone keep an answer from being marked shallow')
 })
 
 test('the reflector asks each catalog line of a touched section, and a line\'s hits come back on the result', async () => {
@@ -395,7 +406,7 @@ test('a finder reports Criticals and Warnings and the Nits it met, each quoted, 
   assert.match(p, /Return Criticals and Warnings, likeliest first, then each Nit your walk met without hunting for it: each with its line quoted/)
   assert.match(p, /Run no test and build no repro: a judge runs the check you name/)
   assert.match(p, /A property of the change itself that only a run settles never goes under dropped/, 'a claimed property goes to a judge')
-  assert.match(p, /A guard the change adds that your read finds holding stays under bounds/, 'a held guard is no Warning')
+  assert.match(p, /List every new bound you verify under bounds/, 'a verified bound stays in the coverage list')
   assert.match(p, /\. What you are handed:\n/)
   assert.doesNotMatch(p, /as \*What you are handed\* in your skill lists it/, 'the prompt is the inventory')
   assert.match(p, /A question about what the change itself does is a candidate, never a lead/)

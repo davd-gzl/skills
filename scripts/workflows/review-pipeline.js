@@ -496,8 +496,10 @@ const CANDIDATES = {
     walked: { type: 'array', items: { type: 'string' }, description: 'every file you read in your bundle or an owned guarantee, as its repository-relative path' },
     leads: { type: 'array', description: 'places your walk met that your bundle does not cover and that need a question of their own', items: { type: 'object', properties: {
       file: { type: 'string' }, line: { type: 'integer' }, question: { type: 'string' } }, required: ['file', 'question'] } },
-    bounds: { type: 'array', description: 'where your framing asks for it: every bound the change adds, changes or relies on in your files', items: { type: 'object', properties: {
-      file: { type: 'string' }, line: { type: 'integer' }, guards: { type: 'string', description: 'what the bound guards' } }, required: ['file', 'line', 'guards'] } },
+    bounds: { type: 'array', description: 'the bounds your framing asks you to inventory and every new bound you verify during your walk', items: { type: 'object', properties: {
+      file: { type: 'string' }, line: { type: 'integer' }, guards: { type: 'string', description: 'the specific property the bound guards' },
+      settled_by: { type: 'string', description: 'cite the source lines or authorized check output that settles this property, omit when evidence is still needed' },
+    }, required: ['file', 'line', 'guards'] } },
   },
   required: ['candidates', 'unfinished'],
 }
@@ -573,7 +575,7 @@ function finderPrompt(f, opts) {
   const checks = assignedGuarantees(f)
   const map = DIFF_FILES.map(x => `${x} (${linesOfFile(x)}, ${isTest(x) ? 'test' : isDoc(x) ? 'doc' : 'code'}${files.includes(x) ? ', yours' : ''})`).join('; ')
   const handed = [
-    `- Round directory: ${A.round_dir}. Job number: ${f.job}. Write what you return to ${A.round_dir}/candidates/find-${f.job}.json, holding candidates, dropped and unfinished.`,
+    `- Round directory: ${A.round_dir}. Job number: ${f.job}. Write what you return to ${A.round_dir}/candidates/find-${f.job}.json, holding candidates, dropped, unfinished and any bounds you checked.`,
     `- Head commit ${A.sha}, merge base ${A.base_sha}.`,
     own ? `- The head worktree, ${A.head_worktree}: read and grep the code there.`
       : `- The head worktree, ${A.head_worktree}, which you never read${runs ? ': your scratch worktree for the checks you run comes from it' : ''}.${tree ? '' : ' No blanked copy exists this round, so read the changed files there and skip every comment line.'}`,
@@ -602,7 +604,7 @@ You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another fin
 ${handed}
 Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
-A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. A guard the change adds that your read finds holding stays under bounds, as framing B lists it on a critical bundle.
+A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. List every new bound you verify under bounds, even if it was absent from the plan or also appears under dropped. Give its file, line, exact property in guards, and the evidence in settled_by. Follow the disclosure rules for protected details.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
 ${body}
 ${SAVE('candidates', `find-${f.job}`, `the same object you return plus share, this object copied as given: ${JSON.stringify(shareOf(f, opts))}`)}`
@@ -671,8 +673,30 @@ function unreadCells() {
     if (unread.length) THIN.push(thinCell({ angle: slotName(f), bundle: { files: unread } }, `no run of ${slotName(f)} read it`))
   }
 }
-// The bounds the critical bundles' B finders listed, so the reflector and the user see which ones were checked.
-const BOUNDS = []
+// Distinct properties can share a source line. Keep each property and its finders' evidence together.
+const FOUND_BOUNDS = new Map()
+function recordBounds(finder, rows) {
+  let hasEvidence = false
+  for (const b of Array.isArray(rows) ? rows : []) {
+    if (!b || typeof b.file !== 'string' || !b.file.trim() || !Number.isInteger(b.line) || b.line < 1
+        || typeof b.guards !== 'string' || !b.guards.trim()) continue
+    const guards = b.guards.trim().replace(/\s+/g, ' ')
+    const key = JSON.stringify([b.file, b.line, guards])
+    if (!FOUND_BOUNDS.has(key)) FOUND_BOUNDS.set(key, { file: b.file, line: b.line, guards, reports: [] })
+    const { reports } = FOUND_BOUNDS.get(key)
+    const settled = typeof b.settled_by === 'string' ? b.settled_by.trim() : ''
+    let report = reports.find(r => r.finder === finder)
+    if (!report) {
+      report = { finder }
+      reports.push(report)
+    }
+    if (settled) {
+      report.settled_by ||= settled
+      hasEvidence = true
+    }
+  }
+  return hasEvidence
+}
 const sectionOfFile = f => SECTIONS.find(s => (s.files || []).includes(f))
 const thinCell = (u, why) => {
   const files = u.files || (u.bundle && u.bundle.files) || []
@@ -695,8 +719,7 @@ function collect(finders, results) {
     }
     if (!r) { log(`${f.label} died; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`); THIN.push(...f.cells.map(u => thinCell(u, `${f.label} died`))); return }
     for (const l of Array.isArray(r.leads) ? r.leads : []) if (isLead(l)) THIN.push(leadCell(l, `a lead ${f.label} returned`))
-    if (f.bounds) for (const b of (Array.isArray(r.bounds) ? r.bounds : []).filter(b => b && b.file))
-      if (!BOUNDS.some(x => x.file === b.file && x.line === b.line)) BOUNDS.push({ file: b.file, line: b.line, guards: b.guards || '' })
+    const boundSettled = recordBounds(f.job, r.bounds)
     if (r.dropped && r.dropped.length) dropped.push(...r.dropped.map(d => ({ ...d, angle: d.angle || f.kind })))
     for (const c of r.candidates.filter(c => c.disclosure === true)) DISCLOSED.push({ file: c.file, line: c.line, by: `${f.label}` })
     const kept = r.candidates.filter(keeps)
@@ -714,9 +737,9 @@ function collect(finders, results) {
       THIN.push(f.kind === 'topic' ? thinCell(f.topic, u.why || 'unfinished') : thinCell({ angle, bundle: { files: files.length ? files : filesOf(f) } }, u.why || 'unfinished'))
     }
     if (f.kind === 'code') WALKS.push({ f, walked: Array.isArray(r.walked) ? r.walked.map(String) : null, named: (r.unfinished || []).flatMap(u => u.files || []).map(String) })
-    // Shallow: no candidate, no dropped row a check settled and nothing unfinished. Its cells go to the round note; a
+    // Shallow: no candidate, no settled property and nothing unfinished. Its cells go to the round note; a
     // bound finder's or a topic finder's are judged by their bounds instead.
-    const settled = (r.dropped || []).some(d => String((d && d.settled_by) || '').trim())
+    const settled = boundSettled || (r.dropped || []).some(d => String((d && d.settled_by) || '').trim())
     if (!r.candidates.length && !settled && !(r.unfinished || []).length && !['bound', 'topic'].includes(f.kind)) {
       log(`${f.label} came back shallow: no candidate, no settled row, nothing unfinished; its ${f.cells.length} cell${f.cells.length === 1 ? '' : 's'} go to the round note`)
       THIN.push(...f.cells.map(u => thinCell(u, 'shallow: no candidate, no settled row, nothing unfinished')))
@@ -1045,6 +1068,7 @@ const xfSlot = fn => new Promise((resolve, reject) => {
   xfActive < XF_SLOTS ? go() : xfQueue.push(go)
 })
 await Promise.all([parallel(FINDERS.filter(f => !f.xf).map(found)), ...FINDERS.filter(f => f.xf).map(f => xfSlot(found(f)).catch(() => null))])
+const BOUNDS = [...FOUND_BOUNDS.values()]
 const coveredGuarantees = guarantees.map(g => {
   const ownerEvidence = guaranteeEvidence.get(`${g.id}:${g.job}`)
   const secondEvidence = g.second_job && guaranteeEvidence.get(`${g.id}:${g.second_job}`)
@@ -1094,7 +1118,7 @@ You are the reflector of this round: do *Reflect* in your skill and nothing else
 ${listed || '- none'}
 ${coveredGuarantees.length ? `Check these guarantees against the evidence they require. The round handover tracks each open guarantee.
 ${coveredGuarantees.map(g => `- guarantee:${g.id} (${g.status}, Finder ${g.job}): ${g.statement}. Files: ${g.files.join(', ')}. Evidence needed: ${g.evidence}${proofOptions(g)}${g.settled ? ` Owner’s evidence: ${g.settled}` : ''}`).join('\n')}
-` : ''}${BOUNDS.length ? `The bounds the finders checked: a bound of the change missing from this list was never checked, and is a gap of the completeness question:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...(REFLECTOR_OPTS || stageOpts('verifier')) })).catch(() => null)
+` : ''}${BOUNDS.length ? `The bounds the finders listed. Inspect any material gap in the list. Reports citing evidence are in candidates/find-<job>.json:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}. ${b.reports.map(r => `Finder ${r.finder}${r.settled_by ? ' cites evidence' : ''}`).join(', ')}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...(REFLECTOR_OPTS || stageOpts('verifier')) })).catch(() => null)
   .then(async r => { if (POLL) await sh(`touch "${DONE}"`); return r })
 // The first wave: the finders' candidates, grouped, judged once the reflector's group.json parses, before its own
 // candidates are pushed. Where it returns without writing one, a call the cache replayed among them, the wait ends on

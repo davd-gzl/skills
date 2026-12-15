@@ -99,7 +99,9 @@ question: its `design` and `why` are the report's `Design:` line, and its
      Reconcile the verdict per *Assembling the round* in `skills/review.md`.
   2. Write `comment_<model>.md` from `findings.md` per
      `skills/review-comment.md`, and the completeness answers under the
-     Completeness heading of `claims.md`, naming in the round note each unit
+     Completeness heading of `claims.md`, with finder-discovered bounds
+     referenced beside their planned guarantees per
+     [Handover](../review.md#handover). Name in the round note each unit
      the return lists as `unfinished`. Read the project's draft notes first,
      `args.project_rules.master`, where setup wrote them. On the user's own
      pull request, write no draft: the round ends at `findings.md`.

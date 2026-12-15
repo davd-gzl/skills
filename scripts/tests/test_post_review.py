@@ -5,7 +5,7 @@ FAKE_GH = """#!/usr/bin/env bash
 # Answers the reads a dry run makes; every write is printed by the script itself.
 case "$*" in
   "api user --jq .login") echo me ;;
-  "api repos/o/r/pulls/1 --jq "*) echo "open false author abc1234" ;;
+  "api repos/o/r/pulls/1 --jq "*) echo "open false author ${GH_PR_HEAD:-abc1234}" ;;
   "api --paginate repos/o/r/pulls/1/reviews --jq "*) [ -z "$GH_PENDING" ] || printf '7\\tR7\\tPENDING\\thttps://x/7\\n' ;;
   "api repos/o/r/pulls/1/reviews/7 --jq .body") ;;
   "api --paginate repos/o/r/pulls/1/reviews/7/comments --jq "*) printf '%s\\n' "$GH_PENDING" ;;
@@ -251,7 +251,7 @@ class PublicScrub(unittest.TestCase):
         out = bare("## a.go:1 [gh](https://x) · Warning\nAs HushProject does it.\n", GH_PRIVATE='true', SCRUB_NAMES=self.names())
         self.assertEqual(out.returncode, 0, out.stderr)
 
-def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None, workspace=None):
+def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None, workspace=None, pr_head='abc1234'):
     """A dry run of a draft in round directory `rnd`, `header` above its first section, `files` beside it, and
     `links`, each path a symlink to its target; `workspace`, a workspace.json's text, sets WORKSPACE_ROOT."""
     d = pathlib.Path(tempfile.mkdtemp())
@@ -269,6 +269,7 @@ def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
     if workspace is not None:
         (d / 'ws').mkdir(); (d / 'ws' / 'workspace.json').write_text(workspace); env['WORKSPACE_ROOT'] = str(d / 'ws')
+    env["GH_PR_HEAD"] = pr_head
     return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run',
                            *[str(rd / a) if a.endswith('.json') else a for a in args]],
                           capture_output=True, text=True, env=env)
@@ -385,21 +386,69 @@ class RoundRecord(unittest.TestCase):
 
 class ThinCells(unittest.TestCase):
     """A round posts only once each cell result.json leaves thin has a settled line in thin.json."""
-    RESULT = '{"thin": [{"unit": "callers"}, {"unit": "tests"}]}'
+    HEAD = "abc1234" + "f" * 33
+    RESULT = '{"sha": "%s", "thin": [{"unit": "callers"}, {"unit": "tests"}]}' % HEAD
+
+    def ledger(self, cells):
+        return '{"head": "%s", "cells": %s}' % (self.HEAD, cells)
+
     def test_an_unsettled_cell_is_refused(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests"}]')})
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn('1 thin cell(s) with no settled line', out.stderr)
         self.assertNotIn('DRY RUN', out.stderr)
     def test_a_cell_settled_twice_does_not_cover_a_missing_one(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "a.go:3"}, {"unit": "callers", "settled": "a.go:3"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "a.go:3"}, {"unit": "callers", "settled": "a.go:3"}]')})
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn('1 thin cell(s) with no settled line', out.stderr)
     def test_every_cell_settled_posts(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]')})
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_a_settlement_at_another_head_cannot_clear_the_gate(self):
+        head = self.HEAD
+        result = '{"sha": "%s", "thin": [{"unit": "callers"}]}' % head
+        for ledger_head, status in ((head, 0), ("b" * 40, 1), (None, 1)):
+            with self.subTest(ledger_head=ledger_head):
+                ledger = '{"cells": [{"unit": "callers", "settled": "read a.go:3"}]%s}' % (
+                    ', "head": "%s"' % ledger_head if ledger_head else ""
+                )
+                out = locked(INLINE, pr_head=self.HEAD, files={'result.json': result, 'thin.json': ledger})
+                self.assertEqual(out.returncode, status, out.stderr)
+                if status:
+                    self.assertIn('1 thin cell(s) with no settled line', out.stderr)
+                    self.assertNotIn('DRY RUN', out.stderr)
+
+    def test_missing_head_on_both_records_cannot_clear_the_gate(self):
+        out = locked(INLINE, pr_head=self.HEAD, files={
+            "result.json": '{"thin": [{"unit": "callers"}]}',
+            "thin.json": '{"cells": [{"unit": "callers", "settled": "read a.go:3"}]}',
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_two_matching_stale_records_cannot_clear_the_live_head_gate(self):
+        stale = "abc1234" + "e" * 33
+        out = locked(INLINE, pr_head=self.HEAD, files={
+            "result.json": '{"sha": "%s", "thin": [{"unit": "callers"}]}' % stale,
+            "thin.json": '{"head": "%s", "cells": [{"unit": "callers", "settled": "ran it"}]}' % stale,
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_abbreviated_records_cannot_clear_the_gate(self):
+        out = locked(INLINE, files={
+            "result.json": '{"sha": "abc1234", "thin": [{"unit": "callers"}]}',
+            "thin.json": '{"head": "abc1234", "cells": [{"unit": "callers", "settled": "ran it"}]}',
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_no_thin_cells_ignores_an_unused_ledger(self):
+        out = locked(INLINE, files={"result.json": '{"thin": []}', "thin.json": "invalid"})
         self.assertEqual(out.returncode, 0, out.stderr)
 
 class Help(unittest.TestCase):

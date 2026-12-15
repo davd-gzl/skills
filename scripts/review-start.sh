@@ -210,6 +210,14 @@ WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $
 # A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
 if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
 
+THIN=""
+if ! jq -e '.stopped == "disclosure"' "$RD/result.json" > /dev/null; then
+  python3 -I "$HERE/review-thin.py" "$RD/result.json" --write "$HEAD_SHA"
+  if [ -f "$RD/thin.json" ]; then
+    THIN="For each open cell in $RD/thin.json, record the check that answered it as settled. List remaining open cells in Decisions needed."
+  fi
+fi
+
 # The reads the handover needs at the end, then the orchestrator.
 gh api --paginate "repos/$OWNER/$REPO/commits/$HEAD_SHA/check-runs" --jq '.check_runs[] | {name, conclusion}' > "$F/checks.json"
 { gh pr view "$N" -R "$OWNER/$REPO" --json state,isDraft,headRefOid,mergeable,mergeStateStatus,headRepositoryOwner
@@ -218,6 +226,7 @@ gh api --paginate "repos/$OWNER/$REPO/commits/$HEAD_SHA/check-runs" --jq '.check
 The user's words: $WORDS
 Target: $OWNER/$REPO#$N, head $HEAD_SHA. Round directory: $RD; the run's return: $RD/result.json; the GitHub reads made
 for you: $F, the description at $S/description.md. Run your round per review/orchestrator.md.
+$THIN
 EOF
 [ -z "$CAT" ] || "$HERE/catalog-sources.py" record "$CAT" "$RD/result.json" "$RD" > /dev/null
 cat "$RD/report.md"

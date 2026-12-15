@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+HEAD = "a" * 40
 
 
 class Start(unittest.TestCase):
@@ -17,7 +18,7 @@ class Start(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-start.sh", "workspace-root", "models.py"):
+        for name in ("review-start.sh", "workspace-root", "models.py", "review-thin.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
         (self.root / "projects/repo/checkout").mkdir(parents=True)
         prior = self.root / "projects/repo/reviews/7-fixture/1-previous"
@@ -123,6 +124,94 @@ fi
         retry = self.launch("quick")
         self.assertEqual(retry.returncode, 3, retry.stderr)
         self.assertEqual(json.loads((round_dir / "plan.json").read_text())["design"], "sound")
+
+    def run_draft(self, result, previous=None):
+        round_dir = self.root / "projects/repo/reviews/7-fixture/2-aaaaaaaaa"
+        round_dir.mkdir(exist_ok=True)
+        ledger = round_dir / "thin.json"
+        if previous is not None:
+            ledger.write_text(json.dumps(previous))
+        result_file = self.root / "fixture-result.json"
+        result_file.write_text(json.dumps({"sha": HEAD, **result}))
+        self.stub("node", 'cat "$WORKSPACE_ROOT/fixture-result.json"')
+        self.stub("review-orchestrator.sh", r"""
+cat > "$WORKSPACE_ROOT/drafting.prompt"
+round=$(jq -r '.round_dir // empty' "$1")
+if [ -z "$round" ]; then
+  round=projects/repo/reviews/7-fixture/2-aaaaaaaaa
+fi
+if [ -f "$round/thin.json" ]; then
+  cp "$round/thin.json" "$WORKSPACE_ROOT/drafting-thin.json"
+fi
+echo "report ready"
+""")
+        return self.launch("quick"), ledger
+
+    def test_draft_receives_current_thin_cells_and_carries_same_head_settlements(self):
+        caller = {"unit": "callers", "files": ["a.go"], "why": "nobody read it"}
+        bound = {"unit": "bound", "files": ["b.go"], "why": "no check ran"}
+        previous = {"head": HEAD, "cells": [
+            {**caller, "settled": "read a.go:3"},
+            {**bound, "why": "changed configuration", "settled": "ran an old check"},
+            {"unit": "removed", "settled": "already superseded"},
+        ]}
+        out, ledger = self.run_draft(
+            {"thin": [caller, {**bound, "settled": "untrusted result field"}]}, previous,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(ledger.read_text()), {
+            "head": HEAD, "cells": [
+                {**caller, "settled": "read a.go:3"},
+                bound,
+                {**bound, "why": "changed configuration", "settled": "ran an old check"},
+                {"unit": "removed", "settled": "already superseded"},
+            ],
+        })
+        self.assertEqual((self.root / "drafting-thin.json").read_text(), ledger.read_text())
+        self.assertIn("record the check that answered it", (self.root / "drafting.prompt").read_text())
+
+    def test_a_settlement_survives_a_retry_that_omits_its_cell(self):
+        cell = {"unit": "callers", "files": ["a.go"]}
+        first, ledger = self.run_draft({"thin": [cell]})
+        self.assertEqual(first.returncode, 0, first.stderr)
+        older = json.loads(ledger.read_text())
+        older["cells"][0]["settled"] = "read a.go:3 at this head"
+        middle, _ = self.run_draft({}, older)
+        self.assertEqual(middle.returncode, 0, middle.stderr)
+        last, ledger = self.run_draft({"thin": [cell]})
+        self.assertEqual(last.returncode, 0, last.stderr)
+        self.assertEqual(json.loads(ledger.read_text()), older)
+
+    def test_drafting_drops_settlements_from_another_head(self):
+        cell = {"unit": "bound", "files": ["a.go"], "why": "no check ran"}
+        out, ledger = self.run_draft({"thin": [cell]}, {
+            "head": "b" * 40, "cells": [{**cell, "settled": "ran it at the old head"}],
+        })
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(ledger.read_text()), {"head": HEAD, "cells": [cell]})
+
+    def test_no_thin_cells_clears_an_old_ledger_without_creating_an_unneeded_one(self):
+        out, ledger = self.run_draft({})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(ledger.exists())
+        out, ledger = self.run_draft({}, {"head": HEAD, "cells": [{"unit": "old"}]})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(ledger.read_text()), {"head": HEAD, "cells": []})
+
+    def test_stopped_and_disclosure_results_do_not_write_a_thin_ledger(self):
+        for stopped, status, drafts in (("disk under 1024 MB", 3, False), ("disclosure", 0, True)):
+            with self.subTest(stopped=stopped):
+                out, ledger = self.run_draft({"stopped": stopped, "thin": [{"unit": "private"}]})
+                self.assertEqual(out.returncode, status, out.stderr)
+                self.assertFalse(ledger.exists())
+                self.assertEqual((self.root / "drafting.prompt").exists(), drafts)
+
+    def test_a_result_for_another_head_cannot_prepare_a_draft(self):
+        out, ledger = self.run_draft({"sha": "b" * 40, "thin": [{"unit": "stale"}]})
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("is not a completed result for", out.stderr)
+        self.assertFalse(ledger.exists())
+        self.assertFalse((self.root / "drafting.prompt").exists())
 
     def configure(self, **profile):
         (self.root / "models.json").write_text(json.dumps({

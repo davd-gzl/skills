@@ -137,6 +137,14 @@ cache writes relative to reads. The projection multiplies agent count,
 turns and mean context to estimate cache reads, which account for most of
 the round's cost.
 
+The worker USD estimate uses the workspace's `rates.per_million` with its
+`write_1h` rate, or planner-only `rates.review_per_million` API reference
+rates. Reference rows give `in`, `out`, `read` and `write` in USD per million
+tokens and may record `source`, `read_date` and `basis`. Use the full model
+ID. The projection uses output and estimated cache reads and writes. It marks API-reference prices
+in the preview. Account billing is separate. Missing or invalid worker
+rates leave the aggregate estimate unavailable.
+
 ### Relative output prices (`_baseline.price`)
 
 These are output-token price ratios relative to Opus for the projection.

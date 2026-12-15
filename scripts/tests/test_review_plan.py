@@ -95,8 +95,11 @@ class Projection(unittest.TestCase):
                    '--model', 'unused-session', '--candidates', '4', '--critical-path',
                    '--material', str(material), '--risk', str(risk), '--projection-out', str(projection_path)]
 
-            def run(with_second):
-                (root / 'workspace.json').write_text(json.dumps({'rates': {'per_million': rates}}))
+            def run(with_second, references=None):
+                books = {'per_million': rates}
+                if references is not None:
+                    books['review_per_million'] = references
+                (root / 'workspace.json').write_text(json.dumps({'rates': books}))
                 result = subprocess.run([*cmd, *(['--second-judge'] if with_second else [])],
                                         cwd=ROOT, capture_output=True, text=True,
                                         env={**os.environ, 'WORKSPACE_ROOT': directory})
@@ -116,6 +119,39 @@ class Projection(unittest.TestCase):
             self.assertNotIn('| unused-session |', output)
             self.assertIn('Planning, drafting and the judges that follow the reflector', output)
             self.assertEqual(total, {'estimated_cost_usd': 331, 'cost_scope': 'workers', 'unpriced_models': []})
+
+            self.assertNotIn('API reference', output)
+            references = {
+                'runner-reflect': {'in': 1, 'out': 3, 'read': 0, 'write': 3, 'basis': 'fixture API rates'},
+                'runner-code': {'in': 1, 'out': 2, 'read': 2, 'write': 2},
+            }
+            mixed, total = run(with_second=True, references=references)
+            self.assertIn('| runner-reflect | Reflector | 1 | 1,000,000 | 1,000,000 | 500,000 | $4.50 (API reference) |', mixed)
+            self.assertIn('| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $7.00 |', mixed)
+            self.assertIn('Projected cost: about $291 for workers using API-reference estimates where marked', mixed)
+            self.assertIn('Account billing is separate.', mixed)
+            self.assertEqual(total, {'estimated_cost_usd': 291, 'cost_scope': 'workers', 'unpriced_models': []})
+
+            exact = rates.pop('opencode/runner-code')
+            aliased, total = run(with_second=True, references=references)
+            self.assertIn('| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $1,250.00 |', aliased)
+            self.assertEqual(total['estimated_cost_usd'], 1534)
+
+            fallback = rates.pop('runner-code')
+            held, total = run(with_second=True, references=references)
+            self.assertIn('missing or invalid rates for opencode/runner-code', held)
+            self.assertEqual(total, {'estimated_cost_usd': None, 'cost_scope': 'workers',
+                                     'unpriced_models': ['opencode/runner-code']})
+            rates['runner-code'] = fallback
+            rates['opencode/runner-code'] = exact
+
+            for invalid_field, invalid_value in (('write', None), ('in', True), ('read', -1), ('out', 10**400)):
+                with self.subTest(invalid_field=invalid_field):
+                    invalid = {**references, 'runner-reflect': {**references['runner-reflect'], invalid_field: invalid_value}}
+                    held, total = run(with_second=True, references=invalid)
+                    self.assertIn('missing or invalid rates for runner-reflect', held)
+                    self.assertEqual(total, {'estimated_cost_usd': None, 'cost_scope': 'workers',
+                                             'unpriced_models': ['runner-reflect']})
 
             rates.pop('runner-secondary')
             without_second, total = run(with_second=False)

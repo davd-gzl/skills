@@ -564,26 +564,33 @@ class WorkerEstimate(NamedTuple):
     cache_write: float
 
 
-def worker_cost(estimate, rates):
-    """Price the estimate at its own model's configured rates."""
+def valid_rate(rate):
+    return isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0 <= rate <= sys.float_info.max
+
+
+def worker_cost(estimate, rate_books):
+    """Price the worker at its own model's rates and report the API-reference basis."""
     model = estimate.model
     if model == 'session':
-        return None
+        return None, False
     name = model.split('#', 1)[0]
     normalized = name.lower().replace('.', '-')
     keys = (model, name, normalized, name.rsplit('/', 1)[-1], normalized.rsplit('/', 1)[-1])
-    row = next((rates[key] for key in keys if key in rates), None)
-    if not isinstance(row, dict):
-        return None
+    row, write_key = next(((book[key], write) for key in keys for book, write in rate_books
+                           if key in book and (write == 'write_1h' or key in (model, name))),
+                          (None, None))
+    reference = write_key == 'write'
+    if not isinstance(row, dict) or (reference and not valid_rate(row.get('in'))):
+        return None, reference
     total = 0.0
-    for tokens, key in ((estimate.output, 'out'), (estimate.cache_read, 'read'), (estimate.cache_write, 'write_1h')):
-        if not tokens:
+    for tokens, key in ((estimate.output, 'out'), (estimate.cache_read, 'read'), (estimate.cache_write, write_key)):
+        if not tokens and not reference:
             continue
         rate = row.get(key)
-        if not isinstance(rate, (int, float)) or isinstance(rate, bool) or not 0 <= rate < math.inf:
-            return None
+        if not valid_rate(rate):
+            return None, reference
         total += tokens / 1e6 * rate
-    return total if math.isfinite(total) else None
+    return (total if math.isfinite(total) else None), reference
 
 
 def show_worker_cost(estimates, root, projection_out):
@@ -592,20 +599,22 @@ def show_worker_cost(estimates, root, projection_out):
     except (OSError, ValueError):
         rates = {}
     rates = rates if isinstance(rates, dict) else {}
-    book = rates.get('per_million')
-    book = book if isinstance(book, dict) else {}
+    rate_books = [(rates[key], write) for key, write in (('review_per_million', 'write'), ('per_million', 'write_1h'))
+                  if isinstance(rates.get(key), dict)]
     print('\n| Model | Worker | Agents | Output | Cache read | Cache write | Projected USD |')
     print('| --- | --- | --- | --- | --- | --- | --- |')
     unpriced = set()
     subtotal = 0.0
+    used_reference = False
     for estimate in estimates:
-        cost = worker_cost(estimate, book)
+        cost, reference = worker_cost(estimate, rate_books)
         if cost is None:
             unpriced.add(estimate.model)
             label = 'Unavailable'
         else:
             subtotal += cost
-            label = f'${cost:,.2f}'
+            used_reference |= reference
+            label = f'${cost:,.2f}' + (' (API reference)' if reference else '')
         print(f'| {estimate.model} | {estimate.stage} | {estimate.agents} | {estimate.output:,.0f} | '
               f'{estimate.cache_read:,.0f} | {estimate.cache_write:,.0f} | {label} |')
     if unpriced:
@@ -614,8 +623,12 @@ def show_worker_cost(estimates, root, projection_out):
         total, label = None, 'the projected amount exceeds the numeric range for a worker estimate'
     else:
         total = round(subtotal)
-        label = f'about ${total:,} for workers at the model rates read {rates.get("read", "undated")}'
+        basis = ('using API-reference estimates where marked' if used_reference
+                 else f'at the model rates read {rates.get("read", "undated")}')
+        label = f'about ${total:,} for workers {basis}'
     print(f'Projected cost: {label}. The launch reply uses this worker estimate for the spending ceiling.')
+    if used_reference:
+        print('API-reference rows use published API rates. Account billing is separate.')
     if projection_out:
         with open(projection_out, 'w', encoding='utf-8') as output:
             json.dump({'estimated_cost_usd': total, 'cost_scope': 'workers', 'unpriced_models': sorted(unpriced)}, output)

@@ -47,6 +47,8 @@ These words shape the reply and start no action:
 | Word | What the reply gives |
 | --- | --- |
 | `TLDR` | the answer in one line, and the command it waits on |
+| `overview` | the three sections of the `overview` command for the pull request in context |
+| `design`, `terms` | just that section of `overview`. A term after `terms` selects just that definition |
 | `ag`, `all good?` | the work in flight in one or two lines, no list: running, stuck or failed, and what comes next; the work carries on under the request's word |
 | `path` | the worktree the work sits in, its path alone |
 | "a comment" | the `comment_<model>.md` draft and the text for the target, never an explanation |

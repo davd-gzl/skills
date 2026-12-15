@@ -275,8 +275,14 @@ grep -E '^\||^Projected' "$S/setup.txt"
 printf ':: review plan ready\n'
 [ -z "$PLAN" ] || exit 0
 # Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
-cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$S/round/projection.json" 2>/dev/null) || cost=""
-why="about \$$cost, past the \$50 ceiling"; [ -n "$cost" ] || why="no dollar figure, so the \$50 ceiling cannot hold it"
+projection=$S/round/projection.json
+cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$projection" 2>/dev/null) || cost=""
+why="about \$$cost, past the \$50 ceiling"
+if [ -z "$cost" ]; then
+  why="no dollar figure, so the \$50 ceiling cannot hold it"
+  unpriced=$(jq -r '.unpriced_models | arrays | map(strings | select(length > 0 and (test("[[:cntrl:]]") | not))) | join(", ")' "$projection" 2>/dev/null) || unpriced=""
+  if [ -n "$unpriced" ]; then why="no dollar figure because rates are missing or invalid for $unpriced"; fi
+fi
 [ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le 50 ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
 
 # A run again after a stop on the disk floor raises args.disk_retry by one, per The run's return in skills/review.md:

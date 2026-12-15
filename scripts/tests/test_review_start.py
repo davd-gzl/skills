@@ -49,7 +49,11 @@ esac
 printf '%s\n' "$@" > "$WORKSPACE_ROOT/setup.argv"
 mkdir -p "$3"
 echo '{}' > "$3/args.json"
-printf '{"estimated_cost_usd":%s}\n' "$FIXTURE_COST" > "$3/projection.json"
+if [ -n "${FIXTURE_PROJECTION:-}" ]; then
+  printf '%s\n' "$FIXTURE_PROJECTION" > "$3/projection.json"
+else
+  printf '{"estimated_cost_usd":%s}\n' "$FIXTURE_COST" > "$3/projection.json"
+fi
 echo '| Stage | Model |'
 ''')
         self.stub("node", r'''
@@ -406,4 +410,24 @@ fi
         run = self.launch("quick", cost="null", configured=True)
         self.assertEqual(run.returncode, 4, run.stderr)
         self.assertIn("no dollar figure", run.stderr)
+        self.assertFalse((self.root / "runner.argv").exists())
+
+    def test_missing_rates_name_the_models_and_keep_the_explicit_override(self):
+        self.configure()
+        env = {"FIXTURE_PROJECTION": json.dumps({
+            "estimated_cost_usd": None,
+            "unpriced_models": ["gpt-finder", "mistral-judge"],
+        })}
+        hold = self.launch("quick", configured=True, env=env)
+        self.assertEqual(hold.returncode, 4, hold.stderr)
+        self.assertIn("rates are missing or invalid for gpt-finder, mistral-judge", hold.stderr)
+        self.assertFalse((self.root / "runner.argv").exists())
+        override = self.launch("--past-ceiling", "quick", configured=True, env=env)
+        self.assertEqual(override.returncode, 3, override.stderr)
+        self.assertTrue((self.root / "runner.argv").exists())
+
+    def test_malformed_projection_keeps_the_generic_hold(self):
+        hold = self.launch("quick", env={"FIXTURE_PROJECTION": "{"})
+        self.assertEqual(hold.returncode, 4, hold.stderr)
+        self.assertIn("no dollar figure, so the $50 ceiling cannot hold it", hold.stderr)
         self.assertFalse((self.root / "runner.argv").exists())

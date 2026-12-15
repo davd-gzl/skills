@@ -211,6 +211,22 @@ class WeakClaims(unittest.TestCase):
     def test_a_plausible_finding_under_skip_posts(self):
         out = bare(self.INLINE + "\n## SKIP a.go:40 [gh](https://x) · Nit\nUnverified.\n\nNot posted: plausible only.\n", self.CLAIMS)
         self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_plausible_critical_is_listed_as_skip_and_never_selected(self):
+        skipped = "## SKIP a.go:40 [gh](https://x) · Critical\nPending check.\n\nNot posted: plausible only.\n"
+        sections = self.INLINE.replace("· Warning", "· Critical") + "\n" + skipped
+        claims = self.CLAIMS.replace("· Nit · PLAUSIBLE", "· Critical · PLAUSIBLE")
+
+        listed = bare(sections, claims, ("--list",))
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertRegex(listed.stdout, r"SKIP\s+a\.go:40")
+        self.assertIn("skipped Critical or Warning:", listed.stderr)
+        self.assertNotIn("finding that blocks", listed.stderr)
+
+        selected = bare(sections, claims, ("--band", "Critical"))
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        self.assertIn("The line is wrong.", selected.stdout)
+        self.assertNotIn("Pending check.", selected.stdout)
+
     def test_a_section_only_or_band_holds_back_is_not_checked(self):
         sections = self.INLINE + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
         for args in (('--only', 'a.go:1'), ('--band', 'Warning')):

@@ -87,8 +87,9 @@ question: its `design` and `why` are the report's `Design:` line, and its
   the report.
 - Read judge questions in `thin.json`. Confirm that each is distinct from
   the recorded candidates, then name the owner and next check in the
-  handover. The round lead owns assigning a fresh judge when the check is
-  ready. A question needing more tracing goes to the listed finder or stays
+  handover. The round lead assigns a judge who did not raise the question
+  once the check is ready. Retain all the `reporting_judges` if questions
+  merge. A question needing more tracing goes to the listed finder or stays
   with the round lead when no finder covers it.
 - From the return you write the draft yourself:
   1. Run the `assemble` command it returns, `./scripts/round assemble …`, from

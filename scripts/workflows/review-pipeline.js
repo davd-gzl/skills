@@ -753,7 +753,7 @@ ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
 ${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
-Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none. Keep another path through the same property with its current verdict. Return a separate unresolved correctness question under questions when it matters to the reviewed change and you can cite the code that raised it. Give the current candidate number, the source file and line, the question, and the smallest concrete defensive check that would settle it. Leave check empty if more source tracing is needed. It goes to the round lead as open coverage. Follow the disclosure rules for any protected details.`
+Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none. Keep another path through the same property with its current verdict. Return a separate unresolved correctness question under questions when it matters to the reviewed change and you can cite the code that raised it. Give the current candidate number, the source file and line, the question, and the smallest concrete defensive check that would settle it. Leave check empty if more source tracing is needed. Another agent will judge the discovery. Follow the disclosure rules for any protected details.`
 }
 // The verdict line where a judge reports the disk floor.
 const saidOf = v => v.tried || v.evidence
@@ -787,9 +787,11 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
     const key = JSON.stringify([q.file, q.line, question])
     const check = q.check.trim()
     const seenQuestion = JUDGE_QUESTIONS.get(key)
+    const reporters = seenQuestion?.reporters ?? new Set()
+    reporters.add(label)
     if (!seenQuestion || (check && !seenQuestion.check)
         || (Boolean(check) === Boolean(seenQuestion.check) && label.localeCompare(seenQuestion.raised_by) < 0)) {
-      JUDGE_QUESTIONS.set(key, { ...q, question, check, raised_by: label })
+      JUDGE_QUESTIONS.set(key, { ...q, question, check, raised_by: label, reporters })
     }
   }
   return ((r && r.verdicts) || []).map(v => {
@@ -1143,11 +1145,13 @@ for (const [, q] of [...JUDGE_QUESTIONS].sort(([a], [b]) => a.localeCompare(b)))
   const finder = q.check ? null : FINDERS.find(f => f.kind === 'code' && !f.xf
     && (f.slot === 'B' || f.slot === 'AB') && f.bundle.code.includes(q.file))
   const owner = finder ? `Finder ${finder.job} (${finder.label})` : 'Round lead'
-  const action = q.check ? 'Assign a fresh judge' : 'Trace the question and name a check'
+  const reporters = [...q.reporters].sort()
+  const action = q.check ? 'Assign a judge who did not raise the question' : 'Trace the question and name a check for an independent judge'
   THIN.push({
     ...thinCell({ topic: `Judge question: ${q.question}`, files: [q.file] },
-      `${owner}. ${action}. Raised by ${q.raised_by} while judging #${q.candidate}, at ${q.file}:${q.line}.${q.check ? ` Proposed check: ${q.check}` : ''}`),
-    owner, next: q.check ? 'judge' : 'finder', raised_by: q.raised_by, candidate: q.candidate, line: q.line, check: q.check,
+      `${owner}. ${action}. Reported by ${reporters.join(', ')}. Source candidate #${q.candidate}, at ${q.file}:${q.line}.${q.check ? ` Proposed check: ${q.check}` : ''}`),
+    owner, next: q.check ? 'judge' : 'finder', raised_by: q.raised_by, reporting_judges: reporters,
+    candidate: q.candidate, line: q.line, check: q.check,
   })
 }
 const all = VERDICTS_GOT

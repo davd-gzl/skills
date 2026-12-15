@@ -751,6 +751,23 @@ test('a judge’s separate questions stay open with the appropriate handover own
   assert.ok(questions.every(c => c.candidate === 1 && c.raised_by === 'judge:a.go:A-lines+removed' && !c.settled))
 })
 
+test('a distinct question raised by both judges keeps both reporters for independent assignment', async () => {
+  const q = { candidate: 1, file: 'pkg/a.go', line: 10, question: 'Does the count always fit?', check: '' }
+  const r = await go(nargs({ stages: XFS(), ...HOT }), ans({
+    'find#1': { candidates: [cand()], unfinished: [] },
+    'judge:a.go:A-lines+removed:second': p => ({
+      ...echo('CONFIRMED')(p), questions: [{ ...q, check: 'Check the declared integer range' }],
+    }),
+    'judge*': p => ({ ...echo('CONFIRMED')(p), questions: [q] }),
+  }))
+  const [followUp] = r.result.thin.filter(c => c.unit.startsWith('Judge question:'))
+  assert.deepEqual(followUp.reporting_judges, ['judge:a.go:A-lines+removed', 'judge:a.go:A-lines+removed:second'])
+  assert.equal(followUp.owner, 'Round lead')
+  assert.equal(followUp.next, 'judge')
+  assert.equal(followUp.check, 'Check the declared integer range')
+  assert.equal(judges(r).length, 2)
+})
+
 test('args.disk_retry reaches only a judge whose answer one level lower named the disk floor; a judge that answered is asked once, as before the stop', async () => {
   // The judge on c.go answers the floor until Disk retry 2; the judges on a.go and b.go answer at the first ask.
   const judge = p => /pkg\/c\.go/.test(p) && level(p) < 2

@@ -168,7 +168,8 @@ each of your candidates:
     it. Give `candidate`, the original candidate number, `file`, `line`,
     `question` and `check`. Give the smallest source read, test or proof
     obligation that could settle it. Leave `check` empty when the question
-    needs tracing first. Follow the disclosure rules for protected details.
+    needs tracing first. A different agent gives the new property its
+    verdict. Follow the disclosure rules for protected details.
 
 - Before a REFUTED rests on a crash or a refusal your fixture hit on another
   path than the candidate names, change the fixture to get past it and run

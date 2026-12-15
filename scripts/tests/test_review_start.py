@@ -20,7 +20,8 @@ class Start(unittest.TestCase):
         self.root = Path(temporary.name)
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
-        for name in ("review-start.sh", "workspace-root", "models.py", "review_profile.py", "review-thin.py", "review-byline.py"):
+        for name in ("review-start.sh", "sandbox-run.sh", "agent-os-bridge", "workspace-root",
+                     "models.py", "review_profile.py", "review-thin.py", "review-byline.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
         (self.scripts / "workflows").mkdir()
         shutil.copy2(SCRIPTS / "workflows/review-pipeline.json", self.scripts / "workflows")
@@ -38,12 +39,34 @@ case "$1" in
 esac
 ''')
         self.stub("gh", r'''
+printf '%s\n' "$*" >> "$WORKSPACE_ROOT/forge.argv"
 case "$1 $2" in
   'api repos/example/repo/pulls/7') echo 'CONTRIBUTOR other main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa Fixture';;
   'api user') echo caller;;
   'pr view') echo '{"title":"Fixture","body":"","closingIssuesReferences":[]}';;
   *) echo '[]';;
 esac
+''')
+        self.stub("agent-os-fixture", rf'''
+if [ "$1 $2" = "exec --backend" ]; then
+  printf '%s\n' backend >> "$WORKSPACE_ROOT/sandbox.argv"
+  [ "${{FIXTURE_NO_BACKEND:-0}}" = 0 ] || exit 2
+  printf '%s\n' bwrap
+  exit 0
+fi
+test "$#" = 11
+test "$1 $2 $4 $5 $6" = "model --tmp --env WORKSPACE_ROOT --"
+test "$3" = "$WORKSPACE_ROOT"
+test "$PWD" = "$WORKSPACE_ROOT"
+test "$7 $8" = "/opt/agent-os/bin/agent-os exec"
+test "$9" = "$WORKSPACE_ROOT/tree"
+test "${{10}} ${{11}}" = "-- /usr/bin/true"
+test -d "$9"
+printf '%s\n' "$3" "${{11}}" >> "{self.root}/sandbox.argv"
+if [ "${{FIXTURE_BROKEN_SANDBOX:-0}}" != 0 ]; then
+  echo 'fixture: author sandbox startup failed' >&2
+  exit 1
+fi
 ''')
         self.stub("review-setup.sh", r'''
 printf '%s\n' "$@" > "$WORKSPACE_ROOT/setup.argv"
@@ -72,6 +95,7 @@ echo '{"stopped":"fixture"}'
             [str(self.scripts / "review-start.sh"), *override, *args, "example/repo#7"],
             cwd=self.root, text=True, capture_output=True,
             env={**os.environ, "WORKSPACE_ROOT": str(self.root), "FIXTURE_COST": str(cost),
+                 "AGENT_OS_BIN": str(self.scripts / "agent-os-fixture"),
                  "PATH": f"{self.scripts}:{os.environ['PATH']}", **(env or {})},
         )
 
@@ -86,6 +110,27 @@ echo '{"stopped":"fixture"}'
         self.assertIn("| Stage | Model |\n:: review plan ready\n", run.stdout)
         self.assertEqual(setup[setup.index("--harness") + 1], "codex")
         self.assertEqual(setup[setup.index("--scope") + 1], "lean")
+        self.assertFalse((self.root / "sandbox.argv").exists())
+        self.assertFalse((self.root / "runner.argv").exists())
+
+    def test_missing_sandbox_backend_stops_before_forge_or_setup(self):
+        run = self.launch("quick", env={"FIXTURE_NO_BACKEND": "1"})
+        self.assertEqual(run.returncode, 3, run.stderr)
+        self.assertEqual(self.recorded("sandbox"), ["backend"])
+        self.assertIn("no usable Agent OS backend in this session", run.stderr)
+        self.assertIn("sandbox preflight failed before dispatch", run.stderr)
+        for artifact in ("forge.argv", "setup.argv", "runner.argv", ".worktrees"):
+            self.assertFalse((self.root / artifact).exists(), artifact)
+
+    def test_a_backend_that_cannot_run_the_probe_stops_before_dispatch(self):
+        run = self.launch("quick", env={"FIXTURE_BROKEN_SANDBOX": "1"})
+        self.assertEqual(run.returncode, 3, run.stderr)
+        backend, probe, command = self.recorded("sandbox")
+        self.assertEqual((backend, command), ("backend", "/usr/bin/true"))
+        self.assertFalse(Path(probe).exists())
+        self.assertIn("fixture: author sandbox startup failed", run.stderr)
+        self.assertIn("through both model and author sandboxes", run.stderr)
+        self.assertFalse((self.root / "forge.argv").exists())
         self.assertFalse((self.root / "runner.argv").exists())
 
     def test_preview_forwards_guarantees(self):
@@ -122,6 +167,7 @@ echo '{"stopped":"fixture"}'
         self.assertFalse((self.root / "runner.argv").exists())
         run = self.launch("--harness", "codex", "quick")
         self.assertEqual(run.returncode, 3, run.stderr)
+        self.assertIn(":: sandbox preflight passed (bwrap)", run.stdout)
         setup, runner = self.recorded("setup"), self.recorded("runner")
         self.assertNotIn("--plan-only", setup)
         self.assertEqual(setup[setup.index("--harness") + 1], runner[runner.index("--harness") + 1])

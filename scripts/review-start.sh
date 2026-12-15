@@ -29,7 +29,7 @@
 # toolchain_env, and the projection's high end counts no suite time.
 #
 # -h or --help prints this text and exits 0. Exit codes: 0, the report printed; 1, a step failed; 2, a round this
-# script does not run; 3, the run stopped before a draft, its result.json naming why; 4, past the spend ceiling;
+# script does not run; 3, the sandbox preflight failed or the run stopped before a draft; 4, past the spend ceiling;
 # 5, a doubtful design, held for a talk with the user.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
@@ -72,6 +72,12 @@ done
 [[ $TARGET =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) || $TARGET =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] \
   || { echo "review-start: '$TARGET' is no owner/repo#n or pull request URL" >&2; exit 2; }
 OWNER=${BASH_REMATCH[1]} REPO=${BASH_REMATCH[2]} N=${BASH_REMATCH[3]}
+
+# A preview needs no sandbox. A live round checks the exact launcher before forge reads, worktrees or models.
+if [ -z "$PLAN" ] && ! WORKSPACE_ROOT="$ROOT" "$HERE/sandbox-run.sh" --preflight; then
+  echo "review-start: sandbox preflight failed before dispatch" >&2
+  exit 3
+fi
 
 read -r ASSOC AUTHOR BASE HEAD_OID TITLE < <(gh api "repos/$OWNER/$REPO/pulls/$N" \
   --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")')

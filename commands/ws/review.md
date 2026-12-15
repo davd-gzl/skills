@@ -10,7 +10,7 @@ On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the backg
 - 0 otherwise: the round is unfinished. Read `skills/review.md` whole, then finish the round before asking the user anything, per *The orchestrator agent* there: the GitHub reads the report lists, each draft section a read changes written again, the head check, the retro, a `settled` line on every `thin.json` cell, and the commit last.
 - 2 with no checkout for the target: read `.gitmodules` and *Layout* in `skills/workspace.md` for the printed checkout command. An existing registration uses `git submodule update --init <path>`. Ask before adding or initializing the checkout. For a hand-run round, follow `skills/review.md`.
 - 2 otherwise: a round it does not run, an unsupported word, the user's own pull request or a re-review runs per `skills/review.md`.
-- 3: free what it names and run the same command again, which replays every call that finished.
+- 3: address the stop it reports. For a sandbox preflight failure, check the same skills checkout with `./scripts/sandbox-run.sh --preflight` from the session that will run the review. Retry when that passes. A retry replays finished calls from the same round.
 - 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
 - 5: the planning run found the design doubtful: show the user its `plan.md`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word.
 

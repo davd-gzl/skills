@@ -105,6 +105,16 @@ class Setup(unittest.TestCase):
         self.assertIn('Topics: 1. A never returns zero', r.stdout)
         self.assertNotIn('No target', r.stdout)
 
+    def test_setup_persists_the_guarantees_it_previews(self):
+        manifest = self.dir / 'guarantees.json'
+        guarantee = {'id': 'result', 'statement': 'The result is the expected value',
+                     'files': ['a.go', 'caller.go'], 'evidence': 'Trace the return and caller'}
+        manifest.write_text(json.dumps({'guarantees': [guarantee]}))
+        run = self.setup('--guarantees', str(manifest), '--plan-only')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('| result — The result is the expected value | Finder 1 ', run.stdout)
+        self.assertEqual(json.loads((self.scratch / 'args.json').read_text())['guarantees'], [guarantee])
+
     def test_the_agent_type_is_set_only_where_the_consumer_defines_it(self):
         r = self.setup()
         self.assertEqual(r.returncode, 0, r.stderr)

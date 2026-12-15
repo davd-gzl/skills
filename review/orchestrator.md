@@ -48,14 +48,17 @@ three steps and nothing else:
    from the description, the threads, the diff and that reproduction.
 3. Write `<round dir>/plan.json` as `{"design": "sound" or "doubtful",
    "why": ..., "critical_path": true or false, "preset": ..., "scope": ...,
-   "danger": ..., "reproduced": ...}`: `why` the one clause of a
+   "danger": ..., "reproduced": ..., "guarantees": [...]}`: `why` the one clause of a
    sound design or the review that question asks of a doubtful one,
    `critical_path` true where the diff changes what a consensus, gas, funds,
    permission or input-size path computes, charges or accepts, per *Sizing*
    in `skills/review.md`, `preset` and `scope` the words its *Cost* picks,
    which the user's words override, `danger` what the pass covered and found,
    `reproduced` each command run and what it printed, the last two only where
-   step 1 ran. Return `why` as the report.
+   step 1 ran. `guarantees` names behaviors that join independently reviewed
+   areas, in the format in *Sizing* in `skills/review.md`. Use an empty list
+   when there are none. State each guarantee in your own words from the code
+   and list the evidence that would settle it. Return `why` as the report.
 
 ## The round
 

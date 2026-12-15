@@ -14,7 +14,7 @@ reaching the guarded value, every case it exempts, and every consumer the
 change reaches across the trees it ships to. Step 8 of *Fix* in
 `skills/change.md` runs this pass on a fix of its own.
 
-- Group the bounds by what one finder can break in its budget, and pass each group as `--group <what its finder reads>` then its `--topic`s: a finder per group carrying that group's bounds, each run, and the judges over every candidate and held run; the round note names any left unrun.
+- In a code review, a bound that crosses bundles can be listed as an owned guarantee per [Sizing](../review.md#sizing). It stays open until the named evidence is recorded. Group the remaining bounds by what one finder can break in its budget, and pass each group as `--group <what its finder reads>` then its `--topic`s: a finder per group carrying that group's bounds, each run, and the judges over every candidate and held run; the round note names any left unrun.
 - A pass run after a round closes takes the `critical` preset, its surviving bounds grouped the same way: no general angle, the judges over every candidate.
 - The pass records itself in `critical-<n>/` inside the round it closes, `args.parent_round` naming that round, which `./scripts/review-setup.sh` sets where its `claims.md` is on disk, and `args.critical_pass` numbering it; a round under the preset with no `claims.md` there is a first round and writes into its own directory. The master appends the verdicts to the round's `claims.md` under `## Critical pass <n>` and the kept findings to the round's draft, or to its `findings.md` in an own-PR round, rewriting neither.
 - Pass the round's own `prior_checks`, and print the cost first with `./scripts/review-plan.py --preset critical` and its groups.

@@ -135,6 +135,54 @@ test('temperature widens cold and warm focuses without changing complexity or cr
   assert.equal(r.calls.length, 0)
 })
 
+test('a guarantee has one primary owner across bundles and the plan launches no extra finder', async () => {
+  const stages = CFG()
+  stages.finder.bundle_lines = 100
+  stages.cross_family = { model: 'mistral-large-4-0' }
+  const base = { stages, file_lines: { 'store/a.go': 80, 'load/b.go': 80 } }
+  const files = ['store/a.go', 'load/b.go']
+  const guarantee = { id: 'reload', statement: 'Loaded state preserves the stored value',
+    files, evidence: 'Compare the write and reload paths', requires_run: false, independent: true }
+  const runCheck = { ...guarantee, id: 'restart', requires_run: true, evidence: 'Passing restart test' }
+  const args = nargs({ ...base, guarantees: [guarantee, runCheck] })
+  const plan = await go({ ...args, plan_only: true }, ans())
+  const owner = plan.result.finders.find(f => f.guarantees)
+  assert.equal(plan.calls.length, 0)
+  assert.equal(plan.result.finders.length, 8)
+  assert.deepEqual(plan.result.finders.filter(f => f.guarantees), [owner])
+  assert.equal(owner.slot, 'B')
+  assert.equal(owner.xf, false)
+  assert.deepEqual(owner.guarantees.map(g => g.bundles), [[1, 2], [1, 2]])
+  const second = owner.guarantees[0].second
+  assert.equal(plan.result.finders.find(f => f.job === owner.guarantees[0].second_job).label, second)
+  const run = await go(args, ans({ [second]: {
+    candidates: [], unfinished: [], walked: files,
+    dropped: [{ ...SETTLED, file: files[1], angle: 'guarantee:reload', settled_by: 'The reader uses the same field' }],
+  }, [owner.label]: {
+    candidates: [],
+    dropped: [
+      { ...SETTLED, file: files[0], angle: 'guarantee:reload', settled_by: 'Writer and reader use the same field' },
+      { ...SETTLED, file: files[0], angle: 'guarantee:restart' },
+    ],
+    unfinished: [{ angle: 'guarantee:restart', files, why: 'Needs the test' }],
+    walked: files,
+  } }))
+  assert.equal(finds(run).filter(f => f.prompt.includes('You own these guarantees')).length, 1)
+  assert.match(run.by(owner.label)[0].prompt, /Read store\/a.go, load\/b.go/)
+  assert.match(run.by(second)[0].prompt, /Read these guarantees independently/)
+  assert.match(run.by(second)[0].prompt, /Evidence \(read\): Compare the write and reload paths/)
+  assert.deepEqual(run.result.guarantees.map(g => [g.id, g.status]), [['reload', 'settled'], ['restart', 'open']])
+  const open = run.result.thin.filter(c => c.unit.startsWith('guarantee:'))
+  assert.equal(open.length, 1)
+  assert.match(open[0].why, /Evidence needed: Passing restart test/)
+  assert.match(run.by('reflect')[0].prompt, /guarantee:reload \(settled, Finder/)
+  const partial = await go(args, ans({ [owner.label]: { candidates: [], unfinished: [], walked: [files[0]],
+    dropped: [{ ...SETTLED, file: files[0], angle: 'guarantee:reload' }] } }))
+  assert.equal(partial.result.guarantees[0].status, 'open')
+  await assert.rejects(go({ ...args, guarantees: [guarantee, guarantee], plan_only: true }, ans()), /unique lowercase id/)
+  await assert.rejects(go({ ...args, guarantees: [{ ...guarantee, files: ['absent.go'] }], plan_only: true }, ans()), /needs an anchor/)
+})
+
 test('zones come first: a catalog section gathers its files across directories, small zones merge, a file no section holds takes its directory', async () => {
   const s = (name, files) => ({ name, files, lines: [`${name} breaks`] })
   const sections = { sections: [s('VM', ['vm/a.go', 'store/b.go']), s('P2P', ['p2p/c.go'])], unmapped: [] }

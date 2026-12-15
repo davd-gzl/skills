@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees path] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -234,6 +234,7 @@ def main():
     projection_out = None
     harness = None
     review_profile_file = None
+    guarantees = []
     cands = None; sets = []; preset = 'standard'; scope = 'normal'; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
     i = 0
     while i < len(args):
@@ -258,6 +259,16 @@ def main():
             harness = args[i + 1] if i + 1 < len(args) else ''
             i += 2
         elif args[i] == '--review-profile-file': review_profile_file = args[i + 1]; i += 2
+        elif args[i] == '--guarantees':
+            try:
+                with open(args[i + 1]) as manifest:
+                    data = json.load(manifest)
+                guarantees = data.get('guarantees') if isinstance(data, dict) else data
+                if not isinstance(guarantees, list):
+                    raise ValueError('expected an array of guarantees')
+            except (OSError, ValueError, IndexError) as error:
+                sys.exit(f'review-plan: --guarantees: {error}')
+            i += 2
         elif args[i] == '--diff': diff = args[i + 1:i + 4]; i += 4
         elif args[i] == '--catalog': catalog = args[i + 1]; i += 2  # args.catalog: the catalog angle runs only where one is named
         elif args[i] == '--diff-out': diff_out = args[i + 1]; i += 2
@@ -359,18 +370,22 @@ def main():
     sections_json = json.load(open(sections_file)) if sections_file and os.path.exists(sections_file) else {}
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
-    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path, harness=harness)
+    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path, harness=harness, guarantees=guarantees)
     if compare:
         print('| Focus width or mode | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
+            if name == 'critical' and guarantees:
+                continue
             c = apply(json.loads(json.dumps(cfg)), name, scope)
             c['_suite_min'] = suite_min
             packing, bundles, critical, targets = plan_of(c)
             _, ag, out, eq, mins, cr, cw, _ = project(c, cands, angles, m, topics, bundles=bundles, critical=critical,
                                                      packing=packing, targets=targets)
             print(f'| {FOCUS_WIDTHS.get(name, name)} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
+        if guarantees:
+            print('The bound-only preset is omitted because guarantee ownership needs code finders.')
         print('Opus-equivalent uses the weights in the baseline. Projections until the outcome table measures them.')
         return
     if preset:
@@ -412,7 +427,7 @@ def main():
     finder = cfg.get('finder', {})
     tight_limit = bundle_cap({**finder, 'bundle_scale': 0.25})
     standard_limit = bundle_cap({**finder, 'bundle_scale': 0.5})
-    for k, p in enumerate(packing, 1):
+    for p in packing:
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
         if p['kind'] in ('bound', 'topic'):
             framing = 'Bound check'
@@ -429,8 +444,18 @@ def main():
         target = finder_target(p, targets)
         model = target.get('model') or 'session'
         cli = target['harness'] or 'resolved at launch'
-        print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
+        print(f'| {p["job"]} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
               f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} | {p.get("temperature") or ""} | {width} |')
+    owned = [g for finder in packing for g in finder.get('guarantees', [])]
+    if owned:
+        print('\n| Guarantee | Owner | Independent finder | Bundles | Evidence |')
+        print('| --- | --- | --- | --- | --- |')
+        def cell(value):
+            return ' '.join(str(value).split()).replace('|', '\\|')
+        for g in owned:
+            second = f'Finder {g["second_job"]} ({cell(g["second"])})' if g.get('second_job') else '—'
+            print(f'| {cell(g["id"])} — {cell(g["statement"])} | Finder {g["job"]} ({cell(g["owner"])}) | {second} | '
+                  f'{", ".join(map(str, g["bundles"]))} | {cell(g["evidence"])} |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -525,7 +550,7 @@ main().catch(e => { process.stderr.write(String((e && e.stack) || e)); process.e
 _PLANS = {}
 
 
-def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None):
+def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None, guarantees=()):
     """Return the packing, judge counts and resolved stage targets.
 
     The finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
@@ -546,6 +571,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
             'sections': {'sections': list(sections or []), 'excluded': sorted(excluded or [])}, 'critical_path': bool(critical_path),
             **({'catalog': '/plan/catalog.md'} if catalog else {}), **({'topics': texts} if texts else {}),
             **({'topic_groups': [{'group': g['group'], 'topics': [texts[i] for i in g['topics']]} for g in groups]} if groups else {})}
+    if guarantees: args['guarantees'] = guarantees
     key = json.dumps(args, sort_keys=True)
     if key not in _PLANS:
         r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js'),

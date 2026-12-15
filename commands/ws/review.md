@@ -1,6 +1,6 @@
 ---
 description: One review round on a target; quick is lean wide, lean, normal or full sets the scope, medium, high or xhigh the effort, tight, standard or wide the focus width, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
-argument-hint: "[--profile <name>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
+argument-hint: "[--profile <name>] [--guarantees <json>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
 On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the background. Use `--profile <name>` before the review words to choose a workspace profile for this invocation, including `plan`. A live round records its assignments and reuses them on retry. For a workspace without an `orchestrator` task, Claude Code can pass `--model <session model>`. A configured profile error holds the review. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.
@@ -17,6 +17,7 @@ On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the backg
 A post or a push waits for its word, the post through `./scripts/post-review.sh <draft> --args <the round's args.json>`, with `--as-ai` under `ai`. Anything else reviews per `skills/review.md`: one round, committed, nothing pushed or posted unless the workspace's rules let that target publish unasked. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
 - `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
+- `--guarantees <json>`: use this ownership list for a live review or a preview. See [Sizing](../../review.md#sizing).
 - `quick`: an alias of `lean wide`.
 - `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
 - `mistral`: a twin of each finder over a bundle and a second judge on every hot batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.

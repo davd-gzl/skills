@@ -88,6 +88,26 @@ echo '{"stopped":"fixture"}'
         self.assertEqual(setup[setup.index("--scope") + 1], "lean")
         self.assertFalse((self.root / "runner.argv").exists())
 
+    def test_preview_forwards_guarantees(self):
+        manifest = self.root / 'guarantees.json'
+        manifest.write_text('[]')
+        run = self.launch('--guarantees', str(manifest), 'plan')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        setup = self.recorded('setup')
+        self.assertEqual(setup[setup.index('--guarantees') + 1], str(manifest))
+
+    def test_preview_uses_saved_guarantees_from_this_head(self):
+        slug = self.root / 'projects/repo/reviews/7-fixture'
+        same = slug / f'2-{HEAD[:9]}'
+        same.mkdir()
+        planned = same / 'plan.json'
+        planned.write_text(json.dumps({'design': 'doubtful', 'why': 'fixture', 'guarantees': []}))
+        result = self.launch('plan')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        setup = self.recorded('setup')
+        self.assertEqual((self.root / setup[setup.index('--guarantees') + 1]).resolve(), planned)
+        self.assertFalse((self.root / 'runner.argv').exists())
+
     def test_preview_forwards_explicit_focus_width(self):
         for width in ('tight', 'standard', 'wide'):
             with self.subTest(width=width):

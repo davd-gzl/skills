@@ -6,7 +6,7 @@
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.
 #
-#   ./scripts/review-start.sh [--profile <name> | --model <model>] [--harness <harness>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh [--profile <name> | --model <model>] [--harness <harness>] [--guarantees <json>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
 #
 # With no --model, use the consumer's orchestrator task in models.json for the orchestrator and pricing reference.
 # --profile selects a named review_profiles entry for this invocation. Previews use the same assignments without
@@ -39,17 +39,18 @@ trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its o
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
-PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=()
+PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES=""
 while :; do
   case "${1:-}" in
     --past-ceiling) PAST=1; shift;;
     --design-heard) HEARD=1; shift;;
-    --profile|--model|--harness)
+    --profile|--model|--harness|--guarantees)
       [[ -n "${2:-}" && $2 != -* ]] || { echo "review-start: $1 requires a value" >&2; exit 2; }
       case "$1" in
         --profile) PROFILE=$2;;
         --model) MODEL=$2;;
         --harness) HARNESS=(--harness "$2");;
+        --guarantees) GUARANTEES=$2;;
       esac
       shift 2;;
     *) break;;
@@ -269,6 +270,17 @@ if [ -n "$PJ" ]; then
   SCOPE=${SCOPE:-$(jq -r '.scope // empty' "$PJ" | grep -xE 'lean|normal|full' || true)}
 fi
 PRESET=${PRESET:-standard} SCOPE=${SCOPE:-normal}
+if [ -n "$PLAN" ] && [ -z "$GUARANTEES" ]; then
+  for plan in "$SLUG"/[0-9]*-*/plan.json; do
+    same_head "$plan" && valid_plan "$plan" || continue
+    design=$plan
+    break
+  done
+fi
+if [ -z "$GUARANTEES" ] && [ -n "${design:-}" ] && jq -e 'has("guarantees")' "$design" >/dev/null; then
+  GUARANTEES=$design
+fi
+if [ -n "$GUARANTEES" ]; then X+=(--guarantees "$GUARANTEES"); fi
 CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
 "$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
   --model "$MODEL" "${HARNESS[@]}" ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \

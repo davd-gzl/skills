@@ -23,6 +23,34 @@ def plan(*a):
 
 
 class Projection(unittest.TestCase):
+    def test_plan_shows_cross_bundle_guarantee_owner_and_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            material, risk, guarantees = (base / name for name in ('material.json', 'risk.json', 'guarantees.json'))
+            material.write_text(json.dumps(MAT))
+            risk.write_text(json.dumps({'files': [
+                {'path': name, 'kind': 'code', 'tier': 'hot', 'added': 80, 'deleted': 0}
+                for name in ('load/b.go', 'store/a.go')
+            ]}))
+            guarantees.write_text(json.dumps([{'id': 'reload', 'statement': 'Stored values survive reload',
+                'files': ['store/a.go', 'load/b.go'], 'evidence': 'A passing reload check'}]))
+            result = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
+                          '--guarantees', str(guarantees))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('| Guarantee | Owner | Independent finder | Bundles | Evidence |', result.stdout)
+            self.assertRegex(result.stdout, r'(?m)^\| reload — Stored values survive reload \| Finder 2 .* \| — \| 1, 2 \| A passing reload check \|$')
+            mixed = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
+                         '--guarantees', str(guarantees), '--group', 'Existing bound', '--topic', 'The first limit holds')
+            self.assertEqual(mixed.returncode, 0, mixed.stderr)
+            self.assertRegex(mixed.stdout, r'(?m)^\| 2 \| (find:store:[^| ]+) \| code \|')
+            owner = re.search(r'(?m)^\| 2 \| (find:store:[^| ]+)', mixed.stdout)[1]
+            self.assertIn(f'Finder 2 ({owner})', mixed.stdout)
+            comparison = plan('--compare', '--material', str(material), '--risk', str(risk),
+                              '--guarantees', str(guarantees))
+            self.assertEqual(comparison.returncode, 0, comparison.stderr)
+            self.assertIn('| wide |', comparison.stdout)
+            self.assertIn('The bound-only preset is omitted', comparison.stdout)
+
     def test_focus_width_names_match_existing_presets(self):
         for width, preset in (('tight', 'heavy'), ('standard', 'standard'), ('wide', 'light')):
             with self.subTest(width=width):

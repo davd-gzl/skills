@@ -433,15 +433,15 @@ file reads.
    not only a change's end: a turn reporting a behaviour change done runs it
    before reporting. Step 10's round reads the diff it leaves, so what the pass
    changed reopens step 8 only through a finding of that round.
-10. **After the simplify pass, run a `review light` round over the fix's own
+10. **After the simplify pass, run a `review wide` round over the fix's own
     diff, unasked, never over the branch's or the feature's.** The base
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
     <worktree>` taken now, each by `git -C <worktree> worktree add --detach
     <path> <sha>`; then `./scripts/review-setup.sh <head> <base> ... --preset
-    light` and the run of *Launch* in `skills/review.md`, in Own PR mode per
+    wide` and the run of *Launch* in `skills/review.md`, in Own PR mode per
     `skills/review/own-pr.md`, whose author check is the branch itself where no
     pull request exists yet. A finding reopens step 8. On `push review` the round
-    reads the whole branch diff instead, at the `light` or `critical` preset,
+    reads the whole branch diff instead, at the `wide` or `critical` preset,
     before the push; `push` with no argument runs no further round. A review round's fixes take
     the loop of `skills/review/own-pr.md` instead, whose rounds
     already read the fixes alone. Its verdict goes on a `Verdict: <verdict> at

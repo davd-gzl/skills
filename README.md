@@ -159,9 +159,9 @@ relies on, and its judges take smaller batches.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review light <target>` | code I know | the largest bundles, so the fewest finders |
+| `/ws:review wide <target>` | code I know | the largest bundles, so the fewest finders |
 | `/ws:review <target>` | any change | bundles half that size |
-| `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
+| `/ws:review tight <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
 | `/ws:review full <target>` | a change worth every angle | adds the craft, claims and page finders |
 | `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
 | `/ws:review mistral <target>` | a second opinion | on another model family, a twin of each finder over a bundle and a second judge on every hot batch |

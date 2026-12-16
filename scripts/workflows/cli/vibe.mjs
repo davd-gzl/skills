@@ -10,7 +10,9 @@ import path from 'node:path'
 import view from './view.mjs'
 
 export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, say, bin }) {
-  const VIEW = view({ A, ROOT, DIRS, OUT, under, inOut, who: 'vibe' })
+  const source = A.source_only === true
+  const VIEW = source ? ['--empty', ROOT, ...OUT.flatMap(dir => ['--rw', dir])]
+    : view({ A, ROOT, DIRS, OUT, under, inOut, who: 'vibe' })
   // vibe keeps its key in the keyring, which the sandbox hides.
   if (!process.env.MISTRAL_API_KEY) {
     try {
@@ -36,7 +38,8 @@ export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, sa
       for (let tries = 0; ; tries++) {
         const out = path.join(ROUND, 'vibe', `${label}-${++runs}`)
         r = await run(['-p', ...(tries ? ['--resume', session] : ['--model', model, ...(variant ? ['--thinking', variant] : [])]),
-          '--auto-approve', '--output', 'json', '--output-dir', out, ...DIRS.flatMap(d => ['--add-dir', d])],
+          '--auto-approve', '--output', 'json', '--output-dir', out,
+          ...(source ? ['--disabled-tools', '*'] : DIRS.flatMap(d => ['--add-dir', d]))],
           tries ? 'Your last call failed on a server error. Carry on from where you stopped and finish the task as first given, ending on the answer it asks for.' : body)
         errors = []
         let entries = []; try { entries = JSON.parse(r.out) } catch { errors.push(r.out.trim().slice(-300)) }

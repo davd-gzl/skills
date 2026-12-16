@@ -85,8 +85,8 @@ ALL_ARGS=("$@")
 HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]; --help for them}; BASE_WT=${2:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; SCRATCH=${3:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; shift 3
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
-case "$(realpath -m "$SCRATCH")" in /tmp/*) echo "review-setup: $SCRATCH is under /tmp, which is wiped mid-session; use .worktrees/<round>/ at the workspace root" >&2; exit 2;; esac
 PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""; PROFILE_FILE=""; GUARANTEES=""; GUARANTEE_SNAPSHOT=""
+SOURCE_ONLY=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
 while [ $# -gt 0 ]; do
@@ -105,6 +105,7 @@ while [ $# -gt 0 ]; do
     --harness) HARNESS=$2; shift 2;;
     --review-profile-file) PROFILE_FILE=$2; shift 2;;
     --plan-only) PLAN_ONLY=1; shift;;
+    --source-only) SOURCE_ONLY=1; shift;;
     --own-pr) OWN_PR=$2; shift 2;;
     # A topic names the last --group before it, by index, or -1 before any.
     --topic) TOPICS+=("$2"); OWNER+=($(( ${#TGROUPS[@]} - 1 ))); PLAN_X+=(--topic "$2"); shift 2;;
@@ -125,6 +126,14 @@ while [ $# -gt 0 ]; do
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
   esac
 done
+if [[ $(realpath -m "$SCRATCH") == /tmp/* ]] && ! { [ -n "$SOURCE_ONLY" ] && [ -n "$ROUND_DIR" ] && [[ $(realpath -m "$ROUND_DIR") != /tmp/* ]]; }; then
+  echo "review-setup: keep the round outside /tmp, which can be wiped mid-session" >&2
+  exit 2
+fi
+if [ -n "$SOURCE_ONLY" ] && { [ "$PRESET" = critical ] || [ "$SCOPE" = full ] || [ -n "$COVERAGE$ANALYZERS$LOOP" ] || [ "${#TOPICS[@]}" -gt 0 ]; }; then
+  echo "review-setup: source-only accepts normal or lean review without execution stages" >&2
+  exit 2
+fi
 # Normalize focus words to the preset IDs stored in existing review records.
 case "$PRESET" in review) PRESET=standard;; *" review") PRESET=${PRESET% review};; esac
 case "$PRESET" in tight) PRESET=heavy;; wide) PRESET=light;; esac
@@ -138,7 +147,7 @@ case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EF
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
 # it, so the evidence gate would fail open: such a binary stops the launch. A skills head reviewed by its own copy builds
 # its round binary first, which cargo leaves as it is where nothing the binary needs moved.
-if [ -z "$PLAN_ONLY" ] && [ "$(cd "$HEAD_WT/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && [ -f "$HEAD_WT/tools/Cargo.toml" ]; then
+if [ -z "$PLAN_ONLY$SOURCE_ONLY" ] && [ "$(cd "$HEAD_WT/scripts" 2>/dev/null && pwd -P)" = "$HERE" ] && [ -f "$HEAD_WT/tools/Cargo.toml" ]; then
   cargo build --release -q --manifest-path "$HEAD_WT/tools/Cargo.toml" >&2 || { echo "review-setup: cargo build of $HEAD_WT/tools failed" >&2; exit 1; }
 fi
 usage=$("$HERE/round" assemble 2>&1 || true)
@@ -290,7 +299,7 @@ test_check() {
     "$HERE/test-check" "$head" "$base" "$@" --sandbox "$HERE/sandbox-run.sh")
 }
 GOWARM=""
-if [ -z "$PLAN_ONLY" ] && [ -f "$HEAD_WT/go.mod" ]; then
+if [ -z "$PLAN_ONLY$SOURCE_ONLY" ] && [ -f "$HEAD_WT/go.mod" ]; then
   mod=$(sed -n 's/^module[[:space:]]\+"\{0,1\}\([^[:space:]"]*\).*/\1/p' "$HEAD_WT/go.mod" | head -1 | tr -c 'A-Za-z0-9._\n-' _)
   # A leading dot would name . or .., or a .trash. directory the sweep below deletes.
   case $mod in ''|.*) mod=unnamed;; esac
@@ -581,7 +590,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" PROFILE_FILE="$PROFILE_FILE" PLAN_ONLY="$PLAN_ONLY" GUARANTEE_SNAPSHOT="${GUARANTEE_SNAPSHOT:-}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+SOURCE_ONLY="$SOURCE_ONLY" LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" PROFILE_FILE="$PROFILE_FILE" PLAN_ONLY="$PLAN_ONLY" GUARANTEE_SNAPSHOT="${GUARANTEE_SNAPSHOT:-}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -640,6 +649,7 @@ args = {
     'round_bin': os.path.join(os.environ['HERE'], 'round'),
 }
 if os.environ.get('CRITICAL_PATH'): args['critical_path'] = True
+if os.environ.get('SOURCE_ONLY'): args['source_only'] = True
 # A stage on another provider's model, the second finder or any stage whose model runs off claude, reads whatever tree
 # it is shown, so the round's trees come from a bare repository holding exactly the head and the merge base, which
 # run-local.mjs requires before such a stage reads one. A stage naming no model runs on the session's.
@@ -658,7 +668,7 @@ def off_claude(stage):
     return (stage.get('harness') or auto_harness) != 'claude'
 if profile:
     args['review_profile'] = profile.get('name')
-if (profile and profile['drafting']['harness'] != 'claude') or any(off_claude(stage) for stage in stages_run.values()):
+if not args.get('source_only') and ((profile and profile['drafting']['harness'] != 'claude') or any(off_claude(stage) for stage in stages_run.values())):
     import subprocess
     out = os.path.abspath(f'{S}/trees')
     # A re-run replaces the directory whole, so it may hold only what setup puts there: the bare repository and its
@@ -825,7 +835,7 @@ cat <&"$related_fd"; exec {related_fd}<&-; unset related_pid
 # one exists and the round is not blind. Then the script the workflow loads, so the launch is the Workflow call alone.
 PRIOR=()
 slug=$(dirname "${ROUND_DIR:-$SCRATCH/round}")
-if [ -z "$BLIND" ] && ls "$slug"/*/claims.md >/dev/null 2>&1; then
+if [ -z "$BLIND$SOURCE_ONLY" ] && ls "$slug"/*/claims.md >/dev/null 2>&1; then
   "$HERE/round" prior "$slug" --repo "$HEAD_WT" --sha "$HEAD_SHA" --json "$SCRATCH/prior.json" --applied "$SCRATCH/applied.json" | tail -1
   PRIOR=(prior_checks="$SCRATCH/prior.json" prior_applied="$SCRATCH/applied.json")
   # A re-review sizes on what moved, per Re-review rounds in skills/review.md: the plan above measured base to head.

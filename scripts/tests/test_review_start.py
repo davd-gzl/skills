@@ -21,7 +21,7 @@ class Start(unittest.TestCase):
         self.scripts = self.root / "scripts"
         self.scripts.mkdir()
         for name in ("review-start.sh", "sandbox-run.sh", "agent-os-bridge", "workspace-root",
-                     "models.py", "review_profile.py", "review-thin.py", "review-byline.py"):
+                     "models.py", "review_profile.py", "review-thin.py", "review-byline.py", "review-source-draft.py"):
             shutil.copy2(SCRIPTS / name, self.scripts / name)
         (self.scripts / "workflows").mkdir()
         shutil.copy2(SCRIPTS / "workflows/review-pipeline.json", self.scripts / "workflows")
@@ -101,6 +101,23 @@ echo '{"stopped":"fixture"}'
 
     def recorded(self, name):
         return (self.root / f"{name}.argv").read_text().splitlines()
+
+    def test_source_only_launches_the_runner_and_writes_a_local_comment(self):
+        (self.root / "models.json").write_text(json.dumps({
+            "profiles": {"sol": {"model": "fixture-model", "harness": "codex"}},
+            "tasks": {"orchestrator": {"try": ["sol"]}},
+            "review_profiles": {"codex": {}},
+        }))
+        self.stub("node", f'echo \'{{"source_only":true,"sha":"{HEAD}","stopped":null}}\'')
+        self.stub("round", "printf '[]\\n' > \"$2/rows.json\"")
+        result = self.launch("--profile", "codex", "--expect-head", HEAD, "source-only", "critical-path", configured=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--source-only", self.recorded("setup"))
+        self.assertIn("--critical-path", self.recorded("setup"))
+        self.assertFalse(any("closingIssuesReferences" in call for call in self.recorded("forge")))
+        draft = Path(result.stdout.splitlines()[-1])
+        self.assertIn(f"Commit: {HEAD}", draft.read_text())
+        self.assertIn("source evidence", draft.read_text())
 
     def test_preview_forwards_plan_only_and_never_dispatches(self):
         run = self.launch("--harness", "codex", "quick", "plan", cost=51)

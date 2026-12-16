@@ -12,6 +12,9 @@
 # --profile selects a named review_profiles entry for this invocation. Previews use the same assignments without
 # writing the live round. Explicit --model keeps the legacy invocation. --harness overrides the runner fallback
 # when no profile is named.
+# source-only runs the finder, reflector and judge stages with source excerpts and tools disabled. It writes
+# comment.md and an evidence handover. Use --expect-head to pin the head and --base to pin an ancestor for the diff.
+# --output-root keeps source-only round records in a durable directory when using a temporary workspace.
 #
 # Words, per skills/commands/ws/review.md: quick (lean wide), lean, normal, full, tight, standard, wide, medium, high, xhigh,
 # mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
@@ -39,18 +42,21 @@ trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its o
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
-PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES=""
+PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES="" EXPECT_HEAD="" PIN_BASE="" OUTPUT_ROOT=""
 while :; do
   case "${1:-}" in
     --past-ceiling) PAST=1; shift;;
     --design-heard) HEARD=1; shift;;
-    --profile|--model|--harness|--guarantees)
+    --profile|--model|--harness|--guarantees|--expect-head|--base|--output-root)
       [[ -n "${2:-}" && $2 != -* ]] || { echo "review-start: $1 requires a value" >&2; exit 2; }
       case "$1" in
         --profile) PROFILE=$2;;
         --model) MODEL=$2;;
         --harness) HARNESS=(--harness "$2");;
         --guarantees) GUARANTEES=$2;;
+        --expect-head) EXPECT_HEAD=$2;;
+        --base) PIN_BASE=$2;;
+        --output-root) OUTPUT_ROOT=$2;;
       esac
       shift 2;;
     *) break;;
@@ -61,14 +67,26 @@ if [ -n "$PROFILE" ]; then
   [ -z "$MODEL" ] && [ ${#HARNESS[@]} -eq 0 ] || { echo "review-start: --profile takes its model and harness from models.json" >&2; exit 2; }
 fi
 [ $# -ge 1 ] || { echo "review-start: no target" >&2; exit 2; }
-TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; X=()
+TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; SOURCE_ONLY=""; CRITICAL_PATH=""; X=()
 for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=wide;; lean|normal|full) SCOPE=$w;; tight|standard|wide|light|heavy) PRESET=$w;;
     medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    source-only) SOURCE_ONLY=1;; critical-path) CRITICAL_PATH=1;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done
+if [ -n "$SOURCE_ONLY" ] && { [ "$SCOPE" = full ] || [ -z "$PROFILE" ]; }; then
+  echo "review-start: source-only requires a named profile and lean or normal scope" >&2
+  exit 2
+fi
+if [ -n "$OUTPUT_ROOT" ]; then
+  OUTPUT_ROOT=$(realpath -e -- "$OUTPUT_ROOT")
+  if [ -z "$SOURCE_ONLY" ] || [ ! -d "$OUTPUT_ROOT" ] || [[ "$OUTPUT_ROOT" == /tmp/* || "$OUTPUT_ROOT" == /tmp ]]; then
+    echo "review-start: --output-root requires a durable directory for a source-only round" >&2
+    exit 2
+  fi
+fi
 [[ $TARGET =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) || $TARGET =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] \
   || { echo "review-start: '$TARGET' is no owner/repo#n or pull request URL" >&2; exit 2; }
 OWNER=${BASH_REMATCH[1]} REPO=${BASH_REMATCH[2]} N=${BASH_REMATCH[3]}
@@ -97,11 +115,21 @@ done
 }
 git -C "$CO" fetch -q "$REMOTE" "$BASE" "pull/$N/head:refs/remotes/$REMOTE/pr-$N"
 HEAD_SHA=$(git -C "$CO" rev-parse "$REMOTE/pr-$N")
+[ -z "$EXPECT_HEAD" ] || { [ "$HEAD_SHA" = "$EXPECT_HEAD" ] && [ "$HEAD_OID" = "$EXPECT_HEAD" ]; } ||
+  { echo "review-start: expected $EXPECT_HEAD; fetched $HEAD_SHA and API reported $HEAD_OID" >&2; exit 2; }
 [ "$HEAD_SHA" = "$HEAD_OID" ] || echo ":: the fetched head $HEAD_SHA is not the pull request's $HEAD_OID; reviewing the fetched one"
 MB=$(git -C "$CO" merge-base "$REMOTE/$BASE" "$HEAD_SHA")
+if [ -n "$PIN_BASE" ]; then
+  if ! [[ $PIN_BASE =~ ^[0-9a-f]{7,40}$ ]] || ! git -C "$CO" merge-base --is-ancestor "$PIN_BASE" "$HEAD_SHA"; then
+    echo "review-start: --base must identify an ancestor of the pinned head" >&2
+    exit 2
+  fi
+  MB=$(git -C "$CO" rev-parse "${PIN_BASE}^{commit}")
+fi
 
 # Separate scratch and locks for different selections and for non-dispatching previews.
 TARGET_S=$ROOT/.worktrees/scratch/$OWNER-$REPO-$N
+[ -z "$SOURCE_ONLY" ] || TARGET_S+=/source-only
 LOCKS=$ROOT/.worktrees/scratch/.review-locks
 S=$TARGET_S
 if [ -n "$PLAN" ]; then
@@ -118,23 +146,30 @@ flock "$selection_lock"
 # The round directory: the pull request's slug where one exists, else one from its title; the round at this head
 # where one exists, else the highest round's number plus one, as setup numbers it.
 P=$(dirname "$CO")
-SLUG=$(ls -d "$P/reviews/$N-"* 2>/dev/null | head -1) || true
+SLUG=""
+for slug_path in "$P/reviews/$N-"*; do
+  if [ -d "$slug_path" ] && [[ $slug_path != *-source-only ]]; then SLUG=$slug_path; break; fi
+done
 # A slug made before the pull request had a number: the one whose round's comment_*.md opens on a link to it.
-[ -n "$SLUG" ] || SLUG=$(awk -v s="github.com/$OWNER/$REPO/pull/$N)" 'FNR == 1 && index($0, s) {print FILENAME; exit}' \
+[ -n "$SLUG" ] || SLUG=$(awk -v s="github.com/$OWNER/$REPO/pull/$N)" 'FNR == 1 && FILENAME !~ /-source-only\// && index($0, s) {print FILENAME; exit}' \
   "$P"/reviews/*/[0-9]*-*/comment_*.md 2>/dev/null) || true
 SLUG=${SLUG%/[0-9]*-*/comment_*.md}
 if [ -z "$SLUG" ]; then
   words=$(sed -E 's/^[a-z]+(\([^)]*\))?!?: //' <<< "$TITLE" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' ' ' | awk '{print $1"-"$2"-"$3"-"$4}' | sed 's/-*$//')
   SLUG=$P/reviews/$N-$words
 fi
+[ -z "$SOURCE_ONLY" ] || SLUG+=-source-only
+[ -z "$OUTPUT_ROOT" ] || SLUG="$OUTPUT_ROOT/${OWNER}-${REPO}-${N}-source-only"
 PROFILE_ARGS=()
 if [ -n "$PROFILE" ]; then PROFILE_ARGS+=(--name "$PROFILE"); fi
 if [ -n "$PLAN" ]; then PROFILE_ARGS+=(--preview); fi
 if [ -n "$MODEL" ]; then PROFILE_ARGS+=(--legacy); fi
+if [ -n "$SOURCE_ONLY" ]; then PROFILE_ARGS+=(--new-round); fi
 selected=$(python3 "$HERE/review_profile.py" "$ROOT/models.json" "$HERE/workflows/review-pipeline.json" "$SLUG" "$HEAD_SHA" "$S" \
   "${PROFILE_ARGS[@]}" "${HARNESS[@]}" ${EFFORT:+--effort "$EFFORT"})
 exec {selection_lock}>&-
 RD=$(jq -r .round_dir <<< "$selected")
+RD_ABS=$(realpath -m -- "$RD")
 PROFILE_FILE=$(jq -r '.file // empty' <<< "$selected")
 if [ -n "$PROFILE_FILE" ]; then
   MODEL=$(jq -r .orchestrator.model <<< "$selected")
@@ -178,7 +213,7 @@ done
 # which runs no orchestrator, makes none.
 F=$S/forge; mkdir -p "$F"
 PROJECT_AGENTS=""; [ ! -f "$P/AGENTS.md" ] || PROJECT_AGENTS=$ROOT/$P/AGENTS.md
-if [ -z "$PLAN" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ]; then
   gh pr view "$N" -R "$OWNER/$REPO" --json title,body,labels,closingIssuesReferences > "$F/pr.json"
   { jq -r '"# " + .title + "\n\n" + .body' "$F/pr.json"
     for i in $(jq -r '.closingIssuesReferences[].number' "$F/pr.json"); do
@@ -207,7 +242,7 @@ same_head() {
   [[ $sha =~ ^[0-9a-f]{7,40}$ && $HEAD_SHA = "$sha"* ]]
 }
 PRIOR_REVIEW=""
-if [ -z "$PLAN" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ]; then
   exec {design_lock}>"$LOCKS/${OWNER,,}-${REPO,,}-$N-$HEAD_SHA.design.lock"
   flock "$design_lock"
   for prior in "$SLUG"/[0-9]*-*/plan.json "$SLUG"/[0-9]*-*/claims.md; do
@@ -217,7 +252,7 @@ if [ -z "$PLAN" ]; then
     break
   done
 fi
-if [ -z "$PLAN" ] && [ -z "$PRIOR_REVIEW" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ] && [ -z "$PRIOR_REVIEW" ]; then
   OUTSIDE=""; case "$ASSOC" in NONE|FIRST_TIME_CONTRIBUTOR) OUTSIDE=1;; esac
   if ! valid_plan "$RD/plan.json" || ! grep -q '^Cost: ' "$RD/plan.md" 2>/dev/null; then
     mkdir -p "$S/round"
@@ -249,7 +284,7 @@ EOF
     rmdir -- "$planning" 2>/dev/null || mv -- "$planning" "$S/${planning##*/}"
   fi
 fi
-if [ -z "$PLAN" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ]; then
   design=""
   for plan in "$SLUG"/[0-9]*-*/plan.json; do
     same_head "$plan" && valid_plan "$plan" || continue
@@ -269,7 +304,7 @@ fi
 # The planning run's sizing, per Sizing and Cost in skills/review.md, read from the change's first round: critical_path,
 # and the preset and scope where the user's words name none.
 PJ=$(ls "$SLUG"/[0-9]*-*/plan.json 2>/dev/null | head -1) || true
-CRIT=""
+CRIT=$CRITICAL_PATH
 if [ -n "$PJ" ]; then
   if jq -e '.critical_path == true' "$PJ" > /dev/null; then CRIT=1; fi
   PRESET=${PRESET:-$(jq -r '.preset // empty' "$PJ" | grep -xE 'tight|standard|wide|light|heavy' || true)}
@@ -287,6 +322,7 @@ if [ -z "$GUARANTEES" ] && [ -n "${design:-}" ] && jq -e 'has("guarantees")' "$d
   GUARANTEES=$design
 fi
 if [ -n "$GUARANTEES" ]; then X+=(--guarantees "$GUARANTEES"); fi
+if [ -n "$SOURCE_ONLY" ]; then X+=(--source-only); fi
 CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
 "$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
   --model "$MODEL" "${HARNESS[@]}" ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
@@ -310,10 +346,11 @@ fi
 # under --cache an unchanged prompt replays the judge's cached disk answer.
 DRF=$S/disk-retry-${HEAD_SHA:0:9}; DR=$(cat "$DRF" 2>/dev/null || echo 0)
 if [ -s "$RD/result.json" ] && jq -e '.stopped | strings | startswith("disk")' "$RD/result.json" > /dev/null; then DR=$((DR + 1)); echo "$DR" > "$DRF"; fi
-jq --arg w "$WORDS" --arg d "$S/description.md" --arg f "$F" --arg a "$PROJECT_AGENTS" --arg result "$ROOT/$RD/result.json" --argjson r "$DR" \
+jq --arg w "$WORDS" --arg d "$S/description.md" --arg f "$F" --arg a "$PROJECT_AGENTS" --arg result "$RD_ABS/result.json" --argjson r "$DR" \
   '.user_words = $w | .description_file = $d | .forge_dir = $f | .project_agents = $a | .result_file = $result | if $r > 0 then .disk_retry = $r else . end' "$S/round/args.json" > "$S/round/args.json.new"
 mv "$S/round/args.json.new" "$S/round/args.json"
 PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
+if [ -n "$SOURCE_ONLY" ]; then PRIOR=""; fi
 WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --sandbox --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json" 2> "$S/runner.log"
 # A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
 if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
@@ -324,6 +361,19 @@ if ! jq -e '.stopped == "disclosure"' "$RD/result.json" > /dev/null; then
   if [ -f "$RD/thin.json" ]; then
     THIN="For each open cell in $RD/thin.json, record the check that answered it as settled. List remaining open cells in Decisions needed."
   fi
+fi
+if [ -n "$SOURCE_ONLY" ]; then
+  if jq -e '.stopped == "disclosure"' "$RD/result.json" > /dev/null; then
+    echo "review-start: the source review has a disclosure hold; see $RD/result.json" >&2
+    exit 3
+  fi
+  "$HERE/round" assemble "$RD" --repo "$S/head" --sha "$HEAD_SHA" --base "$MB" --evidence yes > "$RD/assemble.log" 2>&1 || {
+    rc=$?
+    [ "$rc" = 1 ] && [ -s "$RD/rows.json" ] || exit "$rc"
+  }
+  python3 -I "$HERE/review-source-draft.py" "$RD" "$OWNER/$REPO" "$N" "$HEAD_SHA"
+  printf '%s\n' "$RD_ABS/comment.md"
+  exit 0
 fi
 
 # The reads the handover needs at the end, then the orchestrator.

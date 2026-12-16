@@ -39,7 +39,8 @@ export function resultFromEvents(output) {
 }
 
 export default function codex({ A, ROOT, DIRS, OUT, under, inOut, home, say, bin }) {
-  const mounts = view({ A, ROOT, DIRS, OUT, under, inOut, who: 'codex' })
+  const source = A.source_only === true
+  const mounts = source ? ['--empty', ROOT] : view({ A, ROOT, DIRS, OUT, under, inOut, who: 'codex' })
   const auth = path.resolve(process.env.CODEX_HOME || home('.codex'), 'auth.json')
   let authMount = []
   if (!process.env.CODEX_API_KEY && fs.existsSync(auth)) {
@@ -59,10 +60,11 @@ export default function codex({ A, ROOT, DIRS, OUT, under, inOut, home, say, bin
       say(`start ${label} on ${model}${effectiveEffort ? ' at ' + effectiveEffort : ''}`)
       const r = await run([
         '--ask-for-approval', 'never', 'exec', '--json', '--ephemeral', '--ignore-user-config',
-        '--skip-git-repo-check', '--sandbox', 'workspace-write', '--model', model,
+        '--skip-git-repo-check', '--sandbox', source ? 'read-only' : 'workspace-write', '--model', model,
         '-c', 'shell_environment_policy.exclude=["CODEX_API_KEY"]',
+        ...(source ? ['--disable', 'shell_tool', '--disable', 'multi_agent', '-c', 'web_search="disabled"'] : []),
         ...(effectiveEffort ? ['-c', `model_reasoning_effort=${JSON.stringify(effectiveEffort)}`] : []),
-        ...DIRS.flatMap(dir => ['--add-dir', dir]), '-',
+        ...(source ? [] : DIRS.flatMap(dir => ['--add-dir', dir])), '-',
       ], body)
       return { r, effectiveEffort, ...resultFromEvents(r.out) }
     },

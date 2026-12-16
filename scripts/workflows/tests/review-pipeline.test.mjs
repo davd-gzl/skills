@@ -45,6 +45,25 @@ const level = p => Number((/Disk retry (\d+)\./.exec(p) || [])[1] || 0)
 const echo = st => p => ({ verdicts: [...p.matchAll(/Candidate #(\d+): ([^:]+):(\d+)/g)].map(m => [m, typeof st === 'function' ? st(m[2]) : st]).map(([m, state]) => ({ index: +m[1], state, band: 'Warning', file: m[2], line: +m[3], tldr: 't', details: 'd', how: 'unit test', where: 'head and merge base', head: 'FAIL', refuted_by: state === 'REFUTED' ? 'a.go:3 `if i < len(y)`' : '', repro_path: '', base_behaves_the_same: false })) })
 const sizes = o => ({ file_lines: o })
 
+test('source-only preserves A and B, the independent route and a pending check without run claims', async () => {
+  const stages = SHIPPED()
+  stages.cross_family = { model: 'mistral-large-4-0', harness: 'vibe' }
+  const records = new Map()
+  const r = await go(nargs({ stages, source_only: true, critical_path: true }), ans({
+    'find#1': { candidates: [cand({ verify_by: 'Evidence of the resulting value' })], unfinished: [], walked: ['pkg/a.go', 'pkg/b.go'] },
+    'judge*': echo('CONFIRMED'),
+  }), { sourceReviewContext: () => 'Pinned fixture source', sourceReviewRecord: (name, answer) => records.set(name, answer) })
+  assert.equal(r.result.source_only, true)
+  assert.equal(r.result.plausible, 1)
+  assert.equal(r.result.stopped, null)
+  assert.ok(finds(r).some(c => c.opts.model === 'mistral-large-4-0'))
+  assert.ok(finds(r).every(c => /Walk A .* then B/.test(c.prompt)))
+  assert.ok(r.calls.every(c => c.prompt.includes('Pinned fixture source') && !c.prompt.includes('build each artifact')))
+  const verdicts = [...records.values()].flatMap(record => record.verdicts || [])
+  assert.equal(verdicts.length, 2)
+  assert.ok(verdicts.every(v => v.state === 'PLAUSIBLE' && v.head === '' && v.base === ''))
+})
+
 test('a change under the bundle cap is one bundle read by one finder carrying framings A then B at every split; finder.second gives two; no planner runs', async () => {
   const r = await go(nargs(), ans())
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach'])

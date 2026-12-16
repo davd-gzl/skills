@@ -261,6 +261,10 @@ const cacheFile = (...parts) => path.join(CACHE, createHash('sha256').update(JSO
 // Each CLI the round uses, set up before the first stage: a module's own checks stop the run here.
 const CLIS = Object.create(null)
 for (const h of HARNESSES) {
+  if (A.source_only === true && (Object.hasOwn(adapters, h) || !['codex', 'vibe'].includes(h))) {
+    console.error('run-local: source-only review requires built-in Codex or Vibe routes')
+    process.exit(2)
+  }
   if (!SUPPORTED_HARNESSES.includes(h)) {
     if (!Object.hasOwn(adapters, h)) {
       console.error(`run-local: no CLI named ${h}; expected a built-in harness or a pinned review adapter`)
@@ -281,16 +285,16 @@ for (const h of HARNESSES) {
 function keepFinderRecord(record, answer) {
   if (!record) return
   const { path: name, share } = record
-  if (typeof name !== 'string' || !/^candidates\/find-\d+\.json$/.test(name)) {
-    throw new Error('invalid finder record path')
+  if (typeof name !== 'string' || !/^(?:candidates\/find-\d+|verdicts\/(?:reflect|(?:judge|second-judge|settle)-[a-z0-9-]+))\.json$/.test(name)) {
+    throw new Error('invalid stage record path')
   }
-  const dir = path.join(ROUND, 'candidates')
+  const dir = path.join(ROUND, path.dirname(name))
   fs.mkdirSync(dir, { recursive: true })
   if (!fs.lstatSync(dir).isDirectory()) throw new Error('finder records must sit in a regular directory')
   const destination = path.join(ROUND, name)
   const existing = fs.lstatSync(destination, { throwIfNoEntry: false })
-  if (existing?.isFile()) return
-  if (existing) throw new Error('finder record must be a regular file')
+  if (existing?.isFile() && A.source_only !== true) return
+  if (existing && !existing.isFile()) throw new Error('stage record must be a regular file')
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) {
     throw new Error('finder record needs a structured answer')
   }
@@ -298,6 +302,10 @@ function keepFinderRecord(record, answer) {
   try {
     const source = path.join(temporary, 'answer')
     fs.writeFileSync(source, JSON.stringify({ ...answer, share }, null, 2) + '\n', { mode: 0o600 })
+    if (A.source_only === true) {
+      fs.renameSync(source, destination)
+      return
+    }
     try {
       fs.linkSync(source, destination)
     } catch (error) {
@@ -405,6 +413,34 @@ globalThis.sh = async cmd => {
   return { code: r.code ?? 1, out: (r.out + r.err).slice(-20000) }
 }
 globalThis.phase = s => say(`phase ${s}`)
+
+// The host reads the selected, pinned source context. Workers receive text and have no tools.
+if (A.source_only === true) {
+  globalThis.sourceReviewRecord = (name, answer) => saveFinderRecord(name, { path: name }, answer)
+  const selected = new Set(Object.keys(A.file_lines || {}))
+  const dependencies = new Set((A.guarantees || []).flatMap(guarantee => guarantee.files || []))
+  const slices = fs.readFileSync(A.slice_pack, 'utf8').split(/(?=^## )/m).slice(1)
+  globalThis.sourceReviewContext = files => {
+    const paths = [...new Set(files)].filter(file => (selected.has(file) || dependencies.has(file)) &&
+      !/(_test\.(go|gno)$|(^|\/)(?:tests?|testdata|adr|docs)\/|\.(?:md|txt|txtar)$)/i.test(file) &&
+      !path.isAbsolute(file) && !file.split('/').includes('..'))
+    const sections = []
+    for (const file of paths) {
+      const diff = path.resolve(A.diff_dir, file + '.diff')
+      if (under(path.resolve(A.diff_dir), diff) && fs.lstatSync(diff, { throwIfNoEntry: false })?.isFile()) {
+        sections.push(fs.readFileSync(diff, 'utf8'))
+      } else if (dependencies.has(file)) {
+        try {
+          const source = execFileSync('git', ['-C', A.head_worktree, 'show', `${A.sha}:${file}`], { encoding: 'utf8' })
+          sections.push(`Pinned dependency: ${file}\n${source.slice(0, 28000)}${source.length > 28000 ? '\n[Dependency excerpt truncated.]' : ''}`)
+        } catch { sections.push(`[No pinned source available for ${file}.]`) }
+      }
+    }
+    sections.push(...slices.filter(section => paths.some(file => section.startsWith('## ' + file + ':'))))
+    const context = sections.join('\n\n')
+    return context.length > 180000 ? context.slice(0, 180000) + '\n[Source pack truncated. Report omitted coverage.]' : context
+  }
+}
 
 const src = fs.readFileSync(RUNNER, 'utf8').replace(/^export const meta/m, 'const meta')
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor

@@ -128,7 +128,7 @@ def select(args):
     target = args.slug / f'{next_number}-{args.head[:9]}'
     snapshot = None
     previous_legacy = None
-    for round_dir in reversed(rounds):
+    for round_dir in (() if getattr(args, 'new_round', False) else reversed(rounds)):
         if not args.head.startswith(round_dir.name.split('-', 1)[1]):
             continue
         path = round_dir / FILENAME
@@ -171,6 +171,7 @@ def main():
     parser.add_argument('--effort', choices=('medium', 'high', 'xhigh'))
     parser.add_argument('--preview', action='store_true')
     parser.add_argument('--legacy', action='store_true')
+    parser.add_argument('--new-round', action='store_true')
     args = parser.parse_args()
     if args.name is not None and not NAME.fullmatch(args.name):
         parser.error('a review profile name takes 1–64 letters, digits, dots, underscores or dashes and starts with a letter or digit')

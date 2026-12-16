@@ -852,6 +852,13 @@ fn pending_comparison(row: &Row) -> Option<&'static str> {
     }
 }
 
+fn needs_reproduction(row: &Row) -> bool {
+    matches!(row.band.as_str(), "Critical" | "Warning")
+        && (row.state == "PLAUSIBLE"
+            || (pending_comparison(row).is_some()
+                && ["head", "base"].iter().any(|key| part(&row.observed, key).is_empty())))
+}
+
 /// Critical and Warning rows with a check still needed, counted by band.
 fn unresolved(rows: &[Row]) -> String {
     let count = |band: &str| {
@@ -1161,6 +1168,9 @@ fn claims_md(
             out.push_str(&format!("{}\n\n", sentence(&r.tldr)));
         }
         out.push_str(&format!("- Check: {}\n", cell(&r.check)));
+        if needs_reproduction(r) {
+            out.push_str("- Needs reproduction\n");
+        }
         if !r.found_by.is_empty() {
             out.push_str(&format!("- Found by: {}\n", r.found_by));
         }
@@ -1415,6 +1425,9 @@ fn row_fields(out: &mut String, r: &Row, indent: &str) {
     out.push_str(&format!("{indent}TL;DR: {}\n", r.tldr));
     if !r.check.is_empty() {
         out.push_str(&format!("{indent}Check: {}\n", r.check));
+    }
+    if needs_reproduction(r) {
+        out.push_str(&format!("{indent}Needs reproduction\n"));
     }
     if !r.details.is_empty() {
         out.push_str(&format!("{indent}Details: {}\n", r.details));
@@ -1806,7 +1819,10 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     // The state each row ships, for every later reader, the tally included, so none re-derives it from the verdicts.
     let shipped: Vec<_> = rows
         .iter()
-        .map(|r| serde_json::json!({"index": r.index, "state": r.state, "band": r.band, "file": r.file, "line": r.line, "angle": r.angle}))
+        .map(|r| serde_json::json!({
+            "index": r.index, "state": r.state, "band": r.band, "file": r.file, "line": r.line,
+            "angle": r.angle, "needs_reproduction": needs_reproduction(r)
+        }))
         .collect();
     fs::write(round.join("rows.json"), serde_json::to_string_pretty(&shipped).unwrap_or_default())
         .map_err(|e| format!("rows.json: {e}"))?;
@@ -2065,6 +2081,35 @@ mod tests {
             );
             assert!(claims.contains(&row), "{row} not in claims.md: {claims}");
         }
+    }
+
+    #[test]
+    fn findings_carry_a_reproduction_tag_when_runtime_evidence_is_pending() {
+        let round = round_of(
+            "needs-reproduction",
+            &[("finder.json", r#"{"candidates":[
+                {"index":1,"file":"pkg/a.go","line":10,"summary":"tie ordering changes","band":"Warning","verify_by":"TestStableOrder"}
+            ]}"#)],
+            &[("judge.json", r#"{"verdicts":[
+                {"index":2,"file":"pkg/a.go","line":20,"state":"PLAUSIBLE","band":"Warning","how":"read","where":"head only","verify_by":"TestSort"},
+                {"index":3,"file":"pkg/a.go","line":30,"state":"CONFIRMED","band":"Warning","how":"unit test","where":"head only","head":"FAIL"},
+                {"index":4,"file":"pkg/a.go","line":40,"state":"CONFIRMED","band":"Warning","how":"unit test","where":"head and merge base","head":"FAIL","base":"PASS","base_behaves_the_same":false},
+                {"index":5,"file":"pkg/a.go","line":50,"state":"REFUTED","band":"Warning","how":"read","where":"head only","refuted_by":"pkg/a.go:51 preserves input order"},
+                {"index":6,"file":"pkg/a.go","line":60,"state":"UNVERIFIED","band":"Nit","how":"read","where":"head only"},
+                {"index":7,"file":"pkg/a.go","line":70,"state":"UNVERIFIED","band":"Warning","how":"read","where":"head only","tried":"refused pkg/a.go"}
+            ]}"#)],
+        );
+        let (code, claims, findings) = run_on(&round, &["--evidence", "yes"]);
+        assert_eq!(code, 0, "{claims}");
+        assert_eq!(claims.matches("Needs reproduction").count(), 3, "{claims}");
+        assert_eq!(findings.matches("Needs reproduction").count(), 3, "{findings}");
+        assert!(findings.contains("Check: TestStableOrder\nNeeds reproduction\n"), "{findings}");
+        assert!(findings.contains("Check: Repeat the head check at the merge base.\nNeeds reproduction\n"), "{findings}");
+        let rows: Vec<Value> = serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+        let mut tagged: Vec<_> = rows.iter().filter(|r| r["needs_reproduction"] == true)
+            .map(|r| r["line"].as_u64().unwrap()).collect();
+        tagged.sort_unstable();
+        assert_eq!(tagged, [10, 20, 30]);
     }
 
     #[test]

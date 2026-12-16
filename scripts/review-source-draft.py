@@ -22,17 +22,25 @@ def main():
         '## Body',
         '',
     ]
+    posted = set()
     for row in rows:
         checked = confirmed.get(row['index'])
         if row['state'] == 'CONFIRMED' and checked and checked.get('file') == row['file'] and checked.get('line') == row['line']:
             summary = ' '.join(checked['tldr'].split())
             if summary:
-                lines.append(f"- `{row['file']}:{row['line']}` — {summary}")
+                # A disclosure posts only CONFIRMED, as a Related Body bullet, where round assemble let it through.
+                opener = ('Related critical: ' if row['band'] == 'Critical' else 'Related: ') if row.get('disclosure') else ''
+                lines.append(f"- {opener}`{row['file']}:{row['line']}` — {summary}")
+                posted.add(row['index'])
     if lines[-1] == '':
         lines.append('Source coverage is still open.' if result.get('thin') else 'The source review has no confirmed comment to carry forward.')
-    pending = [row for row in rows if row['needs_reproduction']]
-    if pending or result.get('thin'):
+    # Every other disclosure stays out of the Body until a judge verifies it.
+    unverified = [row for row in rows if row.get('disclosure') and row['index'] not in posted]
+    pending = [row for row in rows if row['needs_reproduction'] and not row.get('disclosure')]
+    if unverified or pending or result.get('thin'):
         lines.extend(['', '## Decisions needed', ''])
+        for row in unverified:
+            lines.append(f"- **Disclosure to verify** · {row['state']} · `{row['file']}:{row['line']}`")
         for row in pending:
             lines.append(f"- **Needs reproduction** · {row['state']} · `{row['file']}:{row['line']}`")
         if result.get('thin'):

@@ -37,6 +37,8 @@ struct Candidate {
     band: String,
     /// The model of the finder that raised it, from its file's `share`; a merged line's joined.
     found_by: String,
+    /// Whether it, a candidate merged into it, or anything nested in either carries `"disclosure": true`.
+    disclosure: bool,
 }
 
 /// One row a finder settled without a judge.
@@ -76,6 +78,8 @@ struct Verdict {
     source: String,
     /// How many verdicts on its index share its state, and how many there were, its own counted.
     judges: (usize, usize),
+    /// Whether it, anything nested in it, or another verdict or candidate on its index discloses.
+    disclosure: bool,
 }
 
 /// One row of the Candidates table, a verdict joined to its candidate or a candidate no
@@ -105,6 +109,9 @@ pub struct Row {
     pub downgraded: String,
     /// The model of each finder that raised the finding, empty where none recorded one.
     pub found_by: String,
+    /// Whether a verdict or a candidate the row joins carries `"disclosure": true`, which the draft
+    /// posts only once CONFIRMED.
+    pub disclosure: bool,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -185,6 +192,7 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
                 verify_by: text(c, "verify_by"),
                 band: text(c, "band"),
                 found_by: model.clone(),
+                disclosure: discloses(c),
             };
             if cand.file.is_empty() {
                 continue;
@@ -210,7 +218,8 @@ fn candidates(files: &[(String, Value)]) -> (Vec<Candidate>, Vec<Dropped>) {
     }
     for cand in loose {
         let same_line = |m: &Candidate| m.file == cand.file && m.line == cand.line;
-        if merged.iter().any(|m| m.index.is_some() && same_line(m)) {
+        if let Some(numbered) = merged.iter_mut().find(|m| m.index.is_some() && same_line(m)) {
+            numbered.disclosure |= cand.disclosure;
             continue;
         }
         match merged.iter_mut().find(|m| m.index.is_none() && same_line(m)) {
@@ -237,6 +246,7 @@ fn merge_into(prev: &mut Candidate, next: &Candidate) {
         prev.band = next.band.clone();
     }
     prev.found_by = join_models(&prev.found_by, &next.found_by);
+    prev.disclosure |= next.disclosure;
 }
 
 /// A finder as its share records it: the model, then its effort and the skills commit where the share carries them,
@@ -361,6 +371,7 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 base: v.get("base_behaves_the_same").and_then(Value::as_bool),
                 source: path.clone(),
                 judges: (1, 1),
+                disclosure: discloses(v),
             };
             if verdict.file.is_empty() {
                 eprintln!("warning: {path}: a verdict names no file, so it is skipped");
@@ -659,11 +670,13 @@ fn rows(
                 String::new()
             },
             found_by: cand.map(|c| c.found_by.clone()).unwrap_or_default(),
+            disclosure: v.disclosure || cand.is_some_and(|c| c.disclosure),
         });
     }
     for (i, c) in cands.iter().enumerate() {
         let settled = dropped.iter().any(|d| d.file == c.file && d.line == c.line);
-        if taken[i] || settled {
+        // A disclosure its finder settled still gets a row, for a judge to verify, never a silent drop.
+        if taken[i] || (settled && !c.disclosure) {
             continue;
         }
         let at = |f: &String, l: &usize| *f == c.file && *l == c.line;
@@ -676,6 +689,7 @@ fn rows(
         if let Some(r) = judged {
             out[r].angle = format!("{} + {} at {}:{}", out[r].angle, c.angle, c.file, c.line);
             out[r].found_by = join_models(&out[r].found_by, &c.found_by);
+            out[r].disclosure |= c.disclosure;
             continue;
         }
         let small = c.band == "Nit" || c.band == "Suggestion";
@@ -702,6 +716,7 @@ fn rows(
             held: String::new(),
             downgraded: String::new(),
             found_by: c.found_by.clone(),
+            disclosure: c.disclosure,
         });
     }
     number_rows(&mut out);
@@ -718,8 +733,12 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
         let same = |i: Option<usize>| i.is_some() && i == v.index;
         let by_index = cands.iter().any(|c| same(c.index)) || kept.iter().any(|k| same(k.index));
         let by_line = cands.iter().any(|c| c.file == v.file && c.line.abs_diff(v.line) <= NEAR);
-        let twice = out.iter().any(|r| r.file == v.file && r.line == v.line);
-        if by_index || by_line || twice {
+        // A disclosure beside a candidate's line gets its own row all the same: the candidate's row does not carry it.
+        if by_index || (by_line && !v.disclosure) {
+            continue;
+        }
+        if let Some(r) = out.iter_mut().find(|r| r.file == v.file && r.line == v.line) {
+            r.disclosure |= v.disclosure;
             continue;
         }
         out.push(Row {
@@ -741,6 +760,7 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
             base: None,
             held: String::new(),
             downgraded: String::new(),
+            disclosure: v.disclosure,
         });
     }
     out
@@ -1696,6 +1716,21 @@ fn discloses(v: &Value) -> bool {
     }
 }
 
+/// Whether a file carries a disclosure no row can hold: outside the entries of its main list,
+/// `key`, or on an entry naming no file, which the parse skips.
+fn stray(v: &Value, key: &str) -> bool {
+    let entry = |x: &Value| discloses(x) && (!x.is_object() || text(x, "file").is_empty());
+    match v {
+        Value::Array(items) => items.iter().any(entry),
+        Value::Object(map) => map.iter().any(|(k, x)| match (k.as_str(), x.as_array()) {
+            (name, Some(items)) if name == key => items.iter().any(entry),
+            ("disclosure", _) => x.as_bool() == Some(true),
+            _ => discloses(x),
+        }),
+        _ => false,
+    }
+}
+
 /// A flag of the form `--<name> yes`.
 fn flag(opts: &HashMap<String, String>, name: &str) -> bool {
     opts.get(name).is_some_and(|v| v == "yes")
@@ -1732,6 +1767,17 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     let evidence = flag(&opts, "evidence");
     let (mut cands, mut dropped) = candidates(&cand_files);
     let mut raw = raw_verdicts(&verdict_files);
+    // Every disclosure goes to a row or to the user, per Invariant 6: an index any verdict or candidate
+    // marks is marked on all of them, whichever verdict stands, and one no row carries holds the round.
+    let marked: HashSet<usize> = raw.iter().filter(|v| v.disclosure).filter_map(|v| v.index)
+        .chain(cands.iter().filter(|c| c.disclosure).filter_map(|c| c.index))
+        .collect();
+    let unnumbered: Vec<(String, String, usize)> = raw.iter().filter(|v| v.disclosure && v.index.is_none())
+        .map(|v| (v.source.clone(), v.file.clone(), v.line)).collect();
+    let mut unplaced: Vec<String> = cand_files.iter().filter(|(_, v)| stray(v, "candidates"))
+        .chain(verdict_files.iter().filter(|(_, v)| stray(v, "verdicts")))
+        .map(|(path, _)| format!("{path} (outside any finding)"))
+        .collect();
     let mut rejected = Vec::new();
     let mut unused: Vec<Verdict> = Vec::new();
     if evidence {
@@ -1773,8 +1819,33 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         strip_local_paths(&mut cands, &mut verdicts, &mut dropped, repo);
         strip_local_paths(&mut [], &mut unused, &mut [], repo);
     }
+    let on = |i: Option<usize>| i.is_some_and(|i| marked.contains(&i));
+    verdicts.iter_mut().chain(unused.iter_mut()).for_each(|v| v.disclosure |= on(v.index));
+    cands.iter_mut().for_each(|c| c.disclosure |= on(c.index));
     let mut rows = rows(&verdicts, &cands, &dropped, &groups(&verdict_files), &tiers);
-    rows.extend(orphans(&unused, &verdicts, &cands, &tiers));
+    let orphaned = orphans(&unused, &verdicts, &cands, &tiers);
+    for &i in &marked {
+        if !(verdicts.iter().any(|v| v.index == Some(i))
+            || cands.iter().any(|c| c.index == Some(i))
+            || orphaned.iter().any(|r| {
+                r.index == i
+                    || (r.disclosure && unused.iter().any(|u| u.index == Some(i) && u.file == r.file && u.line == r.line))
+            }))
+        {
+            unplaced.push(format!("index {i} (no row carries it)"));
+        }
+    }
+    for (source, file, line) in &unnumbered {
+        if !(verdicts.iter().any(|v| v.index.is_none() && v.source == *source && v.file == *file && v.line == *line)
+            || orphaned.iter().any(|r| r.disclosure && r.file == *file && r.line == *line))
+        {
+            unplaced.push(format!("{source} at {file}:{line} (no row carries it)"));
+        }
+    }
+    if !unplaced.is_empty() {
+        return Ok(Outcome { disclosed: unplaced, ..Outcome::default() });
+    }
+    rows.extend(orphaned);
     number_rows(&mut rows);
     if evidence {
         downgrade_unbased(&mut rows);
@@ -1821,7 +1892,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         .iter()
         .map(|r| serde_json::json!({
             "index": r.index, "state": r.state, "band": r.band, "file": r.file, "line": r.line,
-            "angle": r.angle, "needs_reproduction": needs_reproduction(r)
+            "angle": r.angle, "needs_reproduction": needs_reproduction(r), "disclosure": r.disclosure
         }))
         .collect();
     fs::write(round.join("rows.json"), serde_json::to_string_pretty(&shipped).unwrap_or_default())
@@ -2180,7 +2251,7 @@ mod tests {
 
     #[test]
     fn a_candidate_copied_beside_its_finder_keeps_one_check() {
-        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into(), found_by: "m1".into() };
+        let mut a = Candidate { index: None, file: "f".into(), line: 1, angle: "lines".into(), summary: "s".into(), verify_by: "go test".into(), band: "Warning".into(), found_by: "m1".into(), disclosure: false };
         let b = a.clone();
         merge_into(&mut a, &b);
         assert_eq!(a.verify_by, "go test");
@@ -2647,6 +2718,109 @@ mod tests {
         .unwrap();
         assert_eq!(code, run_on(&plain, &[]).0, "the same exit as the finding without the flag");
         assert!(!claims.is_empty() && !findings.is_empty(), "both are written");
+        let rows: Vec<Value> = serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+        let marked: Vec<_> = rows.iter().filter(|r| r["disclosure"] == true).map(|r| (r["file"].clone(), r["line"].clone())).collect();
+        assert_eq!(marked, vec![(Value::from("pkg/a.go"), Value::from(3))], "only the disclosing row is marked: {rows:?}");
+        assert!(rows.iter().all(|r| r["disclosure"].is_boolean()), "every row says whether it discloses");
+        let unplaced = round_of("disclosure-in-review-unplaced", &[("find-1.json", r#"{"disclosure": true, "candidates": []}"#)], &[]);
+        assert_eq!(run_on(&unplaced, &["--disclosure-in-review", "yes"]).0, 3, "a disclosure no row places goes to the user");
+        assert!(!unplaced.join("rows.json").exists(), "and nothing is written");
+    }
+
+    #[test]
+    fn a_disclosure_follows_the_join_and_one_outside_any_finding_holds_the_round() {
+        let in_review = ["--disclosure-in-review", "yes"];
+        let rows_of = |round: &Path| -> Vec<(String, u64, bool)> {
+            let rows: Vec<Value> = serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+            rows.iter().map(|r| (r["file"].as_str().unwrap().to_string(), r["line"].as_u64().unwrap(), r["disclosure"] == true)).collect()
+        };
+        let near = round_of(
+            "disclosure-near",
+            &[("b1-lines.json", r#"{"candidates": [{"file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "s", "verify_by": "go test", "band": "Critical", "disclosure": true}]}"#)],
+            &[("judge-g1.json", r#"{"verdicts": [{"index": 1, "state": "CONFIRMED", "band": "Critical", "file": "pkg/a.go", "line": 12, "tldr": "t"}]}"#)],
+        );
+        assert_eq!(run_on(&near, &in_review).0, 0, "an unnumbered candidate the judge moved");
+        assert_eq!(rows_of(&near), vec![("pkg/a.go".into(), 12, true)]);
+        let grouped = round_of(
+            "disclosure-grouped",
+            &[
+                ("b1-tests.json", r#"{"candidates": [{"file": "pkg/b.go", "line": 5, "angle": "tests", "summary": "loose", "verify_by": "v", "band": "Warning"}]}"#),
+                ("runner.json", r#"{"candidates": [
+                    {"index": 1, "file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "s1", "verify_by": "v", "band": "Critical"},
+                    {"index": 2, "file": "pkg/a.go", "line": 20, "angle": "lines", "summary": "s2", "verify_by": "v", "band": "Warning"},
+                    {"index": 3, "file": "pkg/a.go", "line": 30, "angle": "security", "summary": "s3", "verify_by": "v", "band": "Critical", "disclosure": true}]}"#),
+            ],
+            &[
+                ("group.json", r#"{"groups": [[{"index": 1, "file": "pkg/a.go", "line": 10}, {"index": 3, "file": "pkg/a.go", "line": 30}]], "other_bugs": []}"#),
+                ("judge-g1.json", r#"{"verdicts": [{"index": 1, "state": "PLAUSIBLE", "band": "Critical", "file": "pkg/a.go", "line": 10, "tldr": "t1"},
+                    {"index": 2, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 20, "tldr": "t2"}]}"#),
+            ],
+        );
+        assert_eq!(run_on(&grouped, &in_review).0, 0);
+        let marked: Vec<_> = rows_of(&grouped).into_iter().filter(|r| r.2).collect();
+        assert_eq!(marked, vec![("pkg/a.go".into(), 10, true)], "the row its group joined, never the one renumbered 3");
+        let verdict = r#"{"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "t1"}"#;
+        let candidate = r#"{"candidates": [{"index": 1, "file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "s1", "verify_by": "v", "band": "Warning"}]}"#;
+        for (name, beside) in [
+            ("disclosure-question", r#""questions": [{"candidate": 1, "file": "pkg/a.go", "line": 10, "question": "q", "disclosure": true}]"#),
+            ("disclosure-other-bug", r#""other_bugs": [{"file": "pkg/a.go", "line": 44, "summary": "s", "disclosure": true}]"#),
+        ] {
+            let round = round_of(name, &[("runner.json", candidate)], &[("judge-g1.json", &format!(r#"{{"verdicts": [{verdict}], {beside}}}"#))]);
+            assert_eq!(run_on(&round, &in_review).0, 3, "{name} holds the round");
+            assert!(!round.join("rows.json").exists(), "{name} writes nothing");
+        }
+        let settled = round_of(
+            "disclosure-settled",
+            &[("find.json", r#"{"candidates": [{"file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "s", "verify_by": "v", "band": "Warning", "disclosure": true}],
+                "dropped": [{"angle": "tests", "file": "pkg/a.go", "line": 10, "summary": "other", "settled_by": "go test ok"}]}"#)],
+            &[("judge-1.json", r#"{"verdicts": [{"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "t"}]}"#)],
+        );
+        assert_eq!(run_on(&settled, &in_review).0, 0, "a dropped entry at the line of a judged disclosure holds nothing");
+        assert_eq!(rows_of(&settled), vec![("pkg/a.go".into(), 10, true)]);
+        let rejected = round_of(
+            "disclosure-rejected",
+            &[("find.json", r#"{"candidates": [{"file": "pkg/a.go", "line": 10, "angle": "lines", "summary": "s", "verify_by": "v", "band": "Warning"}]}"#)],
+            &[("judge-1.json", r#"{"verdicts": [
+                {"state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "t", "disclosure": true, "evidence": "x"},
+                {"state": "CONFIRMED", "band": "Warning", "file": "pkg/b.go", "line": 10, "tldr": "t2", "evidence": "how: go test; where: head and base; head: FAIL; base: ok"}]}"#)],
+        );
+        run_on(&rejected, &["--disclosure-in-review", "yes", "--evidence", "yes"]);
+        assert!(rows_of(&rejected).contains(&("pkg/a.go".into(), 10, true)), "a rejected disclosure keeps a row of its own: {:?}", rows_of(&rejected));
+        let merged = round_of(
+            "disclosure-rejected-twice",
+            &[],
+            &[("judge-1.json", r#"{"verdicts": [
+                {"index": 5, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "t5", "evidence": "x"},
+                {"index": 6, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10, "tldr": "t6", "evidence": "x", "disclosure": true}]}"#)],
+        );
+        assert_ne!(run_on(&merged, &["--disclosure-in-review", "yes", "--evidence", "yes"]).0, 3, "the row it merged into carries it");
+        assert_eq!(rows_of(&merged), vec![("pkg/a.go".into(), 10, true)]);
+    }
+
+    #[test]
+    fn a_disclosure_marks_the_row_of_its_index_where_lines_collide_or_move() {
+        let marked = |name: &str, cands: &str, verdicts: &str| -> Vec<(u64, bool)> {
+            let round = round_of(name, &[("find-1.json", cands)], &[("judge-1.json", verdicts)]);
+            assert_eq!(run_on(&round, &["--disclosure-in-review", "yes"]).0, 0, "{name} assembles");
+            let rows: Vec<Value> = serde_json::from_str(&fs::read_to_string(round.join("rows.json")).unwrap()).unwrap();
+            rows.iter().map(|r| (r["index"].as_u64().unwrap(), r["disclosure"] == true)).collect()
+        };
+        let cand = |index: u8, line: &str, disclosure: bool| format!(
+            r#"{{"index": {index}, "file": "pkg/a.go", "line": {line}, "angle": "lines", "summary": "s{index}", "verify_by": "go test", "band": "Warning", "disclosure": {disclosure}}}"#);
+        let verdict = |index: u8, line: u8, state: &str| format!(
+            r#"{{"index": {index}, "state": "{state}", "band": "Warning", "file": "pkg/a.go", "line": {line}, "tldr": "t{index}"}}"#);
+        let two_at_one_line = marked(
+            "disclosure-same-line",
+            &format!(r#"{{"candidates": [{}, {}]}}"#, cand(1, "10", false), cand(2, "10", true)),
+            &format!(r#"{{"verdicts": [{}, {}]}}"#, verdict(1, 10, "CONFIRMED"), verdict(2, 10, "UNVERIFIED")),
+        );
+        assert!(two_at_one_line.contains(&(2, true)) && two_at_one_line.contains(&(1, false)), "{two_at_one_line:?}");
+        let moved = marked(
+            "disclosure-moved",
+            &format!(r#"{{"candidates": [{}]}}"#, cand(1, r#""10""#, true)),
+            &format!(r#"{{"verdicts": [{}]}}"#, verdict(1, 12, "PLAUSIBLE")),
+        );
+        assert_eq!(moved, vec![(1, true)], "a verdict that moved the line, from a line written as a string");
     }
 
     #[test]
@@ -2696,6 +2870,7 @@ mod tests {
             held: String::new(),
             downgraded: String::new(),
             found_by: String::new(),
+            disclosure: false,
         };
         let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
         let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));

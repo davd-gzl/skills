@@ -529,6 +529,15 @@ test('candidates the reflector groups as one defect are judged once, the others 
   const p = r.by('judge:a.go:A-lines+removed')[0].prompt
   assert.match(p, /You are the judge of candidate #1 [\s\S]*Candidate #1: pkg\/a\.go:10\n[\s\S]*Finder's band: Warning\nAlso raised as #2 pkg\/a\.go:30: s/)
   assert.doesNotMatch(p, /same-judge/)
+  assert.doesNotMatch(p, /marked a disclosure/, 'an ordinary merged candidate carries no disclosure line')
+  const disclosed = await go(nargs(), ans({
+    'find#1': { candidates: [cand({ line: 10 })], unfinished: [] },
+    'find#2': { candidates: [cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded', disclosure: true })], unfinished: [] },
+    reflect: { groups: [[{ index: 1, file: 'pkg/a.go', line: 10 }, { index: 2, file: 'pkg/a.go', line: 30 }]], other_bugs: [] },
+    'judge*': echo('CONFIRMED') }))
+  const d = disclosed.by('judge:a.go:A-lines+removed')[0].prompt
+  assert.match(d, /Also raised as #2 pkg\/a\.go:30: s \(marked a disclosure: your verdict must also settle this security claim\)/,
+    'the judge of a group is told which merged claim is a disclosure')
   const m = (index, line) => ({ index, file: 'pkg/a.go', line })
   const chained = await go(nargs(), ans({
     'find#1': { candidates: [cand({ line: 10 }), cand({ line: 20, mechanism: 'n' }), cand({ line: 30, mechanism: 'o' }), cand({ line: 40, mechanism: 'p' })], unfinished: [] },

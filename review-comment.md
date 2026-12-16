@@ -34,6 +34,8 @@ Overview: [overview](../overview.md)
 Open the code: <github.dev and vscode.dev links at the head repository and the reviewed sha>
 Round: <n>. <the round note, re-review rounds only>
 
+<Finder and judge tables for a round that used them.>
+
 ## Body
 <The summary, per *Body rules*, then one-sentence bullets for unanchored findings only.>
 
@@ -47,6 +49,17 @@ Round: <n>. <the round note, re-review rounds only>
 <fenced bash repro block + fenced observed-output block>
 </details>
 ```
+
+### Finder and judge summary
+
+For a PR review round with finders and judges, put two compact tables after
+the verdict and the rest of the header, before `## Body`. Under
+`### Finders`, give every finder its own row with its assignment, review
+angles, and candidate count linked to its report. Under `### Judge`, give
+each judge its own row with the scope checked and the result linked to the
+verdicts. Take the counts and assignments from the saved round records.
+Keep the detailed review workflow in `claims.md`. The tables stay in the
+draft above the posted body.
 
 ### Body rules
 
@@ -122,7 +135,7 @@ after it.
 - A repro whose check also fails at the merge base says so inside its block, with the base's output beside the head's.
 - A repro lives in exactly one file: the draft owns it for findings anchored there; `claims.md` states the result and links it. Line-specific repros stay with their comment; suite-wide ones go in a Body `<details>` block, pointed to.
 - A missing-test finding carries ready-to-add cases in a collapsed `<details><summary>test cases</summary>` block, in the file's own test style, paste-ready.
-- A table or repro no remaining sentence cites leaves the comment. Re-read every collapsed block against the visible text on each revision, and move the orphan to `claims.md`.
+- In the Body or an inline finding, move a table or repro that no remaining sentence cites to `claims.md`. Re-read every collapsed block against the visible text on each revision.
 
 ### Rounds & regeneration
 

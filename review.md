@@ -289,6 +289,12 @@ answers it. The round step 10 of *Fix* in `skills/change.md` runs, on
 
 ## The run's return
 
+Save the launch command with the pinned arguments and worker cache in the
+round's review workspace. After an interrupted turn, check the existing runner
+and its `result.json` before launching work. Apply the table below to a saved
+result, including any hold. Resume an authorized incomplete run from its saved
+command and cache.
+
 | Return | Action |
 | --- | --- |
 | `stopped: 'disclosure'` | the disclosure path, per *Disclosures and older defects* |

@@ -64,6 +64,20 @@ test('source-only preserves A and B, the independent route and a pending check w
   assert.ok(verdicts.every(v => v.state === 'PLAUSIBLE' && v.head === '' && v.base === ''))
 })
 
+test('a live run saves its packing before any agent starts, the bundles and finders a plan prints', async () => {
+  const events = [], saved = []
+  const answer = (p, o, n) => { events.push('agent'); return ans()(p, o, n) }
+  const r = await go(nargs(), answer, { saveRound: (name, value) => { events.push('save'); saved.push([name, value]) } })
+  assert.deepEqual(saved.map(([name]) => name), ['packing.json'])
+  assert.equal(events[0], 'save', 'written before the first agent')
+  const packing = saved[0][1]
+  assert.equal(packing.sha, nargs().sha)
+  assert.deepEqual(packing.finders.map(f => f.label).sort(), finds(r).map(c => c.opts.label).sort(), 'the labels the log names')
+  const plan = await go(nargs({ plan_only: true }), ans())
+  assert.deepEqual(packing.bundles, plan.result.bundles, 'the bundles a plan prints')
+  assert.deepEqual(packing.finders, plan.result.finders)
+})
+
 test('a change under the bundle cap is one bundle read by one finder carrying framings A then B at every split; finder.second gives two; no planner runs', async () => {
   const r = await go(nargs(), ans())
   assert.deepEqual(finds(r).map(c => c.opts.label), ['find:pkg:A-lines+removed', 'find:pkg:B-reach'])

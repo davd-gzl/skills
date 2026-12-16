@@ -1002,6 +1002,12 @@ const batches = cs => {
   return out
 }
 
+// The bundles and the finders packed on them, as a plan prints them and a live run keeps them in packing.json.
+const PACKING = () => ({ bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, temperature: u.temperature, line_limit: u.line_limit, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
+    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
+      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}),
+      ...(CONTENT_FINDER_OPTS && isContentFinder(f) ? { launch: finderOpts(f) } : {}),
+      ...(f.guarantees ? { guarantees: f.guarantees } : {}) })) })
 // args.plan_only: cut the bundles, pack the finders and count the judges' batches, then stop, launching no agent.
 // scripts/review-plan.py prices a round from this return rather than mirroring the runner. The judges are counted at
 // the ceiling, a candidate on every changed code file, cut by batches() as a real round's are; the cross-family
@@ -1013,11 +1019,7 @@ if (A.plan_only === true) {
   // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
-  return { target: A.target, sha: A.sha, plan_only: true, bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, temperature: u.temperature, line_limit: u.line_limit, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
-    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
-      ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}),
-      ...(CONTENT_FINDER_OPTS && isContentFinder(f) ? { launch: finderOpts(f) } : {}),
-      ...(f.guarantees ? { guarantees: f.guarantees } : {}) })),
+  return { target: A.target, sha: A.sha, plan_only: true, ...PACKING(),
     judges: cut.length + secondCut, critical_judges: critCut, second_judges: secondCut,
     ...(REFLECTOR_OPTS && A.finders_only !== true ? { reflector: REFLECTOR_OPTS } : {}),
     table: FINDERS.map(ROW).join('\n') }
@@ -1047,6 +1049,8 @@ function fold(groups) {
   return cands.filter(c => !gone.has(c.index))
 }
 
+// A live run keeps how it split the work in the round, beside launch.json, once packed and before any finder starts.
+if (typeof saveRound === 'function') saveRound('packing.json', { target: A.target, sha: A.sha, ...PACKING() })
 phase('Find')
 // args.analyzer_candidates, the project's analyzers run at the head against the merge base before the finders, and
 // args.test_candidates, ./scripts/test-check's run of a Go change's own tests in setup on +coverage: each joins the union the

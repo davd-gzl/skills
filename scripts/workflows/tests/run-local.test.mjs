@@ -48,6 +48,22 @@ printf '%s\\n' '${events}'
       PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
 }
 
+test('a runner saves a JSON file of its own into the round under a plain name, and no other path', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const run = workspace(ws, OK, `saveRound('packing.json', { finders: [{ label: 'find:b1:A' }] })
+const refused = []
+for (const name of ['../escape.json', 'sub/x.json', 'packing.txt']) { try { saveRound(name, {}) } catch { refused.push(name) } }
+return { refused }`)
+    const r = run()
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout).refused, ['../escape.json', 'sub/x.json', 'packing.txt'])
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ws, 'round', 'packing.json'), 'utf8')), { finders: [{ label: 'find:b1:A' }] })
+    assert.ok(!fs.existsSync(path.join(ws, 'escape.json')))
+    assert.deepEqual(fs.readdirSync(path.join(ws, 'round')).filter(f => f.endsWith('.new')), [], 'no temporary file is left')
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('under --cache an answer the CLI gave is marked live, and its replay is not', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {

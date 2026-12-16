@@ -36,8 +36,8 @@
 //
 // Every stage runs as the review-stage agent of a generated config: each `ask` rule of the workspace opencode.json
 // turned `deny`, since --auto approves whatever is not denied and a stage publishes nothing. The run writes
-// <round dir>/models.json, the model, CLI, effort, provider usage and elapsed time of each stage, and
-// <round dir>/run-local.log.
+// <round dir>/models.json, the model, CLI, effort, provider usage and elapsed time of each stage,
+// <round dir>/run-local.log, and what the runner saves there by saveRound, the review runner's packing.json.
 //
 // The workspace, whose opencode.json and .worktrees/ this reads and whose directory every stage runs in, is
 // WORKSPACE_ROOT, else the directory above the scripts/ link this file was called through, else the nearest directory
@@ -413,6 +413,13 @@ globalThis.sh = async cmd => {
   return { code: r.code ?? 1, out: (r.out + r.err).slice(-20000) }
 }
 globalThis.phase = s => say(`phase ${s}`)
+// A JSON file of the run's own, written whole into the round directory under a plain name: packing.json.
+globalThis.saveRound = (name, value) => {
+  if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) throw new Error(`no round file named ${name}`)
+  const file = path.join(ROUND, name), temporary = `${file}.${process.pid}.new`
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 1) + '\n')
+  fs.renameSync(temporary, file)
+}
 
 // The host reads the selected, pinned source context. Workers receive text and have no tools.
 if (A.source_only === true) {

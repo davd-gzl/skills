@@ -71,7 +71,7 @@ fi
         self.stub("review-setup.sh", r'''
 printf '%s\n' "$@" > "$WORKSPACE_ROOT/setup.argv"
 mkdir -p "$3"
-echo '{}' > "$3/args.json"
+if [ -n "${FIXTURE_ARGS:-}" ]; then printf '%s\n' "$FIXTURE_ARGS"; else echo '{}'; fi > "$3/args.json"
 if [ -n "${FIXTURE_PROJECTION:-}" ]; then
   printf '%s\n' "$FIXTURE_PROJECTION" > "$3/projection.json"
 else
@@ -118,6 +118,25 @@ echo '{"stopped":"fixture"}'
         draft = Path(result.stdout.splitlines()[-1])
         self.assertIn(f"Commit: {HEAD}", draft.read_text())
         self.assertIn("source evidence", draft.read_text())
+
+    def test_source_only_assembles_a_disclosure_where_setup_records_disclosure_in_review(self):
+        (self.root / "models.json").write_text(json.dumps({
+            "profiles": {"sol": {"model": "fixture-model", "harness": "codex"}},
+            "tasks": {"orchestrator": {"try": ["sol"]}},
+            "review_profiles": {"codex": {}},
+        }))
+        self.stub("node", f'echo \'{{"source_only":true,"sha":"{HEAD}","stopped":null}}\'')
+        self.stub("round", "printf '%s\\n' \"$@\" > \"$WORKSPACE_ROOT/round.argv\"; printf '[]\\n' > \"$2/rows.json\"")
+        for args, flag in (('{"disclosure_in_review": true}', True), ("{}", False)):
+            with self.subTest(args=args):
+                result = self.launch("--profile", "codex", "--expect-head", HEAD, "source-only", configured=True,
+                                     env={"FIXTURE_ARGS": args})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                assemble = self.recorded("round")
+                self.assertEqual(assemble[0], "assemble")
+                self.assertEqual("--disclosure-in-review" in assemble, flag, assemble)
+                if flag:
+                    self.assertEqual(assemble[assemble.index("--disclosure-in-review") + 1], "yes")
 
     def test_preview_forwards_plan_only_and_never_dispatches(self):
         run = self.launch("--harness", "codex", "quick", "plan", cost=51)

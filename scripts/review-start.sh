@@ -367,7 +367,11 @@ if [ -n "$SOURCE_ONLY" ]; then
     echo "review-start: the source review has a disclosure hold; see $RD/result.json" >&2
     exit 3
   fi
-  "$HERE/round" assemble "$RD" --repo "$S/head" --sha "$HEAD_SHA" --base "$MB" --evidence yes > "$RD/assemble.log" 2>&1 || {
+  # Setup records disclosure_in_review in args.json for a repository workspace.json lists there; assemble then keeps
+  # a disclosure in the draft rather than refusing the round.
+  IN_REVIEW=()
+  if jq -e '.disclosure_in_review == true' "$S/round/args.json" > /dev/null; then IN_REVIEW=(--disclosure-in-review yes); fi
+  "$HERE/round" assemble "$RD" --repo "$S/head" --sha "$HEAD_SHA" --base "$MB" --evidence yes "${IN_REVIEW[@]}" > "$RD/assemble.log" 2>&1 || {
     rc=$?
     [ "$rc" = 1 ] && [ -s "$RD/rows.json" ] || exit "$rc"
   }

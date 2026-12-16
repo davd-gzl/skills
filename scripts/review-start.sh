@@ -194,7 +194,7 @@ if [ -n "$PROFILE_FILE" ]; then
     printf ':: review %s %s via %s%s\n' "$phase" "$phase_model" "$phase_harness" "${phase_effort:+ at $phase_effort effort}"
   done
 fi
-if [ -z "$PLAN" ] && [ ! -f "$P/reviews/README.md" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ] && [ ! -f "$P/reviews/README.md" ]; then
   printf '# Reviews\n\nReview rounds on [%s](https://github.com/%s).\n' "$OWNER/$REPO" "$OWNER/$REPO" > "$P/reviews/README.md"
 fi
 

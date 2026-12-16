@@ -52,14 +52,11 @@ Round: <n>. <the round note, re-review rounds only>
 
 ### Finder and judge summary
 
-For a PR review round with finders and judges, put two compact tables after
-the verdict and the rest of the header, before `## Body`. Under
-`### Finders`, give every finder its own row with its assignment, review
-angles, and candidate count linked to its report. Under `### Judge`, give
-each judge its own row with the scope checked and the result linked to the
-verdicts. Take the counts and assignments from the saved round records.
-Keep the detailed review workflow in `claims.md`. The tables stay in the
-draft above the posted body.
+A round that ran finders and judges carries two tables between the header
+and `## Body`, from the round's saved records, in the draft and never in the
+post: `### Finders`, a row per finder with its assignment, its angles and its
+candidate count linked to its report, and `### Judge`, a row per judge with
+the scope it checked and its result linked to its verdicts.
 
 ### Body rules
 
@@ -87,7 +84,8 @@ draft above the posted body.
 
 ### General rules
 
-- A PLAUSIBLE finding stays `SKIP` with its pending check. When it matters to the conclusion, the summary states what the check would establish.
+- A PLAUSIBLE finding stays `SKIP` with its pending check.
+- Where a PLAUSIBLE finding matters to the conclusion, the summary states what its check would establish.
 - Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
 - `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
 - Never review your own pull request: no verdict, no findings, no `self-review.md`. Instead the author posts one inline comment per part a reviewer should open, saying why that line matters, on the line itself; the body's `## Review`, per `skills/pr-body.md`, names only the one to three that cost most. What the diff read back turns up goes in the change's `plan.md`.

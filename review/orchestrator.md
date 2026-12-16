@@ -18,7 +18,8 @@ it.
   `projects/<repo>/AGENTS.md`.
 - Never `skills/short-form.md`, `skills/shortcuts.md`, `skills/reply.md` or
   `skills/thinking.md`: they shape a reply to the user, and you write none.
-- Leave the finder and judge prompts to the runner. Read `skills/review-judge/calibration.md` when reconciling the verdict.
+- Leave the finder and judge prompts to the runner.
+- Read `skills/review-judge/calibration.md` when reconciling the verdict.
 
 ## What you never do
 
@@ -55,12 +56,9 @@ three steps and nothing else:
    in `skills/review.md`, `preset` and `scope` the words its *Cost* picks,
    which the user's words override, `danger` what the pass covered and found,
    `reproduced` each command run and what it printed, the last two only where
-   step 1 ran. `guarantees` names behaviors that join independently reviewed
-   areas, in the format in *Sizing* in `skills/review.md`. Use an empty list
-   when there are none. State each guarantee in your own words from the code
-   and list the evidence that would settle it. When formal proof is suitable,
-   name the tool, model assumptions, exact obligation and whether it covers
-   the guarantee or a subclaim under `formal_proof`.
+   step 1 ran, and `guarantees` each property that holds only across
+   bundles, stated from the code in the shape *Guarantees* in
+   `scripts/workflows/review-pipeline.md` gives, `[]` where none does.
    Return `why` as the report.
 
 ## The round
@@ -85,12 +83,8 @@ question: its `design` and `why` are the report's `Design:` line, and its
   the run per *The run's return* in `skills/review.md`.
 - Its `other_bugs`, real bugs a judge met that no candidate named, go in
   the report.
-- Read judge questions in `thin.json`. Confirm that each is distinct from
-  the recorded candidates, then name the owner and next check in the
-  handover. The round lead assigns a judge who did not raise the question
-  once the check is ready. Retain all the `reporting_judges` if questions
-  merge. A question needing more tracing goes to the listed finder or stays
-  with the round lead when no finder covers it.
+- Each question a judge raised in `thin.json` goes in the report with its
+  owner and the check that settles it, per *Judging* in `skills/review.md`.
 - From the return you write the draft yourself:
   1. Run the `assemble` command it returns, `./scripts/round assemble …`, from
      the workspace root: it writes `claims.md` and `findings.md`. Exit 1 lists
@@ -99,9 +93,8 @@ question: its `design` and `why` are the report's `Design:` line, and its
      Reconcile the verdict per *Assembling the round* in `skills/review.md`.
   2. Write `comment_<model>.md` from `findings.md` per
      `skills/review-comment.md`, and the completeness answers under the
-     Completeness heading of `claims.md`, with finder-discovered bounds
-     referenced beside their planned guarantees per
-     [Handover](../review.md#handover). Name in the round note each unit
+     Completeness heading of `claims.md`, a row per guarantee and found
+     bound, per *Handover* in `skills/review.md`. Name in the round note each unit
      the return lists as `unfinished`. Read the project's draft notes first,
      `args.project_rules.master`, where setup wrote them. On the user's own
      pull request, write no draft: the round ends at `findings.md`.

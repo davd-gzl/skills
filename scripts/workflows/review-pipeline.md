@@ -46,39 +46,52 @@ string. Adapter diagnostics go to stderr.
 
 ## Planner
 
-`planner.skip` is true. Rules pack the bundles after experiments with an
-LLM planner showed no measured gain.
+`planner.skip` true skips the planner stage, so rules pack the bundles.
 
 ## Finder
 
-Finders use the [finder skill](../../review-finder/SKILL.md). The risk table's
-changed code files group into zones in catalog order. The first touched
-catalog section that names a file owns it. A directory groups files with
-no catalog section. Zones merge into bundles up to `finder.bundle_lines`,
-which defaults to 400. The setting can also be a map keyed by finder model,
-with a `default` entry. The selected focus width multiplies that size by
-`finder.bundle_scale`. Config, docs and tests ride with their code. A change
-without code can get one finder capped at high effort, and its twin when
-`--second-judge` is active.
+*Sizing* in `skills/review.md` gives how zones pack into
+bundles and what each finder reads. Its keys:
 
-With `finder.second` false, one finder reads the whole bundle. Framing A
-asks what the change does wrong, then framing B asks who it reaches. A hot
-file or `args.critical_path` makes the bundle critical and adds the bound angle.
-With a cross-family model active, each finder over a bundle gets a twin
-with the same framing and job.
+- `finder.bundle_lines`: the lines one bundle holds, or a map keyed by finder
+  model with a `default` entry.
+- `finder.bundle_scale`: the share of `finder.bundle_lines` each focus width
+  takes, per *Presets* below.
+- `finder.second`: false runs framings A and B in one finder over the bundle.
+- `finder.effort`: the finders' effort, which setup's `--effort` replaces.
+- `finder.tools`: a cap on a finder's tool calls, its sufficiency not yet
+  measured.
 
-Code finders work without the author's words. They look for Criticals and
-Warnings, and include any Nits they encounter, quoting the relevant line
-and naming a check. Code finders leave execution to the judges. A finder
-that dies gets one retry.
-Unfinished or unread work, leads, and bounds with no recorded run go to
-the reflector and the result's `thin` record. The finder does not rerun
-that work.
+## Guarantees
 
-`finder.effort` defaults to high and setup's `--effort` replaces it.
-`finder.tools` caps tool calls. Its sufficiency is still unmeasured.
+A guarantee, passed in `--guarantees` or the planning output's `guarantees`,
+is a JSON object per property:
 
-### Claims and rendered pages (`content_finder`)
+```json
+{"id": "supply-cap", "statement": "minted never exceeds the cap",
+ "files": ["mint.go", "burn.go"],
+ "evidence": "a test minting to the cap from both paths",
+ "requires_run": true, "independent": false,
+ "formal_proof": [{"tool": "...", "obligation": "...", "assumptions": "...", "coverage": "partial"}]}
+```
+
+- `id` is unique and lowercase.
+- `files` are repository-relative, and at least one sits in a code finder's
+  bundle.
+- The first file a code finder's bundle holds picks the owner, its framing B
+  finder where the framings run apart.
+- The statement is an invariant, held initially and kept by each transition;
+  a bound, limiting a value or a resource; or a postcondition, held on return
+  or unwind.
+- `requires_run` is true unless set false, which lets a read settle it.
+- `independent: true` sends it to the owner's twin as well, which needs the
+  second model on, and a read settles it only once both reads do.
+- `formal_proof` gives the exact property in `obligation` and what the
+  proof's model takes for granted in `assumptions`, its `coverage` `full`
+  where the proof covers the whole guarantee and `partial` for a subclaim or
+  a model that leaves behaviour out.
+
+## Claims and rendered pages (`content_finder`)
 
 The full scope runs separate finders for claims and rendered pages.
 `+claims` also requests a claims finder. Both use the finder launch
@@ -87,41 +100,24 @@ an independent profile.
 
 ## Reflector
 
-Once the finders finish, one fresh agent on the
-[judge skill](../../review-judge/SKILL.md) reads their union. It first writes
-groups of candidates naming the same defect. Judges can start on those
-groups while the reflector continues, with one judgment per group. The
-reflector then checks the leads and the parts of the change the finders did
-not cover, including catalog lines no candidate addresses. A second wave
-judges the candidates the reflector adds alongside the first wave.
-
-The reflector inherits the verifier's launch settings by default. The
-`review_reflector` task in `models.json` can give it a separate profile.
-An effort set under `reflector` overrides the verifier's effort.
+*Judging* in `skills/review.md` gives what the reflector
+reads. It takes the verifier's launch settings, or the profile of the
+`review_reflector` task where `models.json` sets one, and an effort under
+`reflector` overrides the verifier's.
 
 ## Verifier
 
-Each wave assigns one judge per bundle, subject to the batch limits.
-A candidate whose file is outside the bundles joins the bundle nearest by
-directory. Each candidate gets its own run.
+*Judging* in `skills/review.md` gives how judges batch and
+when a second judge runs. Its keys:
 
-- `budget_lines` caps the changed lines a judge reads. When null, it
-  follows the unscaled `finder.bundle_lines`.
-- `budget_candidates` caps the candidates per batch at three by default.
-  The line and candidate caps determine when a bundle splits. A file's
-  candidates stay together up to the candidate cap.
-- `budget_candidates_target` is null by default. Set it to close a batch
-  before adding a file that would take it past the target, while keeping
-  that file's candidates together up to the candidate cap.
-- Critical bundles use the corresponding `_critical` limits. The default
-  critical candidate cap is two. Those judges use `effort_critical` and
-  the ordinary judges use `effort`. Both default to high.
-
-With a cross-family model active, critical batches on a change with code
-get an independent second judge, including each batch of the critical
-preset's pass. A disagreement goes to a third judge on the first judge's
-model. An additional defect a judge reports on a line no candidate covers
-goes to one more wave. That wave's own reports stay in `other_bugs`.
+- `budget_lines`: the changed lines one judge reads, the unscaled
+  `finder.bundle_lines` while null.
+- `budget_candidates`: the candidates one batch holds, a file's candidates
+  kept together up to it.
+- `budget_candidates_target`: where set, a batch closes before a file that
+  would take it past this.
+- The `_critical` form of each, and `effort_critical` beside `effort`, for a
+  hot bundle's judges.
 
 ## Scopes (`scope_stages`)
 
@@ -136,16 +132,14 @@ to claims and page runs no code finder.
 
 ## Presets
 
-`review tight`, `review standard`, and `review wide` select focus width.
-Standard is the default. The `finder.bundle_scale` values are 0.25, 0.5,
-and 1 respectively. The config keeps `heavy` and `light` as preset IDs
-for tight and wide. The plan says **Bound check** when a finder owns a
-specific limit or guarantee.
+`review tight`, `review standard` and `review wide` set the focus width,
+each preset's `finder.bundle_scale`, `standard` by default. The config keeps
+`heavy` and `light` as the preset ids of `tight` and `wide`. The plan says
+"Bound check" where a finder owns a limit or a guarantee.
 
-A security concern selects critical. The preset's empty angle list
-supersedes the scope's list. `args.topics` supplies the bounds to the
-bound finders, one finder per group. Coverage requires a run with its
-output quoted.
+The `critical` preset's empty angle list replaces the scope's, and
+`args.topics` hands its bounds to the bound finders, per *The critical pass*
+in `skills/review.md`.
 
 ## Settings awaiting measurement (`_unmeasured`)
 
@@ -165,8 +159,7 @@ tool-call budget. Scaling them by the configured tools relative to the
 baseline's tool count remains an estimate until a budgeted round measures it.
 
 The `*_out` values come from [review-retro.py](../review-retro.py) over that
-round's workflow directory. The earlier regex count read about twice as
-high. From the same transcripts, `stage_turns` records API calls per agent,
+round's workflow directory. From the same transcripts, `stage_turns` records API calls per agent,
 `stage_ctx` records mean context per call and `cache_write_share` records
 cache writes relative to reads. The projection multiplies agent count,
 turns and mean context to estimate cache reads, which account for most of
@@ -182,4 +175,5 @@ rates leave the aggregate estimate unavailable.
 
 ### Relative output prices (`_baseline.price`)
 
-These are output-token price ratios relative to Opus for the projection.
+The projection's output-token price of each model family, as a ratio to the
+one set to 1.0.

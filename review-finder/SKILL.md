@@ -85,12 +85,11 @@ markdown heading.
    size or complexity claim such as linear in the input or under N bytes, a
    value it computes from input. Return it as a Warning whose `verify_by` is
    the run that settles it, a differential test against the old code or
-   timings at doubling sizes. Record any new bound you verify under
-   `bounds`, even if it was absent from the plan or also appears under
-   `dropped`. Give its file, line, exact property in `guards`, and the
-   source or authorized check evidence in `settled_by`. Where evidence is
-   still needed, leave `settled_by` empty and report the candidate or gap
-   in its usual field.
+   timings at doubling sizes. Each bound you verify goes under `bounds`,
+   planned or not and dropped or not: its file, its line, the exact property
+   in `guards`, and the source or check that showed it in `settled_by`,
+   empty where evidence is still needed, the candidate or gap then reported
+   in its own field.
 6. Write what you return to `<round dir>/candidates/find-<job>.json`:
    `candidates`, `dropped`, `bounds`, `unfinished`, each part of your bundle you did not
    finish as its `angle`, the `files` left and `why`, and `leads`, each

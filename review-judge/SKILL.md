@@ -162,14 +162,14 @@ each of your candidates:
    per `fixes.md` in this folder.
 9. Any other real bug you met on the way goes under `other_bugs` with its
    file, line and the check that showed it, beside what *Reflect* added.
-10. Keep another path through the same property with its current verdict.
-    Report a separate unresolved correctness question under `questions` when
-    it matters to the reviewed change and you can cite the code that raised
-    it. Give `candidate`, the original candidate number, `file`, `line`,
-    `question` and `check`. Give the smallest source read, test or proof
-    obligation that could settle it. Leave `check` empty when the question
-    needs tracing first. A different agent gives the new property its
-    verdict. Follow the disclosure rules for protected details.
+10. Where your read raises a separate correctness question the reviewed
+    change needs answered, report it under `questions` as `{candidate, file,
+    line, question, check}`, `candidate` the number it came from and `check`
+    the smallest read, test or proof obligation that settles it, empty where
+    it needs tracing first; a different agent judges it. A question touching
+    a disclosure keeps its details as *Never* above says.
+11. Another path through the same property stays in that candidate's
+    verdict, not under `questions`.
 
 - Before a REFUTED rests on a crash or a refusal your fixture hit on another
   path than the candidate names, change the fixture to get past it and run

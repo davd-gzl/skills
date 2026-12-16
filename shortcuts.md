@@ -19,11 +19,25 @@ ahead. Each leading argument the command's file lists adds its word, and the
 first other word ends them: `/ws:push delete`
 pushes and deletes, `/ws:review ai <target>` posts the round's draft.
 
+The words after the leading arguments are the target where they name one, a
+number, a URL, an `owner/repo#n` or a path, or where the command takes free
+text as its target, as `fix` does. Any other words are an intent,
+`/ws:review ai all prs of <login> in <repo> we did not do`: resolve it, with
+commands that write nothing, into the command's own targets and arguments,
+print the resolved command, one line per target with its arguments, then run
+each. A word giving a publish, `ai`, `post`, `push` or `merge` among them, gives
+it only among the leading arguments, never inside the intent; a flag publishing
+nothing, `lean` for one, may be read from it. An intent with two
+readings, or one resolving to no target, waits for the user. So does one
+resolving to several targets of `push`, `post`, `merge`, `close`, `delete` or
+`ready`, unless Invariant 1 of `skills/core.md` lets one word cover them all;
+a command carrying an intent is never one typed with no target.
+
 A command's arguments may end on a condition after its target,
 `/ws:merge 79 if the review is clean`: the words from `if` or `when` on are
 neither target nor flag. Where that clause could also belong to a free-text
-target, `/ws:fix the panic when height is zero`, the command has two readings
-and waits for the user. The condition holds the whole command, flags included,
+target or an intent, `/ws:fix the panic when height is zero`, the command has
+two readings and waits for the user. The condition holds the whole command, flags included,
 on the targets it had when it was typed, a target-less one's read from the
 reply before it then. Finish the turn's other work first,
 then check the condition, never work to make it true: it holds only where a

@@ -44,21 +44,26 @@ for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=light;; lean|normal|full) SCOPE=$w;; light|heavy) PRESET=$w;;
     medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    all) echo "review-start: 'all' resolves its targets before this script, which runs one, per skills/commands/ws/review.md" >&2; exit 2;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done
-[[ $TARGET =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) || $TARGET =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] \
+[[ $TARGET =~ github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+) || $TARGET =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$ ]] \
   || { echo "review-start: '$TARGET' is no owner/repo#n or pull request URL" >&2; exit 2; }
 OWNER=${BASH_REMATCH[1]} REPO=${BASH_REMATCH[2]} N=${BASH_REMATCH[3]}
 
-read -r ASSOC AUTHOR BASE HEAD_OID TITLE < <(gh api "repos/$OWNER/$REPO/pulls/$N" \
-  --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")')
+# A read that fails, or answers something other than a pull request, stops here under its own name.
+PULL=$(gh api "repos/$OWNER/$REPO/pulls/$N" --jq '[.author_association, .user.login, .base.ref, .head.sha, .title] | join(" ")') \
+  || { echo "review-start: the read of pull request $OWNER/$REPO#$N failed" >&2; exit 1; }
+read -r ASSOC AUTHOR BASE HEAD_OID TITLE <<< "$PULL"
+[ -n "$BASE" ] && [ -n "$HEAD_OID" ] || { echo "review-start: $OWNER/$REPO#$N answered no pull request" >&2; exit 1; }
 [ "$AUTHOR" != "$(gh api user --jq .login)" ] || { echo "review-start: the user's own pull request takes the loop of skills/review/own-pr.md" >&2; exit 2; }
 
-# The checkout and its remote for the target's repository.
-CO="" REMOTE=""
+# The checkout and its remote for the target's repository, its dots matching a dot alone: a bracket, since awk -v
+# reads \. as a plain dot.
+CO="" REMOTE="" RX="$OWNER/$REPO"; RX=${RX//./[.]}
 for c in projects/*/checkout; do
-  REMOTE=$(git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$OWNER/$REPO([.]git)?$" 'tolower($2) ~ tolower(r) {print $1; exit}') || true
+  REMOTE=$(git -C "$c" remote -v 2>/dev/null | awk -v r="github[.]com[:/]$RX([.]git)?$" 'tolower($2) ~ tolower(r) {print $1; exit}') || true
   [ -n "$REMOTE" ] && { CO=$c; break; }
 done
 [ -n "$CO" ] || { echo "review-start: no projects/*/checkout has a remote on $OWNER/$REPO" >&2; exit 2; }
@@ -82,7 +87,16 @@ done
 # The round directory: the pull request's slug where one exists, else one from its title; the round at this head
 # where one exists, else the highest round's number plus one, as setup numbers it.
 P=$(dirname "$CO")
-SLUG=$(ls -d "$P/reviews/$N-"* 2>/dev/null | head -1) || true
+# A checkout may serve several repositories: a slug naming only another repository's pull request of this number
+# is that one's, as review-set.sh reads it.
+SLUG="" R="$OWNER/$REPO"; R=${R//./\\.}
+for d in "$P/reviews/$N-"*; do
+  [ -d "$d" ] || continue
+  if grep -rqiE -e "github\.com/$R/pull/$N([^0-9]|$)" -e "(^|[^A-Za-z0-9_.-])$R#$N([^0-9]|$)" "$d" \
+    || ! grep -rqiE -e "github\.com/[^/]+/[^/]+/pull/$N([^0-9]|$)" -e "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#$N([^0-9]|$)" "$d"; then
+    SLUG=$d; break
+  fi
+done
 # A slug made before the pull request had a number: the one whose round's comment_*.md opens on a link to it.
 [ -n "$SLUG" ] || SLUG=$(awk -v s="github.com/$OWNER/$REPO/pull/$N)" 'FNR == 1 && index($0, s) {print FILENAME; exit}' \
   "$P"/reviews/*/[0-9]*-*/comment_*.md 2>/dev/null) || true

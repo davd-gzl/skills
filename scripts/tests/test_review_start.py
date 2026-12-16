@@ -138,6 +138,48 @@ echo '{"stopped":"fixture"}'
                 if flag:
                     self.assertEqual(assemble[assemble.index("--disclosure-in-review") + 1], "yes")
 
+    def test_a_source_only_round_cut_short_or_stopped_resumes_from_its_saved_launch(self):
+        (self.root / "models.json").write_text(json.dumps({
+            "profiles": {"sol": {"model": "fixture-model", "harness": "codex"}},
+            "tasks": {"orchestrator": {"try": ["sol"]}},
+            "review_profiles": {"codex": {}},
+        }))
+        self.stub("round", "printf '[]\\n' > \"$2/rows.json\"")
+        guarantees = self.root / "guarantees.json"
+        guarantees.write_text('[{"id": "g1"}]\n')
+        words = ("--profile", "codex", "--expect-head", HEAD, "--guarantees", str(guarantees), "source-only")
+        env = {"FIXTURE_ARGS": '{"guarantees": [{"id": "g1"}]}'}
+        slug = self.root / "projects/repo/reviews/7-fixture-source-only"
+        rounds = lambda: sorted(p.name for p in slug.iterdir() if p.is_dir())
+
+        self.stub("node", "exit 1")
+        cut = self.launch(*words, configured=True, env=env)
+        self.assertEqual(cut.returncode, 1, cut.stdout + cut.stderr)
+        self.assertEqual(rounds(), ["1-aaaaaaaaa"])
+        launch = json.loads((slug / "1-aaaaaaaaa/launch.json").read_text())
+        saved = slug.resolve() / "1-aaaaaaaaa/guarantees.json"
+        self.assertEqual(launch["argv"], [str(self.scripts.resolve() / "review-start.sh"),
+                                          *words[:5], str(saved), *words[6:], "example/repo#7"])
+        self.assertEqual(saved.read_text(), guarantees.read_text())
+        self.assertEqual(launch["root"], str(self.root))
+        self.assertEqual(launch["args"]["guarantees"], [{"id": "g1"}])
+
+        self.stub("node", "echo '{\"stopped\":\"disk: 12 MB free\"}'")
+        stopped = self.launch(*words, configured=True, env=env)
+        self.assertEqual(stopped.returncode, 3, stopped.stdout + stopped.stderr)
+        self.assertEqual(rounds(), ["1-aaaaaaaaa"], "a stopped run is resumed, never started again")
+
+        self.stub("node", f'printf \'%s\\n\' "$@" > "$WORKSPACE_ROOT/runner.argv"\n'
+                          f'echo \'{{"source_only":true,"sha":"{HEAD}","stopped":null}}\'')
+        resumed = self.launch(*words, configured=True, env=env)
+        self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
+        self.assertEqual(rounds(), ["1-aaaaaaaaa"])
+        self.assertIn("--cache", self.recorded("runner"))
+
+        after = self.launch(*words, configured=True, env=env)
+        self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+        self.assertEqual(rounds(), ["1-aaaaaaaaa", "2-aaaaaaaaa"], "a finished round keeps its output")
+
     def test_preview_forwards_plan_only_and_never_dispatches(self):
         run = self.launch("--harness", "codex", "quick", "plan", cost=51)
         self.assertEqual(run.returncode, 0, run.stderr)

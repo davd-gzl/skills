@@ -26,8 +26,11 @@
 #
 # The checkout is the projects/*/checkout whose remote is the target's repository. The round directory is reused
 # where the selected profile has one at the head, and the runner keeps each finished call under its cache/, so running the same
-# command again after a stop replays what finished and runs the rest. Setup's tables and the runner's log go to
-# files beside the round. The plan tables end at :: review plan ready, before the run and its report. Setup gets no --prebuilt,
+# command again after a stop replays what finished and runs the rest. A source-only run resumes its newest round at the
+# head where that round wrote no comment.md yet, cut short or stopped, and opens a new one past it. Each live run writes
+# launch.json in the round: the command, the workspace root and the run's args.json, a --guarantees file copied beside
+# it. Setup's tables and the runner's log go to files beside the round. The plan tables end at :: review plan ready,
+# before the run and its report. Setup gets no --prebuilt,
 # --delta, --analyzers or --suite-min: each judge builds the project's tool from its own tree, no tool is pinned in
 # toolchain_env, and the projection's high end counts no suite time.
 #
@@ -42,6 +45,8 @@ trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its o
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
+# The command, its script by absolute path, kept in the round's launch.json so a later session reruns it from the record alone.
+LAUNCH_ARGV=("$HERE/review-start.sh" "$@")
 PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES="" EXPECT_HEAD="" PIN_BASE="" OUTPUT_ROOT=""
 while :; do
   case "${1:-}" in
@@ -349,6 +354,19 @@ if [ -s "$RD/result.json" ] && jq -e '.stopped | strings | startswith("disk")' "
 jq --arg w "$WORDS" --arg d "$S/description.md" --arg f "$F" --arg a "$PROJECT_AGENTS" --arg result "$RD_ABS/result.json" --argjson r "$DR" \
   '.user_words = $w | .description_file = $d | .forge_dir = $f | .project_agents = $a | .result_file = $result | if $r > 0 then .disk_retry = $r else . end' "$S/round/args.json" > "$S/round/args.json.new"
 mv "$S/round/args.json.new" "$S/round/args.json"
+# Everything the run reads beside the pinned review-profile.json, as data in the round, so a run cut short resumes from
+# the round alone once its scratch is gone: the same paths give the same prompts, so --cache replays. A --guarantees file
+# is copied in, and the saved command names the copy.
+for i in "${!LAUNCH_ARGV[@]}"; do
+  if [ "${LAUNCH_ARGV[$i]}" = --guarantees ] && [ -n "$GUARANTEES" ]; then
+    [ "$(realpath -- "$GUARANTEES")" = "$RD_ABS/guarantees.json" ] || cp -- "$GUARANTEES" "$RD/guarantees.json"
+    LAUNCH_ARGV[$((i + 1))]=$RD_ABS/guarantees.json
+    break
+  fi
+done
+jq -n --arg root "$ROOT" --slurpfile args "$S/round/args.json" '{argv: $ARGS.positional, root: $root, args: $args[0]}' \
+  --args -- "${LAUNCH_ARGV[@]}" > "$RD/launch.json.new"
+mv "$RD/launch.json.new" "$RD/launch.json"
 PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
 if [ -n "$SOURCE_ONLY" ]; then PRIOR=""; fi
 WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --sandbox --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json" 2> "$S/runner.log"

@@ -87,6 +87,24 @@ class ReviewProfile(unittest.TestCase):
                 self.assertEqual(stages['finder']['harness'], 'fixture')
                 self.assertEqual(stages['verifier']['harness'], 'claude')
 
+    def test_new_round_resumes_only_the_newest_unfinished_round_with_the_same_pins(self):
+        self.args.preview, self.args.new_round = False, True
+        pick = lambda: Path(review_profile.select(self.args)['round_dir']).name
+        self.assertEqual(pick(), '1-aaaaaaaaa')
+        self.assertEqual(pick(), '1-aaaaaaaaa', 'no comment.md yet, a stopped runner or a failed draft alike')
+        (self.args.slug / '1-aaaaaaaaa/result.json').write_text('{"stopped": null}\n')
+        self.assertEqual(pick(), '1-aaaaaaaaa', 'a returned run with no draft still resumes')
+        (self.args.slug / '1-aaaaaaaaa/comment.md').write_text('draft\n')
+        self.assertEqual(pick(), '2-aaaaaaaaa')
+        (self.args.slug / '2-aaaaaaaaa/comment.md').write_text('draft\n')
+        (self.args.slug / '3-aaaaaaaaa').mkdir()
+        (self.args.slug / '3-aaaaaaaaa' / review_profile.FILENAME).write_text(
+            (self.args.slug / '2-aaaaaaaaa' / review_profile.FILENAME).read_text())
+        (self.args.slug / '1-aaaaaaaaa/comment.md').unlink()
+        self.assertEqual(pick(), '3-aaaaaaaaa', 'an older unfinished round is never picked past a newer one')
+        self.args.effort = 'xhigh'
+        self.assertEqual(pick(), '4-aaaaaaaaa', 'another pin opens a new round rather than failing')
+
 
 if __name__ == '__main__':
     unittest.main()

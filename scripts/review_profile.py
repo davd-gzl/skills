@@ -118,8 +118,16 @@ def apply_profile(cfg, path):
     return snapshot
 
 
+def finished(round_dir):
+    """A source-only round is finished once it wrote its comment.md: one cut short or stopped before that, the
+    runner, assemble or the draft, is resumed, and its cache replays what finished."""
+    return (round_dir / 'comment.md').is_file()
+
+
 def select(args):
-    """Caller holds the per-target allocation lock and the selected scratch lock."""
+    """Caller holds the per-target allocation lock and the selected scratch lock. With --new-round only the
+    newest round at this head with the same name and pins is resumed, where it is unfinished: any other case opens a
+    new round."""
     rounds = []
     if args.slug.is_dir():
         rounds = [p for p in args.slug.iterdir() if p.is_dir() and ROUND.fullmatch(p.name)]
@@ -128,7 +136,7 @@ def select(args):
     target = args.slug / f'{next_number}-{args.head[:9]}'
     snapshot = None
     previous_legacy = None
-    for round_dir in (() if getattr(args, 'new_round', False) else reversed(rounds)):
+    for round_dir in reversed(rounds):
         if not args.head.startswith(round_dir.name.split('-', 1)[1]):
             continue
         path = round_dir / FILENAME
@@ -136,6 +144,12 @@ def select(args):
             saved = read(path)
             if saved['head'] != args.head or saved['name'] != args.name or args.legacy:
                 continue
+            if getattr(args, 'new_round', False):
+                pinned = ((not args.harness or saved['fallback_harness'] == args.harness)
+                          and (not args.effort or saved['stages']['finder'].get('effort') == args.effort))
+                if pinned and not finished(round_dir):
+                    target, snapshot = round_dir, saved
+                break
             if args.harness and saved['fallback_harness'] != args.harness:
                 raise ValueError(f'{path} already pins the runner harness to {saved["fallback_harness"]}')
             if args.effort and saved['stages']['finder'].get('effort') != args.effort:

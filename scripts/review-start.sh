@@ -95,6 +95,8 @@ fi
 [[ $TARGET =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) || $TARGET =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] \
   || { echo "review-start: '$TARGET' is no owner/repo#n or pull request URL" >&2; exit 2; }
 OWNER=${BASH_REMATCH[1]} REPO=${BASH_REMATCH[2]} N=${BASH_REMATCH[3]}
+# A source-only round says first that it reproduces nothing, so no reader takes its findings for checked ones.
+[ -z "$SOURCE_ONLY" ] || echo 'Review mode: source-only. Nothing is built or run, and no finding is reproduced: every finding stays open until reproduced.'
 
 # A preview needs no sandbox. A live round checks the exact launcher before forge reads, worktrees or models.
 if [ -z "$PLAN" ] && ! WORKSPACE_ROOT="$ROOT" "$HERE/sandbox-run.sh" --preflight; then

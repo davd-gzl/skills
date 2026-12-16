@@ -1,4 +1,4 @@
-"""A source-only draft posts a disclosure only once verified, as a Related Body bullet."""
+"""A source-only draft posts no finding: every one waits for a reproduction, disclosures first."""
 import json
 from pathlib import Path
 import subprocess
@@ -19,39 +19,55 @@ class SourceDraft(unittest.TestCase):
             subprocess.run([sys.executable, "-I", str(SCRIPT), str(round_dir), "example/repo", "7", HEAD], check=True)
             return (round_dir / "comment.md").read_text()
 
-    def test_only_a_confirmed_disclosure_posts_and_every_other_waits_for_a_judge(self):
-        row = lambda index, state, band, line, disclosure, reproduce=False: {
+    def test_no_finding_posts_and_each_open_one_waits_for_a_reproduction(self):
+        row = lambda index, state, band, line, disclosure=False, reproduce=False: {
             "index": index, "state": state, "band": band, "file": "pkg/a.go", "line": line,
             "angle": "lines", "needs_reproduction": reproduce, "disclosure": disclosure}
         rows = [
-            row(1, "CONFIRMED", "Critical", 10, True),
-            row(2, "CONFIRMED", "Warning", 20, True),
-            row(3, "PLAUSIBLE", "Warning", 30, True, reproduce=True),
-            row(4, "UNVERIFIED", "Warning", 40, True),
-            row(5, "PLAUSIBLE", "Warning", 50, False, reproduce=True),
-            row(6, "CONFIRMED", "Warning", 60, False),
-            row(7, "CONFIRMED", "Warning", 70, True),
+            row(1, "CONFIRMED", "Critical", 10, disclosure=True),
+            row(2, "CONFIRMED", "Warning", 20),
+            row(3, "PLAUSIBLE", "Warning", 30, reproduce=True),
+            row(4, "UNVERIFIED", "Warning", 40, disclosure=True),
+            row(5, "REFUTED", "Warning", 50),
+            row(6, "CONFIRMED", "Nit", 60),
         ]
-        confirmed = [{"index": i, "file": "pkg/a.go", "line": i * 10, "tldr": f"finding {i}"} for i in (1, 2, 6)]
+        confirmed = [{"index": 1, "file": "pkg/a.go", "line": 10, "tldr": "finding 1"},
+                     {"index": 2, "file": "pkg/a.go", "line": 20, "tldr": "finding 2"},
+                     {"index": 6, "file": "pkg/a.go", "line": 99, "tldr": "another line"}]
         body, decisions = self.draft(rows, confirmed).split("## Decisions needed")
-        self.assertIn("- Related critical: `pkg/a.go:10` — finding 1", body)
-        self.assertIn("- Related: `pkg/a.go:20` — finding 2", body)
-        self.assertIn("- `pkg/a.go:60` — finding 6", body)
-        for line in (30, 40, 50, 70):
-            self.assertNotIn(f"pkg/a.go:{line}", body)
-        self.assertIn("- **Disclosure to verify** · PLAUSIBLE · `pkg/a.go:30`", decisions)
-        self.assertIn("- **Disclosure to verify** · UNVERIFIED · `pkg/a.go:40`", decisions)
-        self.assertIn("- **Disclosure to verify** · CONFIRMED · `pkg/a.go:70`", decisions,
-                      "a CONFIRMED row with no confirmed_by entry has no verified summary to post")
-        self.assertIn("- **Needs reproduction** · PLAUSIBLE · `pkg/a.go:50`", decisions)
-        self.assertNotIn("Needs reproduction** · PLAUSIBLE · `pkg/a.go:30`", decisions)
+        self.assertNotIn("pkg/a.go", body, "the Body carries no finding, a CONFIRMED one included")
+        self.assertIn("Nothing is posted from this round", body)
+        self.assertEqual(decisions.strip().splitlines(), [
+            "- **Disclosure to verify** · CONFIRMED on source · Critical · `pkg/a.go:10` — finding 1",
+            "- **Disclosure to verify** · UNVERIFIED on source · Warning · `pkg/a.go:40`",
+            "- **Needs reproduction** · CONFIRMED on source · Warning · `pkg/a.go:20` — finding 2",
+            "- **Needs reproduction** · PLAUSIBLE on source · Warning · `pkg/a.go:30`",
+            "",
+            "[Evidence and checks](findings.md) · [Review record](claims.md) · [Models and effort](models.json)",
+        ], "disclosures first; a refuted Warning and a Nit wait for nothing")
 
-    def test_rows_from_before_the_disclosure_field_draft_as_before(self):
+    def test_a_refuted_disclosure_and_a_band_in_another_spelling_still_wait(self):
+        rows = [
+            {"index": 1, "state": "REFUTED", "band": "Critical", "file": "pkg/a.go", "line": 10, "angle": "lines",
+             "needs_reproduction": False, "disclosure": True},
+            {"index": 2, "state": "PLAUSIBLE", "band": "critical", "file": "pkg/a.go", "line": 20, "angle": "lines",
+             "needs_reproduction": False, "disclosure": False},
+            {"index": 3, "state": "PLAUSIBLE", "band": "", "file": "pkg/a.go", "line": 30, "angle": "lines",
+             "needs_reproduction": False},
+            {"index": 4, "state": "CONFIRMED", "band": "nit", "file": "pkg/a.go", "line": 40, "angle": "lines",
+             "needs_reproduction": False},
+        ]
+        decisions = self.draft(rows, []).split("## Decisions needed")[1]
+        self.assertIn("- **Disclosure to verify** · REFUTED on source · Critical · `pkg/a.go:10`", decisions)
+        self.assertIn("- **Needs reproduction** · PLAUSIBLE on source · critical · `pkg/a.go:20`", decisions)
+        self.assertIn("- **Needs reproduction** · PLAUSIBLE on source · no band · `pkg/a.go:30`", decisions)
+        self.assertNotIn("pkg/a.go:40", decisions)
+
+    def test_rows_from_before_the_disclosure_field_still_draft(self):
         rows = [{"index": 1, "state": "CONFIRMED", "band": "Warning", "file": "pkg/a.go", "line": 10,
                  "angle": "lines", "needs_reproduction": False}]
         text = self.draft(rows, [{"index": 1, "file": "pkg/a.go", "line": 10, "tldr": "finding"}])
-        self.assertIn("- `pkg/a.go:10` — finding", text)
-        self.assertNotIn("Decisions needed", text)
+        self.assertIn("- **Needs reproduction** · CONFIRMED on source · Warning · `pkg/a.go:10` — finding", text)
 
 
 if __name__ == "__main__":

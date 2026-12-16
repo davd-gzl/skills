@@ -114,6 +114,10 @@ echo '{"stopped":"fixture"}'
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("--source-only", self.recorded("setup"))
         self.assertIn("--critical-path", self.recorded("setup"))
+        out = result.stdout.splitlines()
+        banner = "Review mode: source-only. Nothing is built or run, and no finding is reproduced: every finding stays open until reproduced."
+        self.assertEqual(out[0], banner, "the output opens on the mode")
+        self.assertLess(out.index(banner), out.index("| Stage | Model |"))
         self.assertFalse(any("closingIssuesReferences" in call for call in self.recorded("forge")))
         draft = Path(result.stdout.splitlines()[-1])
         self.assertIn(f"Commit: {HEAD}", draft.read_text())
@@ -186,6 +190,7 @@ echo '{"stopped":"fixture"}'
         setup = self.recorded("setup")
         self.assertIn("--plan-only", setup)
         self.assertIn("| Stage | Model |\n:: review plan ready\n", run.stdout)
+        self.assertNotIn("Review mode: source-only", run.stdout, "only a source-only round names the mode")
         self.assertEqual(setup[setup.index("--harness") + 1], "codex")
         self.assertEqual(setup[setup.index("--scope") + 1], "lean")
         self.assertFalse((self.root / "sandbox.argv").exists())

@@ -66,7 +66,9 @@ Steps 5, 6 and 8 run in the runner, and `args.plan_only` stops it after step
 ### Source-only rounds
 
 Use `scripts/review-start.sh --profile <name> source-only <target>` for a
-defensive source review. Choose a profile using the built-in Codex and Vibe
+defensive source review, on the user's word `source-only` alone. Where a
+model's safety filter stops a round, report the stop and ask: never switch to
+source-only unasked. Choose a profile using the built-in Codex and Vibe
 routes. Pass the pinned head with `--expect-head` and a pinned comparison
 ancestor with `--base` when the plan names them. Use the plan's focus width,
 effort, guarantees and independent readers.
@@ -75,10 +77,12 @@ The runner gives each finder the whole change map and its assigned source
 excerpts. Use A for changed and removed behavior and B for callers and
 invariants. The reflector groups duplicate candidates, and independent judges
 assess the source evidence. Record missing context, disagreements and fresh
-questions in handover. The tools stay disabled for model calls. A Critical or
-Warning still requiring runtime evidence stays open. The script assembles the
-evidence and writes a local `comment.md` for each round. Give the file path and
-carry every **Needs reproduction** item into the handover.
+questions in handover. The tools stay disabled for model calls, so nothing is
+built, run or reproduced, and the plan opens on saying so. The script assembles
+the evidence and writes a local `comment.md` that posts no finding: every
+Critical and Warning goes under **Needs reproduction** until a reproduction
+outside the round confirms it. Give the file path and carry every such item
+into the handover.
 
 ## The orchestrator agent
 

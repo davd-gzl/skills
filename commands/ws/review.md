@@ -1,6 +1,6 @@
 ---
 description: One review round on a target; quick is lean wide, lean, normal or full sets the scope, medium, high or xhigh the effort, tight, standard or wide the focus width, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
-argument-hint: "[--profile <name>] [--guarantees <json>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
+argument-hint: "[--profile <name>] [--guarantees <json>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide|light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
 On a pull request, first run `./scripts/review-start.sh $ARGUMENTS` in the background. Use `--profile <name>` before the review words to choose a workspace profile for this invocation, including `plan`. A live round records its assignments and reuses them on retry. For a workspace without an `orchestrator` task, Claude Code can pass `--model <session model>`. A configured profile error holds the review. Show the stage table, finder table and projected cost at `:: review plan ready` while the round continues. Show its result on exit. Answer questions about the round from its `overview.md` and `claims.md`.

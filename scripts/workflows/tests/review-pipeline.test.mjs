@@ -382,6 +382,15 @@ test('args.agent_type runs every stage as that type, each prompt naming core.md 
   }
 })
 
+test('a reflector line past the end of its file at the head goes to a thin cell, never to a judge; a file outside the diff passes', async () => {
+  const r = await go(nargs({ skip_judges: true, file_length: { 'pkg/a.go': 20, 'pkg/b.go': 20 } }), ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED], leads: [lead('pkg/b.go', 'qb')] },
+    reflect: { other_bugs: [{ file: 'pkg/a.go', line: 99, summary: 'past', check: 'c' }, { file: 'pkg/a.go', line: 5, summary: 'in', check: 'c' },
+      { file: 'pkg/z.go', line: 400, summary: 'outside', check: 'c' }, { file: 'pkg/b.go', line: 50, summary: 'lead past', check: 'c', lead: 'L1' }] } }))
+  assert.deepEqual(r.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 5], ['pkg/z.go', 400]], 'only the lines inside their file, or in a file with no length, reach the judges')
+  assert.deepEqual(r.result.thin.map(t => [t.unit, t.why]), [['qb', 'a lead find:pkg:A-lines+removed returned'], ['past', 'the reflector placed it at line 99, past the 20 lines of pkg/a.go at the head']])
+  assert.ok(r.logs.includes('reflect: pkg/a.go:99 not judged, the reflector placed it at line 99, past the 20 lines of pkg/a.go at the head'), r.logs.join('\n'))
+})
+
 test('skip_judges runs the finders and the reflector, judges nothing, and returns every candidate unjudged', async () => {
   const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))

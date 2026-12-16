@@ -1191,13 +1191,23 @@ if (SOURCE_ONLY) {
 // Once the reflector has ended, the groups the wave folded by become the group.json round assemble reads, whatever
 // the reflector wrote there or a replay left, and the end mark leaves the round.
 if (POLL) await sh(`printf '%s' '${Buffer.from(JSON.stringify({ groups: USED })).toString('base64')}' | base64 -d > "${GROUP_FILE}" && rm -f "${DONE}"`)
-// The entries that become candidates: one with no file or a line that is no integer reaches no judge.
-const RAISED = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+// The entries that become candidates: one with no file or a line that is no integer reaches no judge, and neither does
+// one placed past its file's end at the head, per args.file_length, which goes to a thin cell, the lead it carried
+// staying thin where it carried one; a file with no length there, outside the diff or deleted, passes.
+const leadOf = id => LEADS[Number(String(id || '').replace(/^L/i, '')) - 1]
+const lengthOf = f => Number((A.file_length || {})[f]) || 0
+const pastEnd = b => Object.hasOwn(A.file_length || {}, b.file) && b.line > lengthOf(b.file)
+const REFLECTED_BUGS = ((REFLECTED && REFLECTED.other_bugs) || []).filter(b => b && b.file && Number.isInteger(b.line))
+for (const b of REFLECTED_BUGS.filter(pastEnd)) {
+  const why = `the reflector placed it at line ${b.line}, past the ${lengthOf(b.file)} lines of ${b.file} at the head`
+  log(`reflect: ${keyOf(b)} not judged, ${why}`)
+  if (!leadOf(b.lead)) THIN.push(thinCell({ topic: b.summary, files: [b.file] }, why))
+}
+const RAISED = REFLECTED_BUGS.filter(b => !pastEnd(b))
 const ADDED = RAISED
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
 // A lead the reflector raised is a candidate now, and one it settled is answered: neither stays thin.
-const leadOf = id => LEADS[Number(String(id || '').replace(/^L/i, '')) - 1]
 const SETTLED_LEADS = ((REFLECTED && REFLECTED.settled) || []).map(s => s && [leadOf(s.lead), s]).filter(x => x && x[0])
 const LEADS_SETTLED = SETTLED_LEADS.map(([c, s]) => ({ ...c, settled: String(s.why || '') }))
 const LEADS_DONE = new Set([...SETTLED_LEADS.map(([c]) => c), ...RAISED.map(b => leadOf(b.lead)).filter(Boolean)])

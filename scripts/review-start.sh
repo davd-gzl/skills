@@ -248,6 +248,13 @@ same_head() {
   local sha=${name#*-}
   [[ $sha =~ ^[0-9a-f]{7,40}$ && $HEAD_SHA = "$sha"* ]]
 }
+# Each valid plan.json of a round on this head, oldest round first.
+head_plans() {
+  local plan
+  for plan in "$SLUG"/[0-9]*-*/plan.json; do
+    if same_head "$plan" && valid_plan "$plan"; then printf '%s\n' "$plan"; fi
+  done
+}
 PRIOR_REVIEW=""
 if [ -z "$PLAN$SOURCE_ONLY" ]; then
   exec {design_lock}>"$LOCKS/${OWNER,,}-${REPO,,}-$N-$HEAD_SHA.design.lock"
@@ -293,18 +300,15 @@ EOF
 fi
 if [ -z "$PLAN$SOURCE_ONLY" ]; then
   design=""
-  for plan in "$SLUG"/[0-9]*-*/plan.json; do
-    same_head "$plan" && valid_plan "$plan" || continue
+  while IFS= read -r plan; do
     design=${design:-$plan}
-    if jq -e '.design == "doubtful"' "$plan" > /dev/null; then
-      if [ -z "$HEARD" ]; then
-        echo "Design: $(jq -r '.design + ", " + .why' "$plan")"
-        echo "review-start: a doubtful design, held for a talk with the user per Design first in skills/review.md: ${plan%.json}.md" >&2
-        exit 5
-      fi
-    fi
-  done
+    if [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$plan" > /dev/null; then design=$plan; break; fi
+  done < <(head_plans {design_lock}>&-)
   if [ -n "$design" ]; then echo "Design: $(jq -r '.design + ", " + .why' "$design")"; fi
+  if [ -n "$design" ] && [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$design" > /dev/null; then
+    echo "review-start: a doubtful design, held for a talk with the user per Design first in skills/review.md: ${design%.json}.md" >&2
+    exit 5
+  fi
   exec {design_lock}>&-
 fi
 
@@ -319,11 +323,7 @@ if [ -n "$PJ" ]; then
 fi
 PRESET=${PRESET:-standard} SCOPE=${SCOPE:-normal}
 if [ -n "$PLAN" ] && [ -z "$GUARANTEES" ]; then
-  for plan in "$SLUG"/[0-9]*-*/plan.json; do
-    same_head "$plan" && valid_plan "$plan" || continue
-    design=$plan
-    break
-  done
+  while IFS= read -r plan; do design=$plan; break; done < <(head_plans)
 fi
 if [ -z "$GUARANTEES" ] && [ -n "${design:-}" ] && jq -e 'has("guarantees")' "$design" >/dev/null; then
   GUARANTEES=$design
@@ -371,7 +371,7 @@ jq -n --arg root "$ROOT" --slurpfile args "$S/round/args.json" '{argv: $ARGS.pos
 mv "$RD/launch.json.new" "$RD/launch.json"
 PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
 if [ -n "$SOURCE_ONLY" ]; then PRIOR=""; fi
-WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --sandbox --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json" 2> "$S/runner.log"
+WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json" 2> "$S/runner.log"
 # A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
 if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
 

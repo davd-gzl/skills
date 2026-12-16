@@ -249,7 +249,7 @@ def main():
         elif args[i] == '--group': groups.append({'group': args[i + 1], 'topics': []}); i += 2
         elif args[i] == '--set': sets.append(args[i + 1]); i += 2
         elif args[i] == '--write': write = True; i += 1  # saves the --set knobs; without it they shape this projection alone
-        elif args[i] == '--preset': preset = {'tight': 'heavy', 'wide': 'light'}.get(args[i + 1], args[i + 1]); i += 2
+        elif args[i] == '--preset': preset = {width: p for p, width in FOCUS_WIDTHS.items()}.get(args[i + 1], args[i + 1]); i += 2
         elif args[i] == '--scope': scope = args[i + 1]; i += 2
         elif args[i] == '--second-judge': second_judge = True; i += 1
         elif args[i] == '--suite-min': suite_min = int(args[i + 1]); i += 2

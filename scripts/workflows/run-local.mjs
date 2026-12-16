@@ -5,10 +5,10 @@
 // `claude -p`, Mistral's `vibe -p`, `codex exec`, or a configured review adapter.
 //
 //   node scripts/workflows/run-local.mjs <args.json> [<key>=<file.json> ...] --model <provider/model> [--harness <name>]
-//        [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
+//        [--variants high,max] [--slots 8] [--timeout-min 60] [--runner scripts/workflows/review-pipeline.js]
 //        [--cache] [--net-wait-min 60]
 //
-// Isolation is always on. --sandbox is kept for existing callers. --keep-transcripts is refused because a stage's
+// Isolation is always on, and a --sandbox flag is ignored. --keep-transcripts is refused because a stage's
 // home and its transcript are temporary.
 //
 // A stage that dies because the machine lost the network, no route, no DNS or no reach to the API, runs again once
@@ -67,7 +67,7 @@ const argsPath = argv[0]
 const MODEL = flag('model')
 const HARNESS = flag('harness', DEFAULT_HARNESS)
 if (!argsPath || argsPath.startsWith('--') || !MODEL) {
-  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness <name>] [--sandbox] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]')
+  console.error('usage: run-local.mjs <args.json> --model <provider/model> [--harness <name>] [--variants high,max] [--slots 8] [--timeout-min 60] [--runner <file>] [--cache] [--net-wait-min 60]')
   process.exit(2)
 }
 const NET_WAIT = Number(flag('net-wait-min', 60)) * 60000

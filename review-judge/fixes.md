@@ -24,5 +24,4 @@ patch from its `Fix:` sentence:
 - a mechanical fix, whatever its band, a comment, a doc, a test, a name, dead
   code, as `<index>.patch`;
 - a fix that changes what the code does, only once your fix check sets `fix`
-  to `fixed`, as `<index>.behaviour.patch`, which the loop of
-  `skills/review/own-pr.md` applies unasked.
+  to `fixed`, as `<index>.behaviour.patch`, which the Own PR loop applies unasked.

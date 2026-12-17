@@ -46,6 +46,12 @@ class Body(unittest.TestCase):
         long = ' '.join(['word'] * 35) + '.'
         out = Skip.hits(self, f"# Review\n\n## Body\n- {long}\n\n## a.go:1 [gh](https://x) · Nit\nFine.\n")
         self.assertIn('a visible Body sentence of 35 words', out)
+    def test_a_nits_fold_is_read_as_body_and_a_repro_fold_is_not(self):
+        long = ' '.join(['word'] * 35) + '.'
+        for summary, read in (('Nits (1)', True), ('repro', False)):
+            out = Skip.hits(self, f"# Review\n\n## Body\n\nOne point.\n\n<details><summary>{summary}</summary>\n\n- {long}\n\n</details>\n\n"
+                                  "## a.go:1 [gh](https://x) · Nit\nFine.\n")
+            self.assertEqual('a visible Body sentence of 35 words' in out, read, summary)
 class LocalLink(unittest.TestCase):
     """A relative link is dead only in a draft that posts to another repo."""
     def hits(self, name, text):

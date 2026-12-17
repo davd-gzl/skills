@@ -291,10 +291,19 @@ fn review_shape(name: &str, text: &str) -> Vec<Hit> {
             (c[1].to_string(), start, end)
         })
         .collect();
-    let (mut in_body, mut details) = (false, 0i32);
+    // A security fix's Nits fold is Body prose, so its bullets are read like the Body's own.
+    let (mut in_body, mut details, mut nits) = (false, 0i32, false);
     for (line, content) in prose_lines(text) {
         if content.starts_with("## ") {
             in_body = content.trim_end() == "## Body";
+            continue;
+        }
+        if in_body && details == 0 && content.starts_with("<details><summary>Nits (") {
+            nits = true;
+            continue;
+        }
+        if nits && content.trim() == "</details>" {
+            nits = false;
             continue;
         }
         details = (details + content.matches("<details").count() as i32 - content.matches("</details").count() as i32).max(0);
@@ -704,6 +713,9 @@ mod tests {
         assert!(review_shape("comment_x.md", clean).is_empty(), "a delta's own title, a link target and a line outside every anchor are not hits");
         let lighter = "# Review: x\nEvent: COMMENT\nVerdict: APPROVE, nothing open.\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Nit\nOdd.\n";
         assert!(review_shape("comment_x.md", lighter).is_empty(), "a lighter event is the user's call");
+        let nits = "# Review: x\nEvent: COMMENT\nVerdict: COMMENT: odd.\n\n## Body\n\n<details><summary>Nits (1)</summary>\n\n- `pkg/a.go:10` is odd.\n\n</details>\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\nOdd.\n";
+        let what: Vec<_> = review_shape("comment_x.md", nits).into_iter().map(|h| (h.line, h.what)).collect();
+        assert_eq!(what, vec![(9, "Body names the anchored finding at pkg/a.go:10".to_string())], "the Nits fold is read as the Body");
         let issue = "# Site review: x\n\nTarget: o/r\nEvent: ISSUE\n\n## Body\nSee pkg/a.go:10.\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\nOdd.\n";
         assert!(review_shape("comment_x.md", issue).is_empty(), "an issue draft keeps its own title");
     }

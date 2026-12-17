@@ -162,10 +162,10 @@ reach, untouched.
 - File each finding under one level:
   - 🔴 Factual error: a source contradicts the script.
   - 🟠 Needs nuance: true, but overstated, outdated, or missing what an
-    expert would raise.
+    expert would raise, or a question the script raises and never answers,
+    such as why a product is free or who pays for it.
   - 🟡 Detail: wording, an internal contradiction, a flourish with no source.
-  - 🔵 Suggestion: clarity, pacing, what a persona stumbled on, what the
-    script leaves unexplained.
+  - 🔵 Suggestion: clarity, pacing, what a persona stumbled on.
   - ⚪ To verify: one line listing what no source settled.
 - No heading inside a level: its bullets follow one another.
 - Return it as one message in one fenced `md` block, however long.

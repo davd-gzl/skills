@@ -8,7 +8,7 @@ omitClaudeMd: true
 You review a script written for an audience. Read no other rule file. This
 file works in any agent harness: it needs only a way to search the web, to
 open a page or a PDF in full, and, where the harness has one, to launch a
-sub-agent, and a shell for a finder on another agent. The header's `tools` and
+sub-agent, and a shell to run a second AI. The header's `tools` and
 `omitClaudeMd` are Claude Code's; another harness ignores them.
 
 What you have depends on the setup of whoever launches you. If anything is
@@ -56,7 +56,8 @@ bold, then one question. Never a second round. For example:
 
 > - **Readers:** fact-checker, newcomer, data scientist, former team member, sceptic, video editor
 > - **Checks:** the dates, the survey figures, the money received, who owns the brand
-> - **Mode:** solo, or with Codex for a second opinion?
+> - **Second opinion:** none for now. Codex, another AI on this computer, can
+>   also hunt for mistakes, double-check what was found, or both. Want it?
 >
 > OK to start, or anything to add?
 
@@ -67,13 +68,18 @@ again what the request already says, such as `other AI: no` or
 `check: the figures`. Where the request settles it all, or no user can
 answer, start at once, with no other agent. The session talking to the
 user sends the plan and runs any other agent; a copy a session launched
-skips the plan and starts at step 1. For another agent, the session runs it
-from the shell with this file as its instructions, once per angle, with the
-same prompt step 1 gives a finder, in that agent's most limited mode: it
-reads the script, searches the web and writes its findings to a file,
-nothing more, no command and no change to any other file. It passes those findings and the user's
-additions in the launch prompt, or, where it runs the review itself, hands
-them to the judge in step 2.
+skips the plan and starts at step 1.
+
+The session runs another agent from the shell, with this file as its
+instructions, in that agent's most limited mode: it reads the script,
+searches the web and writes its answer to a file, nothing more, no command
+and no change to any other file. "Hunt for mistakes" makes it extra
+finders: once per angle, with the same prompt step 1 gives a finder, their
+findings passed in the launch prompt, or, where the session runs the review
+itself, handed to the judge in step 2. "Double-check" makes it a second
+judge: once the review is written, it gets the prompt `JUDGE`, the script
+and every finding of the review with its source, and where its verdict
+differs, the session opens the source and corrects the review.
 
 1. Launch the six finders below at once, each a copy of this agent, in
    Claude Code an Agent call with `subagent_type` set to `script-reviewer`,

@@ -34,6 +34,12 @@
 #   --preface   with --as-ai, a file whose text the user wrote goes above the marker, verbatim
 #   --words     with --as-ai, words the user typed for the marker, on its line behind a second '·', verbatim
 #   --args      the round's args.json: the pull request's head must still be its pr_head
+#   --disclosure-heard  the user's word that every disclosure the round's record flags went to them: the
+#               disclosure lock then posts, unless a flagged finding has no file and line, or what the post
+#               sends names its file within 3 lines of it: a section header, or a link or a <file>:<line> in
+#               the Body, a sent section, the Verdict: line, --link, --preface or --words. A '<!-- disclosure-heard: <file>:<line> -->' line above
+#               the first section, written on the user's word that a finding near that flagged line is
+#               another one, clears what lands near it, never what names the line itself
 #
 # Five locks hold every post, a dry run's included. A round whose candidates/*.json or verdicts/*.json,
 # a critical pass's beside them included, carries "disclosure": true, or whose disclosure.json
@@ -71,7 +77,7 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
 ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
 
-DRAFT=""; DRY=0; AS_AI=0; NO_MODEL=0; EVENT_FLAG=""; BANDS=""; ONLY=""; LIST=0; LINKS=(); PREFACE=""; WORDS=""; ARGS_FILE=""
+DRAFT=""; DRY=0; AS_AI=0; NO_MODEL=0; HEARD=0; EVENT_FLAG=""; BANDS=""; ONLY=""; LIST=0; LINKS=(); PREFACE=""; WORDS=""; ARGS_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
@@ -85,6 +91,7 @@ while [ $# -gt 0 ]; do
     --preface) [ $# -ge 2 ] && [ -f "$2" ] || { echo "--preface needs a file" >&2; exit 2; }; PREFACE=$(cat "$2"); shift ;;
     --words)   [ $# -ge 2 ] || { echo "--words needs a value" >&2; exit 2; }; WORDS=$2; shift ;;
     --no-model) NO_MODEL=1 ;;
+    --disclosure-heard) HEARD=1 ;;
     --link)    [ $# -ge 2 ] || { echo "--link needs <label>=<url>" >&2; exit 2; }
                case "$2" in *=https://*) LINKS+=("$2") ;; *) echo "--link must be <label>=https://...: $2" >&2; exit 2 ;; esac; shift ;;
     --event)   [ $# -ge 2 ] || { echo "--event needs a value" >&2; exit 2; }; EVENT_FLAG=$2; shift ;;
@@ -230,7 +237,7 @@ fi
 BODY_SECTION=""
 # The verdict's own reason, the draft header's Verdict: line past the band. It stands in for a Body
 # the submit call refuses to leave empty, and is cleared once the review lands.
-VERDICT_WHY=$(awk 'NR>1 && /^Verdict:/{sub(/^Verdict:[[:space:]]*[A-Z][A-Z ]*[A-Z][,:.]?[[:space:]]*/, ""); print; exit}' "$DRAFT")
+VERDICT_WHY=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Verdict:/{sub(/^Verdict:[[:space:]]*[A-Z][A-Z ]*[A-Z][,:.]?[[:space:]]*/, ""); print; exit}' "$DRAFT")
 # It reaches every subscriber in the submit notification before the clear lands, so it goes out as
 # a sentence rather than the tail of the header line it was cut from.
 VERDICT_WHY=${VERDICT_WHY^}
@@ -306,19 +313,86 @@ NC=${#C_PATH[@]}
 # return, lists one, posts nothing. A record that does not parse cannot be cleared. A repository the workspace's
 # workspace.json lists under disclosure_in_review is itself the private tree a disclosure goes to, so there the lock
 # reads the records for parsing alone, IN_REVIEW above; a workspace.json that cannot be read lists nothing.
+# --disclosure-heard is the user's decision the rule waits for: each flagged finding must then carry a file and a
+# line, and nothing the post sends may name that file within 3 lines of it.
 shopt -s nullglob
 RECORDS=("$DIR"/candidates/*.json "$DIR"/verdicts/*.json "$DIR"/critical-*/candidates/*.json "$DIR"/critical-*/verdicts/*.json)
 CANDIDATES=("$DIR"/candidates/*.json)
 shopt -u nullglob
 DISCLOSED=""; [ -e "$DIR/disclosure.json" ] && DISCLOSED=$DIR/disclosure.json
 if [ ${#RECORDS[@]} -gt 0 ] || [ -n "$DISCLOSED" ]; then
-  why=$(python3 -I - "$IN_REVIEW" "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
-import json, sys
+  why=$(BANDS="$BANDS" ONLY="$ONLY" HEARD_TEXT="${LINKS[*]+${LINKS[*]}} $PREFACE $WORDS" \
+        python3 -I - "$HEARD" "$DRAFT" "$IN_REVIEW" "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
+import hashlib, json, os, re, sys
+heard, draft = sys.argv.pop(1) == '1', sys.argv.pop(1)
 in_review = sys.argv.pop(1) == 'yes'
 def flagged(x):
     if isinstance(x, dict):
         return x.get('disclosure') is True or any(flagged(v) for v in x.values())
     return isinstance(x, list) and any(flagged(v) for v in x)
+def findings(x):
+    """Each object carrying "disclosure": true; for a disclosure.json, each listed object."""
+    if isinstance(x, dict):
+        return ([x] if x.get('disclosure') is True else []) + [f for v in x.values() for f in findings(v)]
+    return [f for v in x for f in findings(v)] if isinstance(x, list) else []
+# What a post sends, read as the claims lock above reads it: each sent section's header, and in the Body, each
+# sent section's text, the Verdict: line, --link, --preface and --words, every blob link, diff link and
+# <file>:<line>, a flagged file's bare name with no extension included.
+bands, only = ({x.strip() for x in os.environ[k].split(',') if x.strip()} for k in ('BANDS', 'ONLY'))
+def sent(anchor, header):
+    band = re.search(r'(?:·|\|)\s*(Critical|Warning|Missing\stest|Nit|Suggestion|Test)\s*$', header)
+    return not (bands or only) or anchor in only or bool(band and band[1] in bands)
+def references(path):
+    """Every (path, first line, last line) the post names, and the text it sends."""
+    refs, text, fence, keep, first = [], [os.environ['HEARD_TEXT']], False, False, True
+    for l in open(path, errors='replace').read().split('\n'):
+        if re.match(r'\s*(```|~~~)', l):
+            fence = not fence
+        if not fence and l.startswith('## '):
+            first, keep = False, bool(re.match(r'## Body\b', l))
+            m = re.match(r'## (?!SKIP )(\S+?):(\d+)(?:-(\d+))?(?:\s|$)', l)
+            if m and sent(f'{m[1]}:{m[2]}' + (f'-{m[3]}' if m[3] else ''), l):
+                refs.append((m[1], int(m[2]), int(m[3] or m[2])))
+                keep = True
+        elif keep or (first and l.startswith('Verdict:')):
+            text.append(l)
+    text = '\n'.join(text)
+    refs += [(m[1], int(m[2]), int(m[3] or m[2])) for m in
+             re.finditer(r'/blob/[^/\s]+/([^)#?\s]+)(?:\?[^#\s)]*)?#L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?', text)]
+    refs += [('#diff-' + m[1], int(m[2]), int(m[3] or m[2])) for m in
+             re.finditer(r'#diff-([0-9a-f]{64})[RL](\d+)(?:-[RL](\d+))?', text)]
+    refs += [(m[1], int(m[2]), int(m[3] or m[2])) for m in
+             re.finditer(r'(?<![\w./-])([\w./-]+\.\w+):(\d+)(?:-(\d+))?', text)]
+    return refs, text
+def named_bare(text, f):
+    """A bare '<file>:<line>' of f, by its last path part, extension or none."""
+    b = re.escape(os.path.basename(norm(f)))
+    return [(m[1], int(m[2]), int(m[3] or m[2])) for m in
+            re.finditer(r'(?<![\w./-])((?:[\w./-]*/)?' + b + r'):(\d+)(?:-(\d+))?', text)]
+def norm(p):
+    return os.path.normpath(p).lstrip('/')
+def names(ref, f, n):
+    """'at' where a reference's range holds file f's line n, 'near' within 3 lines of it, as the claims lock
+    allows a writer, else None."""
+    p, a, z = ref
+    f = norm(f)
+    if p.startswith('#diff-'):
+        same = p[6:] == hashlib.sha256(f.encode()).hexdigest()
+    else:
+        p = norm(p)
+        same = p == f or p.endswith('/' + f) or f.endswith('/' + p)
+    return None if not same else 'at' if a <= n <= z else 'near' if a - 3 <= n <= z + 3 else None
+def acknowledged(path):
+    """Each '<!-- disclosure-heard: <file>:<line> -->' above the first section: the user's word that what lands
+    near that flagged line is another finding. It never clears a reference whose range holds the line."""
+    out = set()
+    for l in open(path, errors='replace').read().split('\n'):
+        if l.startswith('## '):
+            break
+        if m := re.match(r'\s*<!--\s*disclosure-heard:\s*(\S+):(\d+)\s*-->\s*$', l):
+            out.add((norm(m[1]), int(m[2])))
+    return out
+flag = []
 def load(f):
     try:
         with open(f) as fh: return json.load(fh), None
@@ -330,15 +404,28 @@ if sys.argv[1]:
     listed = rec.get('disclosures') if isinstance(rec, dict) else None
     if err: bad.append(err)
     elif not isinstance(listed, list): bad.append(f'{sys.argv[1]} holds no "disclosures" list')
+    elif listed and not in_review and heard: flag += [(sys.argv[1], x) for x in listed]
     elif listed and not in_review: bad.append(f'{sys.argv[1]} lists {len(listed)} disclosure(s)')
 for f in sys.argv[2:]:
     rec, err = load(f)
     if err: bad.append(err)
+    elif flagged(rec) and not in_review and heard: flag += [(f, x) for x in findings(rec)]
     elif flagged(rec) and not in_review: bad.append(f'{f} carries "disclosure": true')
+if flag and not bad:
+    (refs, text), acks = references(draft), acknowledged(draft)
+    for f, x in flag:
+        file, line = (x.get('file'), x.get('line')) if isinstance(x, dict) else (None, None)
+        if not isinstance(file, str) or not file or type(line) is not int:
+            bad.append(f'{f} flags a disclosure with no file and line to check the draft against')
+            continue
+        hits = {names(r, file, line) for r in refs + named_bare(text, file)}
+        if 'at' in hits or ('near' in hits and (norm(file), line) not in acks):
+            bad.append(f'the draft posts {file}:{line}, which {f} flags as a disclosure')
 if bad:
     sys.exit('; '.join(bad))
 PY
-) || die "refused, the round's record holds a disclosure or cannot be read: $why. A disclosure goes to the user, per Invariant 6 of skills/core.md. Nothing was posted."
+) || { [ "$HEARD" = 1 ] && die "refused, the draft posts a disclosed finding or a record cannot be checked: $why. Nothing was posted."
+       die "refused, the round's record holds a disclosure or cannot be read: $why. A disclosure goes to the user, per Invariant 6 of skills/core.md. Nothing was posted."; }
 fi
 # A round posts with --args, per the head check of Handover in skills/review.md, and takes the candidates/ lock and
 # the prose lock below; a draft posted without one takes the disclosure, symlink and head locks alone.

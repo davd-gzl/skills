@@ -557,7 +557,7 @@ main().catch(e => { process.stderr.write(String((e && e.stack) || e)); process.e
 _PLANS = {}
 
 
-def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None, guarantees=()):
+def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None, guarantees=(), candidates=None):
     """Return the packing, judge counts and resolved stage targets.
 
     The finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
@@ -579,6 +579,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
             **({'catalog': '/plan/catalog.md'} if catalog else {}), **({'topics': texts} if texts else {}),
             **({'topic_groups': [{'group': g['group'], 'topics': [texts[i] for i in g['topics']]} for g in groups]} if groups else {})}
     if guarantees: args['guarantees'] = guarantees
+    if candidates is not None: args['plan_candidates'] = candidates
     key = json.dumps(args, sort_keys=True)
     if key not in _PLANS:
         r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js'),
@@ -753,6 +754,13 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # either way, to the cap's count where each carries the cap, more where each carries just over half the target.
     tcap = capn(v.get('budget_candidates_target'))
     gcap, ccap = (min(c, tcap) if c and tcap else c or tcap for c in (gcap, ccap))
+    # verifier.budget_score replaces the candidate caps and their target, as the runner's batches() does: the plan's
+    # candidates carry no effort, so each weighs 2 and a judge holds half the score; the critical score follows the
+    # general one while null, as the runner's does. Shared setups weigh 2, 1, 1 …, so one judge runs at most score - 1.
+    sg = capn(v.get('budget_score')); sc = capn(v.get('budget_score_critical')) or sg
+    if sg: gcap = max(1, sg // 2)
+    if sc: ccap = max(1, sc // 2)
+    if sg or sc: jcap = max(1, max(sg or 0, sc or 0) - 1)
     crit, seconds = critical
     planned = max(1, bundles - seconds)
     nc = round(n * min(1.0, crit / planned)); ng = n - nc

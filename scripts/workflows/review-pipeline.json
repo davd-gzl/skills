@@ -10,6 +10,8 @@
   "verifier.budget_lines_critical": "verifier.budget_lines for a critical bundle's judges, the general key while null",
   "verifier.budget_candidates_critical": "verifier.budget_candidates for a critical bundle's judges, two by judgment, under the measured three, since a critical zone's judges take smaller budgets; read the same way, the general key while null, and the consumer's workspace.json review_budget_candidates_critical replaces it",
   "verifier.budget_candidates_target": "the count a judge's batch aims at under either cap, null for none: a batch closes before a file that would take it past this count, a file's own candidates staying together up to the cap; set it below a cap so more judges run at once while no file splits under the cap, and the consumer's workspace.json review_budget_candidates_target replaces it",
+  "verifier.budget_score": "the verify work one judge takes, null for the candidate caps: each candidate its finder's effort, 1 to 3, 2 where none, one less where it shares a setup key already in the batch; re-cut a round's saved candidates under it with args.plan_candidates, and measure judge-minutes per verdict against batch weight; the consumer's workspace.json review_budget_score replaces it",
+  "verifier.budget_score_critical": "verifier.budget_score for a critical bundle's judges, the general key while null; workspace.json review_budget_score_critical replaces it",
   "verifier.effort_critical": "the effort of a critical bundle's judges: how often the second judge disagrees, and how each disagreement settles"
  },
  "planner": {
@@ -64,7 +66,9 @@
   "budget_candidates": 3,
   "budget_lines_critical": null,
   "budget_candidates_critical": 2,
-  "budget_candidates_target": null
+  "budget_candidates_target": null,
+  "budget_score": null,
+  "budget_score_critical": null
  },
  "_baseline": {
   "measured_on": "a deep round of this runner, 2026-12-06, on a 308-line diff: a finder at xhigh, 66k output at 129k context per turn over 38 turns, the five finders alike whatever the diff size; the planner over nine plan-only runs, 13 turns at 94k and 20k output, medians; a judge, 23 turns at 57k, since no batch judge has been measured under the bundle shape; the rest per agent as the keys below carry them",

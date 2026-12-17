@@ -59,8 +59,10 @@ def main():
         m = re.match(r'^##+\s+(.*)', line)
         if m:
             cur = re.split(r'\s+\[', m.group(1).strip(), maxsplit=1)[0]
-        elif cur and line.strip() and cur not in bands:
-            o = re.match(r'(?:Related )?(Critical|Nit|Suggestion|Missing test|Test)\b', line.strip())
+        elif cur and line.strip().lstrip('>').strip() and cur not in bands:
+            # The band opens the header fold's summary, or, on a draft written before the fold, the first sentence.
+            o = re.match(r'(?:>\s*<details><summary>)?(?:Related )?(Critical|Nit|Suggestion|Refactor|Missing test|Test)\b',
+                         line.strip())
             bands[cur] = o.group(1) if o else 'Warning'
         for u in URL.finditer(line):
             sections[int(u.group(4))] = (cur or '?', u.group(1), u.group(2), int(u.group(3)))

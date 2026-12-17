@@ -14,6 +14,12 @@ A zero TTL never expires.
 Nit: the message names the wrong rule.
 
 ## a.go:3 [posted](https://github.com/o/r/pull/1#discussion_r13)
+> <details><summary>Suggestion - Related · CONFIRMED: Opus 5.5</summary>
+>
+> - Opus 5.5: the last entry never prints.
+>
+> </details>
+
 The loop skips the last entry.
 
 ## a.go:4 [posted](https://github.com/o/r/pull/1#discussion_r14)
@@ -50,7 +56,7 @@ class Outcomes(unittest.TestCase):
             '| --- | --- | --- | --- | --- |',
             '| a.go:1 | Warning | resolved, changed | 1 | yes |',
             '| a.go:2 | Nit | resolved | 0 | no |',
-            '| a.go:3 | Warning | changed | 0 | no |',
+            '| a.go:3 | Suggestion | changed | 0 | no |',
             '| a.go:4 | Warning | open | 1 | no |',
             '| a.go:5 | Warning | gone | | |',
         ])

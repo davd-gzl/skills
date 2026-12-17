@@ -251,6 +251,14 @@ class WeakClaims(unittest.TestCase):
         self.assertIn("The line is wrong.", selected.stdout)
         self.assertNotIn("Pending check.", selected.stdout)
 
+    def test_a_refactor_is_listed_by_its_band_and_its_first_sentence_under_the_fold(self):
+        fold = "> <details><summary>Refactor · CONFIRMED: Opus 5.5</summary>\n>\n> - Opus 5.5: same output.\n>\n> </details>\n\n"
+        sections = self.INLINE + f"\n## a.go:40 [gh](https://x) · Refactor\n{fold}The loop fits in one call.\n"
+        sections += f"\n## SKIP a.go:50 [gh](https://x) · Nit\n{fold}Already raised: https://github.com/o/r/pull/1#discussion_r99\n"
+        listed = bare(sections, self.CLAIMS, ("--list",))
+        self.assertRegex(listed.stdout, r"Refactor\s+a\.go:40\s+The loop fits in one call\.")
+        self.assertRegex(listed.stdout, r"SKIP\s+a\.go:50\s+Already raised: https://github\.com/o/r/pull/1#discussion_r99")
+
     def test_a_section_only_or_band_holds_back_is_not_checked(self):
         sections = self.INLINE + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
         for args in (('--only', 'a.go:1'), ('--band', 'Warning')):

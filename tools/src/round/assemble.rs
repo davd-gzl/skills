@@ -22,7 +22,7 @@ use super::{count_lines, options, USAGE};
 const NEAR: usize = 5;
 
 /// The bands in the order the draft posts them, `skills/review-comment.md`.
-const BAND_ORDER: [&str; 5] = ["Critical", "Warning", "Missing test", "Nit", "Suggestion"];
+const BAND_ORDER: [&str; 6] = ["Critical", "Warning", "Missing test", "Nit", "Suggestion", "Refactor"];
 
 /// One candidate a finder returned, merged with any other at the same line.
 #[derive(Debug, Clone)]

@@ -15,6 +15,21 @@ class Skip(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             pc.check_one(f.name)
         return out.getvalue()
+    def test_a_finding_opening_on_an_edit_is_flagged_with_or_without_a_band_in_front(self):
+        for sentence in ('Rename the loop variable to match the index.', 'Nit: rename the loop variable to match it.',
+                         'Nit: rename ctx to c.', 'Suggestion: move validation into the handler.'):
+            text = f"# Review\n\n## Body\n\n## a.go:1 [gh](https://x) · Nit\n{sentence}\n"
+            self.assertIn('an edit named in prose', self.hits(text), sentence)
+        for sentence in ('The loop variable renames the index.', 'Return values from `Get` drop the error.',
+                         'Use of `ttl` shadows the package import.', 'Keep-alive pings stop after the first reconnect.',
+                         'Export of the counter races with the reset.'):
+            text = f"# Review\n\n## Body\n\n## a.go:1 [gh](https://x) · Nit\n{sentence}\n"
+            self.assertNotIn('an edit named in prose', self.hits(text), sentence)
+    def test_a_number_in_the_header_fold_needs_no_command_and_one_below_it_does(self):
+        fold = "> <details><summary>Nit · CONFIRMED: Opus 5.5</summary>\n>\n> - Opus 5.5: 4096 bytes held.\n>\n> </details>\n\n"
+        text = f"# Review\n\n## Body\n\n## a.go:1 [gh](https://x) · Nit\n{fold}The cap is never read.\n"
+        self.assertNotIn('a number in a posted finding', self.hits(text))
+        self.assertIn('a number in a posted finding', self.hits(text.replace('never read.', 'read 4096 times.')))
     def test_not_posted_is_not_a_sentence_of_a_skip_section(self):
         self.assertNotIn('visible sentences in one section', self.hits(draft('SKIP a.go:1')))
     def test_a_row_the_draft_acknowledges_is_counted_apart_and_the_draft_reads_clean(self):

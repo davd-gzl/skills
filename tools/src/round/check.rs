@@ -56,7 +56,7 @@ fn check_text(name: &str, text: &str, draft: bool) -> Vec<Hit> {
     // section is invisible to every selection flag and posting means editing the draft by hand.
     // post-review.sh appends ` [posted](<url>)` after the tag once the section is up, so the tag may
     // sit before that link rather than at the very end.
-    let band = Regex::new(r"(·|\|)\s*(Critical|Warning|Missing test|Nit|Suggestion|Test)\s*(\[posted\]\([^)]*\)\s*)?$").unwrap();
+    let band = Regex::new(r"(·|\|)\s*(Critical|Warning|Missing test|Nit|Suggestion|Refactor|Test)\s*(\[posted\]\([^)]*\)\s*)?$").unwrap();
     let question = Regex::new(r"\?\s*$").unwrap();
     // What the author reads never names CI, a flake or a rebase: the red job speaks for itself and
     // the base is the author's to merge, per *Body rules* in review-comment.md.

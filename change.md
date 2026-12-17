@@ -167,8 +167,8 @@ returning findings and editing nothing: it stands for step 6's newcomer read,
 step 8's passes, step 9's cleanup, step 10's round and the `/simplify` run of
 *Editing this corpus* in `skills/authoring.md`, and it is the closing pass. Each finding
 this session confirms is applied with its guard mutated, and the fix is
-presented once they are. A change moving what an agent may push, post or delete
-unasked still takes that section's second fresh pass. A hotfix goes up on
+presented once they are. Permission changes still take the review required
+by *Editing this corpus* in `skills/authoring.md`. A hotfix goes up on
 `push`, or on a standing word, and merges on the user's own `merge`: `fix quick`
 lands it only after step 10's round, which its conditions read. A step this
 form folds runs in full when the user asks for it.
@@ -413,9 +413,10 @@ file reads.
    the command and its hits written into `plan.md`. Each line the diff adds is
    read against the lead of the section it sits under, since the loop reads
    only the diff.
-9. **Simplify, once a pull request, before it leaves draft or merges, or when
-   the user asks.** No push before that runs it. Run the harness simplification
-   pass, `/simplify` with the worktree's absolute path in its argument, over
+9. **Simplify once per fix before step 10.** Reuse that pass for an unchanged
+   diff at push, ready and merge unless the user requests another pass.
+   Use `git add -N` on each new file in the change before saving the patch
+   or checking coverage. Run `/simplify` with the worktree's absolute path over
    the whole branch's diff: reuse, fewer lines for the same behaviour, a value
    computed once. A hunk that undoes a step 6 rewrite is reverted, whichever
    finding made it. A subagent running the fix calls `/simplify` itself and
@@ -429,10 +430,9 @@ file reads.
    mutation of the code it covers turns it red, run per step 7; drop the rest.
    Apply what holds, re-run the checks, and report the behaviour unchanged only
    from the suite and the issue's repro run after the pass, never from a read
-   of the diff. The pass runs unasked, its trigger every fix handed back and
-   not only a change's end: a turn reporting a behaviour change done runs it
-   before reporting. Step 10's round reads the diff it leaves, so what the pass
-   changed reopens step 8 only through a finding of that round.
+   of the diff. Keep the agreed design. Before applying a suggestion that
+   changes it, ask under Invariant 16 of `skills/core.md`. Step 10 reads the
+   resulting diff. Only a finding there reopens step 8 for this cleanup.
 10. **After the simplify pass, run a `review wide` round over the fix's own
     diff, unasked, never over the branch's or the feature's.** The base
     worktree sits at step 4's snapshot and the head at `./scripts/snapshot
@@ -451,8 +451,10 @@ file reads.
     report, run `./scripts/dropped-findings.py --worktree <worktree> <each
     round's claims.md> <plan.md>`; on exit 1, apply each `claims.md` row it
     prints or cite its `file:line` in a numbered open call, and where it
-    prints a `plan.md` line, a simplify pass no `/simplify` call on that
-    worktree backs, run step 9 once, then run the script again. Exit 2 for want of a
+    prints a `plan.md` line, verify which cleanup ran. Record a fresh
+    agent's cleanup with its report and the diff it covered. Only claim
+    `/simplify` for an actual invocation. If no valid pass covers the
+    change, run step 9 once. Recheck the report. Exit 2 for want of a
     session id, a harness that sets none, leaves the pass unchecked: name it so
     in the report.
 12. **Keep the worktree.** It carries review feedback, rebases and follow-up

@@ -121,7 +121,8 @@ when a second judge runs. Its keys:
   verify work its candidates carry, each its finder's `effort`, 1 to 3, 2
   where none is given, one less where it `shares` a setup key with a
   candidate already in the batch. `workspace.json` sets it as
-  `review_budget_score`.
+  `review_budget_score`, a number or a map from the judges' model id to
+  one, `default` for any other model.
 - The `_critical` form of each, and `effort_critical` beside `effort`, for a
   hot bundle's judges.
 

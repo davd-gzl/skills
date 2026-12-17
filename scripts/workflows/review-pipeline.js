@@ -470,8 +470,6 @@ const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group
 const reportedBundleSize = Math.max(...BUNDLES.map(b => Math.max(b.line_limit, b.code_lines)))
 log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${reportedBundleSize} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
 
-// Finders rate each candidate's verify work only where a score budget batches the judges on it.
-const SCORED = () => { const v = (A.stages && A.stages.verifier) || {}; return !!(v.budget_score || v.budget_score_critical) }
 const CANDIDATE = {
   type: 'object',
   properties: {
@@ -493,7 +491,7 @@ const CANDIDATE = {
     effort: { type: 'integer', enum: [1, 2, 3], description: 'the work verify_by takes: 1 a code read or a one-line test, 2 a targeted test, 3 a build, an integration repro or a trace across files' },
     shares: { type: 'string', description: 'a short key shared by candidates whose checks stand on the same setup, harness, state or repro; empty when none' },
   },
-  required: ['file', 'line', 'angle', 'summary', 'quote', 'mechanism', 'trigger', 'verify_by', 'band', ...(SCORED() ? ['effort'] : [])],
+  required: ['file', 'line', 'angle', 'summary', 'quote', 'mechanism', 'trigger', 'verify_by', 'band', 'effort'],
 }
 // unfinished: each part of the finder's work it did not finish, an angle over its files or a bound, which the round
 // note names for the next round.
@@ -628,7 +626,7 @@ ${sourceReviewContext([...files, ...checks.flatMap(g => g.files)])}`
   return `${common('finder', { who: `find-${f.job}`, words })}
 You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another finder reads' : `${others} other finders read`} these files: walk them whole on your own framing.` : ''} What you are handed:
 ${handed}
-Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it${SCORED() ? ', then its effort and shares as the schema describes them' : ''}. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
+Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it, then its effort and shares as the schema describes them. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
 A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. List every new bound you verify under bounds, even if it was absent from the plan or also appears under dropped. Give its file, line, exact property in guards, and the evidence in settled_by. Follow the disclosure rules for protected details.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.

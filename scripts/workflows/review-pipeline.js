@@ -781,6 +781,7 @@ const DISK_MB = 1024
 // judgeOnce passes it only to a judge whose answer at retry - 1 named the DISK_MB floor.
 const DISK = (what, retry) => `${retry ? `Disk retry ${retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
+const diskWhy = said => `the judge found the disk under the ${DISK_MB} MB floor, ${String(said).trim()}`
 let DISK_LOW = ''
 const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a change and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
@@ -863,7 +864,7 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
     const c = cs.find(c => c.index === v.index)
     if (v.disclosure === true) DISCLOSED.push({ file: c ? c.file : v.file, line: c ? c.line : v.line, by: label })
     if (!c) return null
-    if (diskLow(said)) return unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${String(said).trim()}`)
+    if (diskLow(said)) return unrun(c, diskWhy(said))
     const bare = v.state === 'REFUTED' && !String(v.refuted_by || '').trim() && !String(v.head || '').trim()
     if (bare) log(`${label}: REFUTED #${c.index} quotes no check output and no disproving line, so it ships UNVERIFIED`)
     return { ...v, ...(bare ? { state: 'UNVERIFIED' } : {}), evidence: evidenceOf(v), file: c.file, line: c.line, angle: c.angle, index: c.index, finder_summary: c.summary, by: (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle) }
@@ -886,7 +887,7 @@ const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The 
 // continuation, and again while each continuation settles at least one, then ships unrun. A disk under the floor stops
 // every later judge.
 async function judgeGroup(cs, tag) {
-  if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}`))); return }
+  if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, diskWhy(DISK_LOW)))); return }
   GROUP_SIZES.push(cs.length)
   // The label names the batch's first file, how many more it spans and who raised its candidates:
   // judge:a.go:B-reach+bounds for one finder's candidates on one file, judge:a.go+2:5 for five over three files.
@@ -954,7 +955,7 @@ async function judgeGroup(cs, tag) {
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
     log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
   }
-  VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
+  VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? diskWhy(DISK_LOW) : 'the judge returned no verdict for it')))
 }
 // The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
 // so a judge builds its picture of one part of the change once. A bundle splits only where its candidates' code files

@@ -82,6 +82,8 @@ struct Verdict {
     disclosure: bool,
     /// Whether it is the PLAUSIBLE two judges' unsettled split ships, a state no judge wrote.
     split: bool,
+    /// Whether no judge read it: the runner wrote it unrun, or its judge stopped on a full disk.
+    unrun: bool,
 }
 
 /// One row of the Candidates table, a verdict joined to its candidate or a candidate no
@@ -114,8 +116,6 @@ pub struct Row {
     /// Whether a verdict or a candidate the row joins carries `"disclosure": true`, which the draft
     /// posts only once CONFIRMED.
     pub disclosure: bool,
-    /// Whether its PLAUSIBLE is two judges' unsettled split rather than a judge's own verdict.
-    pub split: bool,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -357,15 +357,18 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 Some(Value::String(s)) => s.trim().parse().ok(),
                 other => other.and_then(Value::as_u64).map(|n| n as usize),
             };
-            // A PLAUSIBLE no judge's reading backs, a runner's unrun row or a judge's disk stop, is
-            // UNVERIFIED: PLAUSIBLE posts, per skills/review-comment.md.
-            let unread = v.get("unrun").and_then(Value::as_bool) == Some(true)
-                || text(v, "tried").trim_start().to_lowercase().starts_with("disk:")
-                || part(&text(v, "evidence"), "tried").to_lowercase().starts_with("disk:");
+            // No judge read a runner's unrun row or a disk stop, the runner's diskLow: a round run
+            // before PLAUSIBLE posted wrote either PLAUSIBLE, which reads UNVERIFIED here.
+            let disk = |s: &str| s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("disk:"));
+            let evidence = text(v, "evidence");
+            let unrun = v.get("unrun").and_then(Value::as_bool) == Some(true)
+                || disk(&text(v, "tried"))
+                || disk(&evidence)
+                || disk(part(&evidence, "tried"));
             let state = text(v, "state");
             let verdict = Verdict {
                 index,
-                state: if state == "PLAUSIBLE" && unread { "UNVERIFIED".to_string() } else { state },
+                state: if state == "PLAUSIBLE" && unrun { "UNVERIFIED".to_string() } else { state },
                 band: text(v, "band"),
                 file: text(v, "file"),
                 line: number(v, "line"),
@@ -383,6 +386,7 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 judges: (1, 1),
                 disclosure: discloses(v),
                 split: false,
+                unrun,
             };
             if verdict.file.is_empty() {
                 eprintln!("warning: {path}: a verdict names no file, so it is skipped");
@@ -609,9 +613,9 @@ fn taken_at(taken: &[bool], c: &Candidate, cands: &[Candidate]) -> bool {
 }
 
 /// Every row of the table: a row per verdict, its Check the one the judge ran, else the one the
-/// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED with
-/// its check still to run for a Critical or a Warning, except one
-/// grouped with a judged candidate, which joins that row's angle. Numbered by the verdict's index
+/// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED whatever
+/// its band, its check still to run, except one grouped with a judged candidate, which joins that
+/// row's angle. Numbered by the verdict's index
 /// where the runner gave one, the rest after the highest.
 fn rows(
     verdicts: &[Verdict],
@@ -672,10 +676,11 @@ fn rows(
             angle,
             tldr: v.tldr.clone(),
             details: v.details.clone(),
-            unrun: false,
+            unrun: v.unrun,
             mechanism: v.mechanism.clone(),
             base: v.base,
-            held: String::new(),
+            // A split is a state no judge wrote, so no judge's reading backs it to post.
+            held: if v.split { "its two judges split on it".to_string() } else { String::new() },
             downgraded: if bare {
                 "its judge read REFUTED, but quoted neither a disproving line nor a run's head output".to_string()
             } else {
@@ -683,7 +688,6 @@ fn rows(
             },
             found_by: cand.map(|c| c.found_by.clone()).unwrap_or_default(),
             disclosure: v.disclosure || cand.is_some_and(|c| c.disclosure),
-            split: v.split,
         });
     }
     for (i, c) in cands.iter().enumerate() {
@@ -731,7 +735,6 @@ fn rows(
             downgraded: String::new(),
             found_by: c.found_by.clone(),
             disclosure: c.disclosure,
-            split: false,
         });
     }
     number_rows(&mut out);
@@ -776,7 +779,6 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
             held: String::new(),
             downgraded: String::new(),
             disclosure: v.disclosure,
-            split: false,
         });
     }
     out
@@ -1033,9 +1035,8 @@ fn block_skips(block: &[&Row]) -> bool {
 fn skip_reason(row: &Row) -> &str {
     if !row.held.is_empty() {
         &row.held
-    } else if row.state == "UNVERIFIED" || (row.state == "PLAUSIBLE" && row.split) {
-        // A judge's own PLAUSIBLE posts, its fold naming it, per skills/review-comment.md; one two
-        // judges split on carries no judge's reading to post.
+    } else if row.state == "UNVERIFIED" {
+        // A judge's own PLAUSIBLE posts, its fold naming it, per skills/review-comment.md.
         "the check is still needed to settle this finding"
     } else if pending_comparison(row).is_some() {
         "the head and base comparison is incomplete"
@@ -2904,7 +2905,6 @@ mod tests {
             downgraded: String::new(),
             found_by: String::new(),
             disclosure: false,
-            split: false,
         };
         let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
         let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));

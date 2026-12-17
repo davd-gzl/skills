@@ -201,7 +201,7 @@ rows = [(s, p, int(l)) for s, p, l in re.findall(r'^### \d+ · [^·]* · ([A-Z]+
                                                               if os.path.isfile(f)), re.M)]
 digest = {hashlib.sha256(p.encode()).hexdigest(): p for _, p, _ in rows}
 refs, body, fence, in_body = [], [], False, False
-fold, cur, seek = {}, None, False  # each inline section's header fold summary, by its index in refs
+fold, cur = {}, None  # each inline section's header fold summary, by its index in refs
 for line in open(sys.argv[1], errors='replace').read().split('\n'):
     if re.match(r'\s*(```|~~~)', line):
         fence = not fence
@@ -212,13 +212,12 @@ for line in open(sys.argv[1], errors='replace').read().split('\n'):
         cur = None
         if m and sent(anchor, line):
             refs.append((f'## {anchor}', m[1], int(m[2]), int(m[3] or m[2])))
-            cur, seek = len(refs) - 1, True
+            cur = len(refs) - 1
             fold[cur] = ''
-    elif cur is not None and seek and line.strip():
+    elif cur is not None and line.strip():
         # The fold is the section's first line, never one further down or inside a fence.
-        seek = False
         s = None if fence else re.match(r'>\s*<details><summary>(.*?)</summary>', line)
-        fold[cur] = s[1] if s else ''
+        fold[cur], cur = (s[1] if s else ''), None
     elif in_body and not (os.environ['IN_REVIEW'] and re.match(r'[-*]\s+(\*\*)?Related( \(follow-up\))?( [a-z]+)?:', line)):
         body.append(line)
 body = '\n'.join(body)

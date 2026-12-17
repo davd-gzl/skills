@@ -64,7 +64,7 @@ class SkippedOutsideTheDiff(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("a Body bullet opens on SKIP", out.stderr)
 
-def marker(models_json, *flags, ok=True, writer=None, header="claude-opus-5-5, standard review"):
+def marker(models_json, *flags, ok=True, writer=None, header="claude-opus-5-5, standard review", runs=""):
     d = pathlib.Path(tempfile.mkdtemp())
     (d / 'bin').mkdir()
     gh = d / 'bin' / 'gh'
@@ -72,7 +72,7 @@ def marker(models_json, *flags, ok=True, writer=None, header="claude-opus-5-5, s
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
     draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n"
-                     f"Model: {header}\nCommit: abc1234\n\n"
+                     f"Model: {header}\nCommit: abc1234\n\n{runs}"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
     if models_json is not None: (rnd / 'models.json').write_text(models_json)
     if writer is not None: (rnd / 'draft.metrics.json').write_text(writer)
@@ -103,6 +103,28 @@ class MarkerModels(unittest.TestCase):
 
     def test_an_unrecorded_effort_keeps_the_full_model_name(self):
         self.assertIn('> AI review, GPT-6.2 Sol, reviewed at ', marker(None, header='GPT-6.2 Sol'))
+
+    def test_the_finders_and_judges_fold_under_the_marker_with_local_links_dropped(self):
+        runs = ("### Finders and judges\n\n**Round 1, at abc1234**\n\n| # | Judge | Result |\n| --- | --- | --- |\n"
+                "| 1 | Opus 5.5 | [1 confirmed](verdicts/j.json) |\n\n")
+        out = marker(None, runs=runs, ok=False).stdout
+        self.assertIn('> <details><summary>AI review, claude-opus-5-5, reviewed at <a href="https://github.com/o/r/pull/1/commits/', out)
+        self.assertIn('<a href="https://github.com/o/skills">skills</a>', out)
+        self.assertIn('</summary>\n  | >\n  | > **Round 1, at abc1234**\n', out)
+        self.assertIn('  | > | 1 | Opus 5.5 | 1 confirmed |\n  | >\n  | > </details>\n', out)
+        self.assertNotIn('verdicts/j.json', out)
+        self.assertNotIn('linked repo o/skills"', out)
+        self.assertIn('> AI review, claude-opus-5-5, reviewed at ', marker(None))
+
+    def test_the_fold_leaves_fences_code_spans_images_and_parenthesised_urls_intact(self):
+        fold = ROOT / 'scripts' / 'marker-fold.py'
+        d = pathlib.Path(tempfile.mkdtemp()) / 'comment_m.md'
+        d.write_text("# t\n```\n### Finders\n```\n### Finders and judges\n\n"
+                     "| 1 | `[c](d)` ![i](p.png) [x](g(1).json) [w](https://w/Foo_(bar)) |\n\n## a.go:1\n")
+        out = subprocess.run(['python3', '-I', str(fold), str(d), '8', '> AI review, [wiki](https://w/A_(b)) · Status: X'],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(out, '> <details><summary>AI review, <a href="https://w/A_(b)">wiki</a> · Status: X</summary>\n>\n'
+                              '> | 1 | `[c](d)` ![i](p.png) x [w](https://w/Foo_(bar)) |\n>\n> </details>\n')
 
     def test_missing_attribution_holds_the_marker(self):
         out = marker(None, header='Codex, heavy review', ok=False)

@@ -455,6 +455,8 @@ if [ $AS_AI = 1 ]; then
   for l in "${LINKS[@]}"; do MARKER+=" · [${l%%=*}](${l#*=})"; done
   MARKER+=" · Status: $VERDICT"
   [ -z "$WORDS" ] || MARKER+=" · $WORDS"
+  # The draft's finders and judges fold under the marker, as each inline comment folds its judges.
+  MARKER=$(python3 -I "$HERE/marker-fold.py" "$DRAFT" "$FIRST" "$MARKER") || die "could not fold the finders and judges under the marker"
   BODY="$MARKER"
   [ -z "$PREFACE" ] || BODY="$PREFACE"$'\n\n'"$BODY"
   [ -z "$BODY_SECTION" ] || BODY+=$'\n\n'"$BODY_SECTION"
@@ -562,7 +564,7 @@ OUT="$BODY"$'\n'
 for ((i = 0; i < NC; i++)); do OUT+="${C_BODY[i]}"$'\n'; done
 # A public target gets the scan a push to a public repository gets, over every text this run sends.
 printf '%s' "$OUT" | WORKSPACE_ROOT=$ROOT "$HERE/scrub-text" "$REPO" || die "Nothing was posted."
-for r in $(printf '%s' "$OUT" | grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/[^/ )]+/[^/ )#?]+' | sed -E 's#https://[^/]+/##' | sort -u); do
+for r in $(printf '%s' "$OUT" | grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/[^/ )"<]+/[^/ )#?"<]+' | sed -E 's#https://[^/]+/##' | sort -u); do
   [ "$r" != "$REPO" ] || continue
   vis=$(gh repo view "$r" --json visibility --jq .visibility 2>/dev/null || echo unknown)
   case "$vis" in

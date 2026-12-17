@@ -208,6 +208,8 @@ def turn_text(transcript, read=None):
 # a later `/ws:review` of that target without `ai`, per skills/commands/ws/review.md: a post-review.sh call needs
 # `post`, or that word for a draft of such a target's latest round.
 POST_REVIEW_VALUES = {'--args', '--band', '--only', '--preface', '--words', '--link', '--event'}
+# review-start.sh's own options that take a value, read past before its words, as the script reads them.
+REVIEW_START_VALUES = {'--model', '--profile', '--guarantees', '--expect-head', '--base', '--output-root'}
 # Read as review-start.sh reads a target, so every review it runs is seen: a URL anywhere in the word, or the short form.
 REVIEW_TARGET = re.compile(r'(?i)github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)|^([\w.-]+)/([\w.-]+)#(\d+)$')
 # Read as post-review.sh reads line 1, the last link on it.
@@ -230,12 +232,12 @@ def _stamp(e):
 
 def _review_words(words):
     """The leading flags of a review's words, lowercased, and the target the first other word names, else ''."""
-    led = _leading('review', words)
-    return led, _target(words[len(led)].strip('\'"')) if len(words) > len(led) else ''
+    led, n = _lead('review', words)
+    return led, _target(words[n].strip('\'"')) if len(words) > n else ''
 
 
 def _review_start_targets(cmd):
-    """The targets a command runs `review-start.sh [--model <m>] <flags with ai> <target>` on, a round it starts: no
+    """The targets a command runs `review-start.sh [<option> <value>]... <flags with ai> <target>` on, a round it starts: no
     --help, no `plan`, and the target its last word, as the script reads it. A line only naming the script holds none."""
     found = []
     for part in re.split(r'&&|\|\||[;|\n]', _strip_heredocs(cmd).replace('\\\n', ' ')):
@@ -247,10 +249,18 @@ def _review_start_targets(cmd):
         if not t or os.path.basename(t[0]) != 'review-start.sh':
             continue
         words = t[1:]
-        while words[:1] in (['--model'], ['--past-ceiling'], ['--design-heard']):
-            words = words[2:] if words[0] == '--model' else words[1:]
-        led, target = _review_words(words)
-        if 'ai' in led and 'plan' not in led and target and len(words) == len(led) + 1:
+        while words:
+            if words[0] in ('--past-ceiling', '--design-heard'):
+                words = words[1:]
+            elif words[0] in REVIEW_START_VALUES and len(words) > 1 and words[1] and not words[1].startswith('-'):
+                words = words[2:]
+            elif words[0] == '--harness' and len(words) > 1 and words[1] in ('opencode', 'claude', 'vibe', 'codex'):
+                words = words[2:]
+            else:
+                break
+        led, n = _lead('review', words, values=False)
+        target = _target(words[n]) if len(words) == n + 1 else ''
+        if 'ai' in led and 'plan' not in led and target:
             found.append(target)
     return found
 
@@ -441,10 +451,14 @@ FLAGS = {
     'push': {'review': set(), 'loop': set(), 'force': {'force'},
              **{w: {w} for w in ('delete', 'close', 'ready')}, 'merge': {'merge', 'ready'}},
     'post': {'ai': {'ai'}, 'all': set()},
-    'review': {'ai': {'post', 'ai'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'light', 'heavy', 'mistral',
-                                                'all', 'plan', 'branch', 'public'), set())},
+    'review': {'ai': {'post', 'ai'}, **dict.fromkeys(('quick', 'lean', 'normal', 'full', 'medium', 'high', 'xhigh', 'tight', 'standard',
+                                                'wide', 'light', 'heavy', 'mistral', 'all', 'plan', 'branch', 'public'), set())},
     'fix': {'ai': {'push', 'post'}, 'quick': {'push', 'post', 'own-merge'}},
 }
+# A leading option that takes one value gives no word, and the gate reads past it and its value before the first flag, as
+# commands/ws/review.md places it: `/ws:review --profile local ai o/r#5` posts. One after a flag, with no value, or with a
+# value read as an option ends the leading arguments.
+VALUE_FLAGS = {'review': {'--profile', '--guarantees'}}
 # own-merge allows a plain `gh pr merge` on a repository the user's login owns and nothing else a merge word allows:
 # no push, no --auto, no --admin, no branch delete. It holds only beside the command's leading arguments listed here.
 PINNED_MERGE_BESIDE = {'fix': {'quick'}}
@@ -456,14 +470,27 @@ def _command(word):
     return word[len(NAMESPACE):] if word.startswith(NAMESPACE) else ''
 
 
+def _lead(name, args, values=True):
+    """A command's leading arguments, lowercased, each one of its FLAGS, up to the first other word, and how many of
+    args they span, each VALUE_FLAGS option before the first flag and its value included; values=False reads none."""
+    led, n = [], 0
+    while n < len(args):
+        a = args[n].lower()
+        if values and not led and a in VALUE_FLAGS.get(name, set()):
+            if n + 1 >= len(args) or args[n + 1].startswith('-'):
+                break
+            n += 2
+        elif a in FLAGS.get(name, {}):
+            led.append(a)
+            n += 1
+        else:
+            break
+    return led, n
+
+
 def _leading(name, args):
     """A command's leading arguments, lowercased, each one of its FLAGS, up to the first other word."""
-    led = []
-    for a in args:
-        if a.lower() not in FLAGS.get(name, {}):
-            break
-        led.append(a.lower())
-    return led
+    return _lead(name, args)[0]
 
 
 def command_words(text):
@@ -475,10 +502,10 @@ def command_words(text):
             name = _command(name)
             if name not in COMMANDS:
                 continue
-            led = _leading(name, args)
+            led, n = _lead(name, args)
             words = set(COMMANDS[name]).union(*(FLAGS[name][a] for a in led))
             # `/ws:fix quick` merges the fix it finishes: beside another argument or a `set` it merges nothing.
-            if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[len(led):len(led) + 1] == ['set']:
+            if set(led) - PINNED_MERGE_BESIDE.get(name, set()) or args[n:n + 1] == ['set']:
                 words -= {'own-merge'}
             given |= words
     return given

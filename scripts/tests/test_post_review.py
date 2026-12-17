@@ -5,7 +5,7 @@ FAKE_GH = """#!/usr/bin/env bash
 # Answers the reads a dry run makes; every write is printed by the script itself.
 case "$*" in
   "api user --jq .login") echo me ;;
-  "api repos/o/r/pulls/1 --jq "*) echo "open false author abc1234" ;;
+  "api repos/o/r/pulls/1 --jq "*) echo "open false author ${GH_PR_HEAD:-abc1234}" ;;
   "api --paginate repos/o/r/pulls/1/reviews --jq "*) [ -z "$GH_PENDING" ] || printf '7\\tR7\\tPENDING\\thttps://x/7\\n' ;;
   "api repos/o/r/pulls/1/reviews/7 --jq .body") ;;
   "api --paginate repos/o/r/pulls/1/reviews/7/comments --jq "*) printf '%s\\n' "$GH_PENDING" ;;
@@ -40,7 +40,7 @@ def dry_run(sections):
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n\n" + sections)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
     return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run'],
@@ -64,17 +64,18 @@ class SkippedOutsideTheDiff(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("a Body bullet opens on SKIP", out.stderr)
 
-def marker(models_json, *flags, ok=True):
+def marker(models_json, *flags, ok=True, writer=None, header="claude-opus-5-5, standard review"):
     d = pathlib.Path(tempfile.mkdtemp())
     (d / 'bin').mkdir()
     gh = d / 'bin' / 'gh'
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. one point\n"
-                     "Model: claude-opus-5-5, standard review\nCommit: abc1234\n\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. one point\n"
+                     f"Model: {header}\nCommit: abc1234\n\n"
                      "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n")
     if models_json is not None: (rnd / 'models.json').write_text(models_json)
+    if writer is not None: (rnd / 'draft.metrics.json').write_text(writer)
     # The marker links the skills repository the workspace's workspace.json names.
     (d / 'workspace.json').write_text('{"skills_repo": "o/skills"}')
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", WORKSPACE_ROOT=str(d))
@@ -86,20 +87,43 @@ def marker(models_json, *flags, ok=True):
     return lines[lines.index('Body:') + 1]
 
 class MarkerModels(unittest.TestCase):
-    """The AI marker names every model a stage ran on, a Vibe stage marked as Mistral's."""
-    def test_the_model_line_names_the_model_without_models_json(self):
-        self.assertIn('> AI review, claude-opus-5-5, standard review,', marker(None))
-    def test_a_vibe_stage_is_named_beside_the_claude_one(self):
-        m = marker('{"find:1": {"model": "mistral-large-4-0", "harness": "vibe"},'
-                   ' "find:2": {"model": "mistral-large-4-0", "harness": "vibe"},'
-                   ' "judge:1": {"model": "claude-opus-5-5", "harness": "claude"}}')
-        self.assertIn('> AI review, mistral-large-4-0 on Mistral Vibe + claude-opus-5-5, standard review,', m)
+    def test_a_legacy_preset_does_not_imply_effort(self):
+        self.assertIn('> AI review, claude-opus-5-5, reviewed at ', marker(None))
+
+    def test_the_draft_writer_record_wins_over_workers_and_header(self):
+        line = marker('{"finder":{"model":"mistral-large-4-0","harness":"vibe"}}',
+                      writer='{"model":"gpt-6.2-sol","harness":"codex","effort":"medium",'
+                             '"effective_effort":"high","phase":"drafting"}')
+        self.assertIn('> AI review, GPT-6.2 Sol · high effort, reviewed at ', line)
+
+    def test_a_manual_draft_uses_its_recorded_model_and_effort(self):
+        line = marker('{"finder":{"model":"mistral-large-4-0","harness":"vibe"}}',
+                      header='GPT-6.2 Sol · high effort')
+        self.assertIn('> AI review, GPT-6.2 Sol · high effort, reviewed at ', line)
+
+    def test_an_unrecorded_effort_keeps_the_full_model_name(self):
+        self.assertIn('> AI review, GPT-6.2 Sol, reviewed at ', marker(None, header='GPT-6.2 Sol'))
+
+    def test_missing_attribution_holds_the_marker(self):
+        out = marker(None, header='Codex, heavy review', ok=False)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn('no recorded model for the review byline', out.stderr)
+
+    def test_legacy_worker_records_keep_actual_effort_without_the_harness(self):
+        line = marker('{"find:1":{"model":"mistral-large-4-0","harness":"vibe","variant":"low"},'
+                      '"find:2":{"model":"mistral-large-4-0","harness":"vibe","variant":"low"},'
+                      '"judge:1":{"model":"gpt-6.2-sol","harness":"codex","effective_effort":"high"},'
+                      '"judge:2":{"model":"discard","status":"failed"}}')
+        self.assertIn('> AI review, mistral-large-4-0 · low effort + GPT-6.2 Sol · high effort, reviewed at ', line)
+
     def test_a_models_json_of_another_shape_holds_the_post(self):
         out = marker('[]', ok=False)
         self.assertEqual(out.returncode, 1)
-        self.assertIn('not a JSON object of stages', out.stderr)
-    def test_no_model_leaves_models_json_unread(self):
-        self.assertIn('> AI review, standard review,', marker('{bad', '--no-model'))
+        self.assertIn('models.json is not a JSON object', out.stderr)
+
+    def test_no_model_skips_telemetry_and_hides_the_byline(self):
+        self.assertIn('> AI review, reviewed at ', marker('{bad', '--no-model', writer='{bad'))
+
 
 FAKE_GH_POST = """#!/usr/bin/env bash
 # A real post: the review comes back as id 5, and its comments list three on a.go:1, the first an
@@ -127,7 +151,7 @@ class SameLinePosted(unittest.TestCase):
         gh.write_text(FAKE_GH_POST); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
         rnd = d / '1-abc1234'; rnd.mkdir()
         draft = rnd / 'comment_m.md'
-        draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. two points\n\n"
+        draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. two points\n\n"
                          "## a.go:1 [gh](https://x) · Nit\nThe first problem.\n\n"
                          "## a.go:1 [gh](https://x) · Suggestion\nThe second problem.\n")
         env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
@@ -145,7 +169,7 @@ def bare(sections, claims=None, args=(), crit=None, **env_extra):
     gh.write_text(FAKE_GH); gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     rnd = d / '1-abc1234'; rnd.mkdir()
     draft = rnd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n\n" + sections)
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. a point\n\n" + sections)
     if claims is not None: (rnd / 'claims.md').write_text(claims)
     if crit is not None: (rnd / 'critical-1').mkdir(); (rnd / 'critical-1' / 'claims.md').write_text(crit)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", **env_extra)
@@ -211,6 +235,22 @@ class WeakClaims(unittest.TestCase):
     def test_a_plausible_finding_under_skip_posts(self):
         out = bare(self.INLINE + "\n## SKIP a.go:40 [gh](https://x) · Nit\nUnverified.\n\nNot posted: plausible only.\n", self.CLAIMS)
         self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_plausible_critical_is_listed_as_skip_and_never_selected(self):
+        skipped = "## SKIP a.go:40 [gh](https://x) · Critical\nPending check.\n\nNot posted: plausible only.\n"
+        sections = self.INLINE.replace("· Warning", "· Critical") + "\n" + skipped
+        claims = self.CLAIMS.replace("· Nit · PLAUSIBLE", "· Critical · PLAUSIBLE")
+
+        listed = bare(sections, claims, ("--list",))
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertRegex(listed.stdout, r"SKIP\s+a\.go:40")
+        self.assertIn("skipped Critical or Warning:", listed.stderr)
+        self.assertNotIn("finding that blocks", listed.stderr)
+
+        selected = bare(sections, claims, ("--band", "Critical"))
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        self.assertIn("The line is wrong.", selected.stdout)
+        self.assertNotIn("Pending check.", selected.stdout)
+
     def test_a_section_only_or_band_holds_back_is_not_checked(self):
         sections = self.INLINE + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
         for args in (('--only', 'a.go:1'), ('--band', 'Warning')):
@@ -251,7 +291,7 @@ class PublicScrub(unittest.TestCase):
         out = bare("## a.go:1 [gh](https://x) · Warning\nAs HushProject does it.\n", GH_PRIVATE='true', SCRUB_NAMES=self.names())
         self.assertEqual(out.returncode, 0, out.stderr)
 
-def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None, workspace=None):
+def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None, workspace=None, pr_head='abc1234'):
     """A dry run of a draft in round directory `rnd`, `header` above its first section, `files` beside it, and
     `links`, each path a symlink to its target; `workspace`, a workspace.json's text, sets WORKSPACE_ROOT."""
     d = pathlib.Path(tempfile.mkdtemp())
@@ -264,11 +304,12 @@ def locked(sections, header='', rnd='1-abc1234', files=None, args=(), links=None
     for rel, target in (links or {}).items():
         (rd / rel).parent.mkdir(parents=True, exist_ok=True); (rd / rel).symlink_to(target)
     draft = rd / 'comment_m.md'
-    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: NEEDS DISCUSSION. a point\n"
+    draft.write_text("# PR [#1](https://github.com/o/r/pull/1): t\nEvent: COMMENT\nVerdict: COMMENT. a point\n"
                      + header + "\n" + sections)
     env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}")
     if workspace is not None:
         (d / 'ws').mkdir(); (d / 'ws' / 'workspace.json').write_text(workspace); env['WORKSPACE_ROOT'] = str(d / 'ws')
+    env["GH_PR_HEAD"] = pr_head
     return subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), str(draft), '--dry-run',
                            *[str(rd / a) if a.endswith('.json') else a for a in args]],
                           capture_output=True, text=True, env=env)
@@ -385,21 +426,87 @@ class RoundRecord(unittest.TestCase):
 
 class ThinCells(unittest.TestCase):
     """A round posts only once each cell result.json leaves thin has a settled line in thin.json."""
-    RESULT = '{"thin": [{"unit": "callers"}, {"unit": "tests"}]}'
+    HEAD = "abc1234" + "f" * 33
+    RESULT = '{"sha": "%s", "thin": [{"unit": "callers"}, {"unit": "tests"}]}' % HEAD
+
+    def ledger(self, cells):
+        return '{"head": "%s", "cells": %s}' % (self.HEAD, cells)
+
     def test_an_unsettled_cell_is_refused(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests"}]')})
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn('1 thin cell(s) with no settled line', out.stderr)
         self.assertNotIn('DRY RUN', out.stderr)
     def test_a_cell_settled_twice_does_not_cover_a_missing_one(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "a.go:3"}, {"unit": "callers", "settled": "a.go:3"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "a.go:3"}, {"unit": "callers", "settled": "a.go:3"}]')})
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn('1 thin cell(s) with no settled line', out.stderr)
     def test_every_cell_settled_posts(self):
-        out = locked(INLINE, files={'result.json': self.RESULT,
-                                    'thin.json': '{"cells": [{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]}'})
+        out = locked(INLINE, pr_head=self.HEAD, files={'result.json': self.RESULT,
+                                    'thin.json': self.ledger('[{"unit": "callers", "settled": "read a.go:3"}, {"unit": "tests", "settled": "ran it"}]')})
         self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_a_settlement_at_another_head_cannot_clear_the_gate(self):
+        head = self.HEAD
+        result = '{"sha": "%s", "thin": [{"unit": "callers"}]}' % head
+        for ledger_head, status in ((head, 0), ("b" * 40, 1), (None, 1)):
+            with self.subTest(ledger_head=ledger_head):
+                ledger = '{"cells": [{"unit": "callers", "settled": "read a.go:3"}]%s}' % (
+                    ', "head": "%s"' % ledger_head if ledger_head else ""
+                )
+                out = locked(INLINE, pr_head=self.HEAD, files={'result.json': result, 'thin.json': ledger})
+                self.assertEqual(out.returncode, status, out.stderr)
+                if status:
+                    self.assertIn('1 thin cell(s) with no settled line', out.stderr)
+                    self.assertNotIn('DRY RUN', out.stderr)
+
+    def test_missing_head_on_both_records_cannot_clear_the_gate(self):
+        out = locked(INLINE, pr_head=self.HEAD, files={
+            "result.json": '{"thin": [{"unit": "callers"}]}',
+            "thin.json": '{"cells": [{"unit": "callers", "settled": "read a.go:3"}]}',
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_two_matching_stale_records_cannot_clear_the_live_head_gate(self):
+        stale = "abc1234" + "e" * 33
+        out = locked(INLINE, pr_head=self.HEAD, files={
+            "result.json": '{"sha": "%s", "thin": [{"unit": "callers"}]}' % stale,
+            "thin.json": '{"head": "%s", "cells": [{"unit": "callers", "settled": "ran it"}]}' % stale,
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_abbreviated_records_cannot_clear_the_gate(self):
+        out = locked(INLINE, files={
+            "result.json": '{"sha": "abc1234", "thin": [{"unit": "callers"}]}',
+            "thin.json": '{"head": "abc1234", "cells": [{"unit": "callers", "settled": "ran it"}]}',
+        })
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("1 thin cell(s) with no settled line", out.stderr)
+
+    def test_no_thin_cells_ignores_an_unused_ledger(self):
+        out = locked(INLINE, files={"result.json": '{"thin": []}', "thin.json": "invalid"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+class Help(unittest.TestCase):
+    def test_help_prints_exit_codes_without_a_workspace(self):
+        for flag in ('-h', '--help'):
+            with self.subTest(flag=flag):
+                with tempfile.TemporaryDirectory() as outside:
+                    env = dict(os.environ, WORKSPACE_ROOT=str(pathlib.Path(outside) / 'missing'))
+                    out = subprocess.run([str(ROOT / 'scripts' / 'post-review.sh'), flag],
+                                         cwd=outside, env=env, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(out.stderr, '')
+                self.assertTrue(out.stdout.startswith('Post a drafted pull-request review'))
+                self.assertIn('Exit codes:', out.stdout)
+                self.assertRegex(out.stdout, r'(?m)^\s+0\s+The review posted')
+                self.assertRegex(out.stdout, r'(?m)^\s+1\s+The script refused')
+                self.assertRegex(out.stdout, r'(?m)^\s+2\s+The invocation is invalid')
+                self.assertIn("check the pull request's reviews before retrying", out.stdout)
+                self.assertNotIn('set -euo pipefail', out.stdout)
 
 if __name__ == '__main__': unittest.main()

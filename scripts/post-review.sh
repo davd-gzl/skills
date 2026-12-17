@@ -20,12 +20,9 @@
 #   ./scripts/post-review.sh <draft> --event COMMENT
 #
 #   --dry-run   print the event, the body, every comment and every write, and touch nothing
-#   --as-ai     open the Body with the marker line skills/review-comment.md quotes, model and
-#               tier read from the draft's Model: line, else from the review file beside it,
-#               every model in a models.json beside the draft named in place of that model,
-#               force COMMENT, and carry the verdict on the marker's Status: field
-#   --no-model  with --as-ai, leave the model name out of the marker and keep the preset,
-#               for a target whose project file forbids naming the model
+#   --as-ai     open the Body with the review's recorded model and effort, force COMMENT,
+#               and carry the verdict on the marker's Status: field
+#   --no-model  with --as-ai, omit the model and effort for a project that keeps them private
 #   --event     post with this event instead of the draft's: APPROVE, COMMENT or REQUEST_CHANGES
 #   --band      post only sections whose header carries one of these bands, comma-separated:
 #               Critical, Warning, Missing test, Nit, Suggestion, Test. A section with no band
@@ -53,8 +50,23 @@
 # this was called through, else the nearest directory at or above the current one whose skills/scripts
 # is this file's own directory. With none, the marker is refused and scrub-text finds its own.
 # prose-check.py and scrub-text are the ones beside this file.
+#
+# Exit codes:
+#   0  The review posted and the draft was updated, or a dry run, --list or help printed.
+#   1  The script refused a draft or a check failed. See stderr for the reason. A missing
+#      GitHub write scope is also recorded on the draft's Status: line.
+#   2  The invocation is invalid, such as a missing draft, an invalid flag or a WORKSPACE_ROOT
+#      that names no directory.
+# A failed command such as gh or python3 can return its own status, including 1 or 2. After a
+# failed live run, check the pull request's reviews before retrying. A failure can leave threads
+# in a pending review or leave a submitted review without a Posted: line in the draft.
 
 set -euo pipefail
+
+print_help() { sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+
+case "${1:-}" in -h|--help) print_help; exit 0;; esac
+
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
 ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
@@ -77,7 +89,7 @@ while [ $# -gt 0 ]; do
                case "$2" in *=https://*) LINKS+=("$2") ;; *) echo "--link must be <label>=https://...: $2" >&2; exit 2 ;; esac; shift ;;
     --event)   [ $# -ge 2 ] || { echo "--event needs a value" >&2; exit 2; }; EVENT_FLAG=$2; shift ;;
     --event=*) EVENT_FLAG=${1#--event=} ;;
-    -h|--help) sed -n '3,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) print_help; exit 0 ;;
     -*)        echo "unknown flag: $1" >&2; exit 2 ;;
     *)         [ -z "$DRAFT" ] || { echo "one draft at a time: $1" >&2; exit 2; }
                [ -f "$1" ] || { echo "no such file: $1" >&2; exit 2; }
@@ -86,8 +98,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$DRAFT" ] || { echo "usage: $0 <path-to-comment_<model>.md> [--dry-run] [--as-ai] [--event APPROVE|COMMENT|REQUEST_CHANGES]" >&2; exit 2; }
-# A Critical or a Warning under SKIP is a finding the author never reads; the one reason to keep it is another section carrying it.
-grep -E '^## SKIP .*· (Critical|Warning)[[:space:]]*$' "$DRAFT" 2>/dev/null | sed 's/^/post-review: warning, a skipped finding that blocks: /' >&2 || true
+# Report skipped Criticals and Warnings before filtering the draft.
+grep -E '^## SKIP .*· (Critical|Warning)[[:space:]]*$' "$DRAFT" 2>/dev/null | sed 's/^/post-review: skipped Critical or Warning: /' >&2 || true
 [ $NO_MODEL = 0 ] || [ $AS_AI = 1 ] || { echo "--no-model only changes the --as-ai marker" >&2; exit 2; }
 case "$EVENT_FLAG" in ""|APPROVE|COMMENT|REQUEST_CHANGES) ;; *) echo "--event must be APPROVE, COMMENT or REQUEST_CHANGES: $EVENT_FLAG" >&2; exit 2 ;; esac
 
@@ -334,18 +346,6 @@ fi
 # written, and the disclosure lock above had nothing to read.
 [ -z "$ARGS_FILE" ] || [ ${#CANDIDATES[@]} -gt 0 ] \
   || die "refused, $ARGS_FILE names a round, whose runner writes candidates/ records, and $DIR/candidates/ holds none. Nothing was posted."
-# A round posts only once it reviewed everything: each cell result.json leaves thin has a settled line in thin.json.
-if [ -s "$DIR/result.json" ]; then
-open=$(python3 -I -c 'import json, sys
-key = lambda c: json.dumps({k: v for k, v in c.items() if k != "settled"}, sort_keys=True)
-thin = json.load(open(sys.argv[1])).get("thin") or []
-try: cells = json.load(open(sys.argv[2])).get("cells") or []
-except OSError: cells = []
-done = {key(c) for c in cells if str(c.get("settled") or "").strip()}
-print(sum(1 for c in thin if key(c) not in done))' "$DIR/result.json" "$DIR/thin.json") \
-  || die "refused, $DIR/result.json or thin.json beside it cannot be read. Nothing was posted."
-[ "$open" = 0 ] || die "refused, the round did not review everything: $open thin cell(s) with no settled line in $DIR/thin.json. Nothing was posted."
-fi
 # A symlink under tests/ points a reader, or a later push of the round, at a file outside it.
 links=""; [ ! -d "$DIR/tests" ] || links=$(find "$DIR/tests" -type l)
 [ -z "$links" ] || die "refused, $DIR/tests/ holds a symlink: $(printf '%s\n' "$links" | sed -n '1,5p' | tr '\n' ' ')copy the file in, or drop it. Nothing was posted."
@@ -379,7 +379,7 @@ if [ $AS_AI = 1 ]; then
   # The Model: line comes from the draft when it carries one, which a comment-mode round
   # does with no review file beside it, else from the review file beside the draft: same
   # <model>, then the name with its last suffix dropped, then the only review_*.md there.
-  SRC=$DRAFT; RF=""
+  RF=""
   mline=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Model:/{print; exit}' "$DRAFT" | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//')
   if [ -z "$mline" ]; then
     stem=$(basename "$DRAFT" .md); stem=${stem#comment_}
@@ -390,36 +390,15 @@ if [ $AS_AI = 1 ]; then
       m=${m%_*}
     done
     if [ -z "$RF" ]; then set -- "$DIR"/review_*.md; [ $# -eq 1 ] && [ -f "$1" ] && RF=$1; fi
-    [ -n "$RF" ] || die "no Model: line in $DRAFT and no review_*.md beside it to read one from"
-    SRC=$RF
-    mline=$(grep -o 'Model:[^|]*' "$RF" | sed -n '1p' | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//' || true)
-    [ -n "$mline" ] || die "no Model: field in $RF"
+    if [ -n "$RF" ]; then
+      mline=$(grep -o 'Model:[^|]*' "$RF" | sed -n '1p' | sed 's/^Model:[[:space:]]*//; s/[[:space:]]*$//' || true)
+    fi
   fi
-  MODEL=${mline%% *}; MODEL=${MODEL%,}
-  # run-local.mjs records the model each stage ran on in models.json beside the draft; where it
-  # exists the marker names every one of them, so a stage on Mistral's Vibe is never hidden.
-  if [ $NO_MODEL = 0 ] && [ -f "$DIR/models.json" ]; then
-    served=$(python3 -I -c 'import json,sys
-names = []
-for s in json.load(open(sys.argv[1])).values():
-    if not (isinstance(s, dict) and isinstance(s.get("model"), str) and s["model"]): continue
-    m = s["model"] + (" on Mistral Vibe" if s.get("harness") == "vibe" else "")
-    if m not in names: names.append(m)
-print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json beside $DRAFT is not a JSON object of stages, so the marker cannot name the models that ran"
-    [ -z "$served" ] || MODEL=$served
+  BYLINE=""
+  if [ "$NO_MODEL" = 0 ]; then
+    BYLINE=$(python3 -I "$HERE/review-byline.py" "$DIR" "$mline") || die "could not read the review byline for $DRAFT"
+    [ -n "$BYLINE" ] || die "no recorded model for the review byline in $DRAFT"
   fi
-  # The preset the round ran under, light, standard or heavy, per skills/writing-style.md; an older
-  # draft naming quick or deep, the earlier names of light and heavy, or a tier still posts, its marker
-  # carrying what it names.
-  TIER=""
-  if [[ $mline =~ (light|quick|standard|heavy|deep)[[:space:]]+review ]]; then
-    TIER="${BASH_REMATCH[1]} review"
-  elif [[ $mline =~ effort[[:space:]]+([a-z]+) ]]; then
-    TIER="at ${BASH_REMATCH[1]}"
-  elif [[ $mline =~ \(([^\)]*)\) ]]; then
-    for tok in ${BASH_REMATCH[1]//,/ }; do case "$tok" in low|medium|high|xhigh|max) TIER="at $tok"; break ;; esac; done
-  fi
-  [ -n "$TIER" ] || die "no preset in the Model: field of $SRC: skills/writing-style.md wants the model and its preset, light, standard or heavy"
   # The reviewed commit, from the draft's Commit: line, linked on the pull request so a fork's sha resolves.
   csha=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Commit:/{sub(/^Commit:[[:space:]]*/,""); gsub(/`/,""); print $1; exit}' "$DRAFT")
   [[ $csha =~ ^[0-9a-f]{7,40}$ ]] || die "no sha on the Commit: line of $DRAFT: the marker names the reviewed commit"
@@ -469,8 +448,7 @@ print(" + ".join(names))' "$DIR/models.json" 2>/dev/null) || die "models.json be
   fi
   [ -n "$ROOT" ] || die "no workspace to read skills_repo from: set WORKSPACE_ROOT, or call this through the workspace's scripts/ link"
   skills_repo=$(jq -er '.skills_repo // empty' "$ROOT/workspace.json") || die "cannot read skills_repo from $ROOT/workspace.json"
-  if [ $NO_MODEL = 1 ]; then MARKER="> AI review, $TIER, $REVIEWED, [skills](https://github.com/$skills_repo)"
-  else MARKER="> AI review, $MODEL, $TIER, $REVIEWED, [skills](https://github.com/$skills_repo)"; fi
+  MARKER="> AI review${BYLINE:+, $BYLINE}, $REVIEWED, [skills](https://github.com/$skills_repo)"
   [ -z "$OVERVIEW_LINK" ] || MARKER+=" · [overview]($OVERVIEW_LINK)"
   [ -z "$CLAIMS_LINK" ] || MARKER+=" · [claims]($CLAIMS_LINK)"
   for l in "${LINKS[@]}"; do MARKER+=" · [${l%%=*}](${l#*=})"; done
@@ -516,6 +494,13 @@ if [ -n "$ARGS_FILE" ]; then
     || die "--args $ARGS_FILE does not parse as JSON"
   [ -z "$ARGS_HEAD" ] || [ "$PR_HEAD" = "$ARGS_HEAD" ] \
     || die "refused, $REPO#$NUM is at ${PR_HEAD:0:9}, not args.pr_head ${ARGS_HEAD:0:9} from $ARGS_FILE: a push landed since setup. Run a new round at the head. Nothing was posted."
+fi
+
+# A round posts only once it reviewed everything: each cell result.json leaves thin has a settled line in thin.json.
+if [ -s "$DIR/result.json" ]; then
+open=$(python3 -I "$HERE/review-thin.py" "$DIR/result.json" --head "$PR_HEAD") \
+  || die "refused, $DIR/result.json or thin.json beside it cannot be read. Nothing was posted."
+[ "$open" = 0 ] || die "refused, the round did not review everything: $open thin cell(s) with no settled line in $DIR/thin.json. Nothing was posted."
 fi
 
 PENDING_ID=""; PENDING_NODE=""; PENDING_BODY=""

@@ -18,7 +18,8 @@ it.
   `projects/<repo>/AGENTS.md`.
 - Never `skills/short-form.md`, `skills/shortcuts.md`, `skills/reply.md` or
   `skills/thinking.md`: they shape a reply to the user, and you write none.
-- Never the finder's or the judge's folder skill: the runner already ran them.
+- Leave the finder and judge prompts to the runner.
+- Read `skills/review-judge/calibration.md` when reconciling the verdict.
 
 ## What you never do
 
@@ -29,8 +30,8 @@ it.
   them, in the report for the session to run.
 - Name a model, AI or an assistant in any line of the draft that posts. The
   draft's `Model:` header, which `skills/review-comment.md` requires and which
-  posts only in the marker the session's `ai` word adds, names the models
-  `<round dir>/models.json` records.
+  posts only in the marker the session's `ai` word adds, names the model
+  and effort used to draft the review.
 
 ## The planning run
 
@@ -48,14 +49,17 @@ three steps and nothing else:
    from the description, the threads, the diff and that reproduction.
 3. Write `<round dir>/plan.json` as `{"design": "sound" or "doubtful",
    "why": ..., "critical_path": true or false, "preset": ..., "scope": ...,
-   "danger": ..., "reproduced": ...}`: `why` the one clause of a
+   "danger": ..., "reproduced": ..., "guarantees": [...]}`: `why` the one clause of a
    sound design or the review that question asks of a doubtful one,
    `critical_path` true where the diff changes what a consensus, gas, funds,
    permission or input-size path computes, charges or accepts, per *Sizing*
    in `skills/review.md`, `preset` and `scope` the words its *Cost* picks,
    which the user's words override, `danger` what the pass covered and found,
    `reproduced` each command run and what it printed, the last two only where
-   step 1 ran. Return `why` as the report.
+   step 1 ran, and `guarantees` each property that holds only across
+   bundles, stated from the code in the shape *Guarantees* in
+   `scripts/workflows/review-pipeline.md` gives, `[]` where none does.
+   Return `why` as the report.
 
 ## The round
 
@@ -79,14 +83,18 @@ question: its `design` and `why` are the report's `Design:` line, and its
   the run per *The run's return* in `skills/review.md`.
 - Its `other_bugs`, real bugs a judge met that no candidate named, go in
   the report.
+- Each question a judge raised in `thin.json` goes in the report with its
+  owner and the check that settles it, per *Judging* in `skills/review.md`.
 - From the return you write the draft yourself:
   1. Run the `assemble` command it returns, `./scripts/round assemble …`, from
      the workspace root: it writes `claims.md` and `findings.md`. Exit 1 lists
      an anchor to move by reading the code, an `ungated:`, `rejected:` or
      `unsettled:` line, each row drafted as it stands and named in the report.
+     Reconcile the verdict per *Assembling the round* in `skills/review.md`.
   2. Write `comment_<model>.md` from `findings.md` per
      `skills/review-comment.md`, and the completeness answers under the
-     Completeness heading of `claims.md`, naming in the round note each unit
+     Completeness heading of `claims.md`, a row per guarantee and found
+     bound, per *Handover* in `skills/review.md`. Name in the round note each unit
      the return lists as `unfinished`. Read the project's draft notes first,
      `args.project_rules.master`, where setup wrote them. On the user's own
      pull request, write no draft: the round ends at `findings.md`.

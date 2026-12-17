@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 #
-# Runs the review orchestrator on review/orchestrator.md, as a `claude -p` process of its own inside
-# agent-sandbox.sh, per Invariant 14 in skills/core.md: nothing it runs can push, post or merge, whatever its tools.
+# Runs the review orchestrator on review/orchestrator.md as a separate process inside Agent OS,
+# per Invariant 14 in skills/core.md.
 # The session that launches it keeps every credential and every GitHub step.
 #
-#   ./scripts/review-orchestrator.sh <args.json> --model <model> < <prompt file>
+#   ./scripts/review-orchestrator.sh <args.json> --model <model>
+#     [--harness <name>] [--profile-file <file>] [--effort <effort>]
+#     [--phase planning|drafting] [--metrics-file <file>] < <prompt file>
 #
-# The prompt comes on stdin; the orchestrator's report goes to stdout, then a `Cost:` line in dollars. The workspace,
-# the args file's directory and the round's trees, their repositories included, take writes that vanish when it ends;
-# the scratch and the directory holding the round directory keep them. claude's login file goes in read-write, so a
-# refreshed login reaches the caller's copy; its config, which holds the MCP servers and tool grants every later
-# session obeys, goes in as a copy. Runs from the workspace root, found as review-setup.sh finds it.
+# The prompt comes on stdin; the orchestrator's report goes to stdout, then a `Cost:` line.
+# Claude is the default harness. Codex and configured adapters use the restricted review worker
+# view. A configured adapter requires the resolved round profile. The host checks private names.
 #
-# The `Cost:` line also names the tokens the orchestrator wrote to the 1-hour and 5-minute prompt cache and read from
-# it: its transcript dies with the sandbox's home, so that line is their only record.
-#
-# -h or --help prints this text and exits 0. Exit codes: 0, the report printed; 1, claude failed; 2, a bad argument.
+# The `Cost:` line includes available usage. Codex reports tokens without a dollar figure.
+# Exit codes: 0, the report printed; 1, the orchestrator failed; 2, a bad argument.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/^# \?//'; exit 0;; esac
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
@@ -23,11 +21,41 @@ ROOT=$("$HERE/workspace-root" "$0") || { echo "review-orchestrator: no workspace
 cd "$ROOT"
 [ $# -ge 1 ] || { echo "usage: ./scripts/review-orchestrator.sh <args.json> --model <model> < <prompt file>" >&2; exit 2; }
 ARGS=$1; shift
-[ "${1:-}" = --model ] && [ -n "${2:-}" ] || { echo "review-orchestrator: --model <model> is required" >&2; exit 2; }
-MODEL=$2
+MODEL="" HARNESS=claude EFFORT="" PHASE=drafting METRICS="" PROFILE=""
+while [ "$#" -gt 0 ]; do
+  [ -n "${2:-}" ] && [[ $2 != --* ]] || { echo "review-orchestrator: $1 requires a value" >&2; exit 2; }
+  case "$1" in
+    --model) MODEL=$2;;
+    --harness) HARNESS=$2;;
+    --effort) EFFORT=$2;;
+    --phase) PHASE=$2;;
+    --metrics-file) METRICS=$2;;
+    --profile-file) PROFILE=$2;;
+    *) echo "review-orchestrator: unknown argument $1" >&2; exit 2;;
+  esac
+  shift 2
+done
+[ -n "$MODEL" ] || { echo "review-orchestrator: --model <model> is required" >&2; exit 2; }
 [ -f "$ARGS" ] || { echo "review-orchestrator: no args file at $ARGS" >&2; exit 2; }
-CLAUDE=$(readlink -f "$(command -v claude)") || { echo "review-orchestrator: no claude on PATH" >&2; exit 2; }
+case "$PHASE" in planning|drafting) ;; *) echo "review-orchestrator: unknown phase $PHASE" >&2; exit 2;; esac
 PROMPT=$HERE/../review/orchestrator.md
+if [ -n "$METRICS" ]; then
+  metrics_parent=$(realpath -e -- "$(dirname -- "$METRICS")") || exit 2
+  METRICS=$metrics_parent/$(basename -- "$METRICS")
+fi
+case "$HARNESS" in
+  codex)
+    CODEX=$(command -v codex) || { echo "review-orchestrator: no codex on PATH" >&2; exit 2; }
+    exec node "$HERE/workflows/review-orchestrator.mjs" "$ARGS" "$MODEL" "$EFFORT" "$PHASE" "$(realpath "$CODEX")" "$METRICS";;
+  claude) ;;
+  *)
+    [ -n "$PROFILE" ] || { echo "review-orchestrator: harness $HARNESS requires a pinned review profile" >&2; exit 2; }
+    exec node "$HERE/workflows/review-orchestrator.mjs" "$ARGS" "$MODEL" "$EFFORT" "$PHASE" "" "$METRICS" "$HARNESS" "$PROFILE";;
+esac
+CLAUDE=$(command -v claude) || { echo "review-orchestrator: no claude on PATH" >&2; exit 2; }
+CLAUDE=$(realpath "$CLAUDE")
+effort=()
+[ -z "$EFFORT" ] || effort=(--effort "$EFFORT")
 
 # Each path resolved from the workspace root, as run-local.mjs resolves it. An empty one would leave the whole
 # workspace writable.
@@ -35,6 +63,19 @@ SCRATCH=$(jq -r '.scratch // empty' "$ARGS") ROUND=$(jq -r '.round_dir // empty'
 [ -n "$SCRATCH" ] && [ -n "$ROUND" ] || { echo "review-orchestrator: $ARGS names no scratch or round_dir" >&2; exit 2; }
 SCRATCH=$(realpath -m "$SCRATCH") ROUNDS=$(dirname "$(realpath -m "$ROUND")")
 box=(--tmp "$ROOT" --rw "$SCRATCH" --rw "$ROUNDS" --ro "$CLAUDE" --ro "$PROMPT" --env ANTHROPIC_API_KEY) dirs=("$SCRATCH" "$ROUNDS")
+pin_dir=$ROUND
+if [ "$PHASE" = planning ]; then
+  pin_dir=$ROUNDS
+else
+  parent=$(jq -r '.parent_round // empty' "$ARGS")
+  if [ -n "$parent" ]; then pin_dir=$parent; fi
+fi
+pin=$(realpath -m "$pin_dir")/review-profile.json
+if [ -L "$pin" ]; then
+  echo "review-orchestrator: review-profile.json must be a regular file" >&2
+  exit 2
+fi
+if [ -f "$pin" ]; then box+=(--ro "$pin"); fi
 # The args file's directory, a tree, and the repository a tree's .git names, outside the workspace and the two kept
 # directories, go in too.
 for d in "$(dirname "$(realpath "$ARGS")")" $(jq -r '.head_worktree, .base_worktree, .head_nocomments | values' "$ARGS"); do
@@ -51,10 +92,34 @@ if [ -f "$HOME/.claude/.credentials.json" ]; then box+=(--file "$HOME/.claude/.c
 if [ -f "$HOME/.claude.json" ]; then cp "$HOME/.claude.json" "$copy"; box+=(--file "$copy:.claude.json"); fi
 
 # No setting source, so none of the session's hooks, its sync and its worktree prune among them, runs in here.
-out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
+started=$(date +%s%3N)
+if ! out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
   --tools Read,Write,Edit,Bash --allowedTools Read,Write,Edit,Bash --setting-sources '' --strict-mcp-config \
-  --disable-slash-commands --output-format json --add-dir "${dirs[@]}") || true
-jq -er '.result, "Cost: \(.total_cost_usd), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
-  + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)",
-  if .is_error then error("claude failed") else empty end' <<< "$out" \
-  || { echo "review-orchestrator: claude failed: ${out: -300}" >&2; exit 1; }
+  --disable-slash-commands --output-format json "${effort[@]}" --add-dir "${dirs[@]}"); then
+  echo "review-orchestrator: sandboxed claude exited unsuccessfully" >&2
+  exit 1
+fi
+elapsed=$(( $(date +%s%3N) - started ))
+report=$(jq -ers '
+  if length != 1 then error("expected one claude result") else .[0] end
+  | if .is_error != false or (.result | type != "string") then error("invalid claude result") else . end
+  | select(.result | test("\\S"))
+  | ("Cost: \(.total_cost_usd // "unavailable"), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
+    + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)") as $cost
+  | .result, $cost' <<< "$out") || { echo "review-orchestrator: claude returned no valid report" >&2; exit 1; }
+if [ -n "$METRICS" ]; then
+  parent=$(dirname -- "$METRICS")
+  [ "$(realpath -e -- "$parent")" = "$parent" ] || { echo "review-orchestrator: metrics directory changed" >&2; exit 1; }
+  telemetry=$(mktemp "$parent/.review-metrics.XXXXXXXX")
+  trap 'rm -f "$copy" "$telemetry"' EXIT
+  jq --arg model "$MODEL" --arg phase "$PHASE" --arg effort "$EFFORT" --argjson ms "$elapsed" '
+    (.modelUsage | if type == "object" and length == 1 then keys[0] else null end) as $served
+    | (.reasoning_effort // $effort) as $reported_effort
+    | {model: (.model // $served // $model), harness: "claude", phase: $phase, elapsed_ms: ([$ms, 0] | max), attempts: 1}
+    + (if $reported_effort != "" then {effort: $reported_effort} else {} end)
+    + (if (.usage | type) == "object" then {usage} else {} end)
+    + (if (.total_cost_usd | type) == "number" then {cost: .total_cost_usd} else {} end)
+  ' <<< "$out" > "$telemetry"
+  mv -fT -- "$telemetry" "$METRICS"
+fi
+printf '%s\n' "$report"

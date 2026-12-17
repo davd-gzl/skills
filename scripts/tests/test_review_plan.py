@@ -22,6 +22,231 @@ def plan(*a):
                           env={**os.environ, 'WORKSPACE_ROOT': empty})
 
 
+class Projection(unittest.TestCase):
+    def test_plan_shows_cross_bundle_guarantee_owner_and_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            material, risk, guarantees = (base / name for name in ('material.json', 'risk.json', 'guarantees.json'))
+            material.write_text(json.dumps(MAT))
+            risk.write_text(json.dumps({'files': [
+                {'path': name, 'kind': 'code', 'tier': 'hot', 'added': 80, 'deleted': 0}
+                for name in ('load/b.go', 'store/a.go')
+            ]}))
+            guarantees.write_text(json.dumps([{'id': 'reload', 'statement': 'Stored values survive reload',
+                'files': ['store/a.go', 'load/b.go'], 'evidence': 'A passing reload check',
+                'formal_proof': [{'tool': 'Z3', 'coverage': 'partial', 'obligation': 'Value x | y is unchanged',
+                                  'assumptions': 'The key identifies one value'}]}]))
+            result = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
+                          '--guarantees', str(guarantees))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('| Guarantee | Owner | Independent finder | Bundles | Evidence |', result.stdout)
+            self.assertRegex(result.stdout, r'(?m)^\| reload — Stored values survive reload \| Finder 2 .* \| — \| 1, 2 \| A passing reload check \|$')
+            self.assertIn('| reload | Z3 | partial | Value x \\| y is unchanged | The key identifies one value |', result.stdout)
+            mixed = plan('--preset', 'tight', '--material', str(material), '--risk', str(risk),
+                         '--guarantees', str(guarantees), '--group', 'Existing bound', '--topic', 'The first limit holds')
+            self.assertEqual(mixed.returncode, 0, mixed.stderr)
+            self.assertRegex(mixed.stdout, r'(?m)^\| 2 \| (find:store:[^| ]+) \| code \|')
+            owner = re.search(r'(?m)^\| 2 \| (find:store:[^| ]+)', mixed.stdout)[1]
+            self.assertIn(f'Finder 2 ({owner})', mixed.stdout)
+            comparison = plan('--compare', '--material', str(material), '--risk', str(risk),
+                              '--guarantees', str(guarantees))
+            self.assertEqual(comparison.returncode, 0, comparison.stderr)
+            self.assertIn('| wide |', comparison.stdout)
+            self.assertIn('The bound-only preset is omitted', comparison.stdout)
+
+    def test_focus_width_names_match_existing_presets(self):
+        for width, preset in (('tight', 'heavy'), ('standard', 'standard'), ('wide', 'light')):
+            with self.subTest(width=width):
+                current = plan('--preset', width, '--topic', 'The bound holds')
+                legacy = plan('--preset', preset, '--topic', 'The bound holds')
+                self.assertEqual(current.returncode, 0, current.stderr)
+                self.assertEqual(current.stdout, legacy.stdout)
+                self.assertIn(f'Focus width: {width}, scope: normal', current.stdout)
+                self.assertIn('| Bound check |', current.stdout)
+
+    def test_a_custom_default_harness_comes_from_the_pinned_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pin = pathlib.Path(directory) / 'review-profile.json'
+            pin.write_text(json.dumps({
+                'version': 1, 'name': 'fixture', 'head': 'a' * 40,
+                'adapters': {'fixture-adapter': {'argv': ['/usr/local/bin/review-adapter']}},
+                'stages': {},
+            }))
+            preview = plan('--model', 'claude-fixture', '--harness', 'fixture-adapter', '--review-profile-file', str(pin))
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertIn('| claude-fixture | fixture-adapter |', preview.stdout)
+            unpinned = plan('--model', 'claude-fixture', '--harness', 'fixture-adapter')
+            self.assertNotEqual(unpinned.returncode, 0)
+            self.assertIn("unknown review harness 'fixture-adapter'", unpinned.stderr)
+
+    def test_structured_cost_matches_the_display_and_unknown_cost_is_null(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            projection = root / 'projection.json'
+            config = root / 'workspace.json'
+            for rate, priced in ((None, False), (2, True), (-0.001, False), (1e308, False)):
+                with self.subTest(rate=rate):
+                    rates = {} if rate is None else {'claude-opus-5': {'out': rate, 'read': rate, 'write_1h': rate}}
+                    config.write_text(json.dumps({'rates': {'per_million': rates}}))
+                    run = subprocess.run(
+                        [str(ROOT / 'scripts' / 'review-plan.py'), '--model', 'claude-opus-5',
+                         '--projection-out', str(projection)],
+                        cwd=ROOT, capture_output=True, text=True,
+                        env={**os.environ, 'WORKSPACE_ROOT': directory},
+                    )
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    display = re.search(r'^Projected cost: about \$([\d,]+)', run.stdout, re.M)
+                    cost = json.loads(projection.read_text())['estimated_cost_usd']
+                    if priced:
+                        self.assertIsNotNone(display, run.stdout)
+                        self.assertEqual(cost, int(display.group(1).replace(',', '')))
+                    else:
+                        self.assertIsNone(display)
+                        self.assertIsNone(cost)
+
+
+    def test_worker_cost_uses_each_routed_model_and_requires_its_rates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            config_path = root / 'pipeline.json'
+            config = copy.deepcopy(SHIPPED)
+            config['_baseline'].update(finder_out=1_000_000, finder_out_high=1_000_000,
+                                       judge_run_out=1_000_000, judge_read_out=1_000_000,
+                                       verifier_out=1_000_000, cache_write_share=0.5,
+                                       stage_turns={'finder': 1, 'verifier': 1},
+                                       stage_ctx={'finder': 1_000_000, 'verifier': 1_000_000})
+            config['verifier'].update(budget_candidates=8, budget_candidates_critical=8, budget_candidates_target=8)
+            config_path.write_text(json.dumps(config))
+            material = root / 'material.json'
+            material.write_text(json.dumps({**MAT, 'files': 3, 'doc_files': 1, 'page_files': 1,
+                                            'claim_files': ['README.md']}))
+            risk = root / 'risk.json'
+            risk.write_text(json.dumps({'files': [
+                {'path': 'main.go', 'kind': 'code', 'added': 10, 'deleted': 0},
+                {'path': 'README.md', 'kind': 'doc', 'added': 10, 'deleted': 0},
+                {'path': 'index.html', 'kind': 'doc', 'added': 10, 'deleted': 0},
+            ]}))
+            models = {
+                'finder': 'opencode/runner-code',
+                'content_finder': 'runner-content',
+                'reflector': 'runner-reflect',
+                'verifier': 'runner-check',
+                'cross_family': 'runner-secondary',
+            }
+            (root / 'models.json').write_text(json.dumps({
+                'profiles': {stage: {'model': model, 'harness': 'codex'} for stage, model in models.items()},
+                'tasks': {f'review_{stage}': {'try': [stage]} for stage in models},
+            }))
+            rates = {
+                'opencode/runner-code': {'out': 2, 'read': 3, 'write_1h': 4},
+                'runner-code': {'out': 500, 'read': 500, 'write_1h': 500},
+                'runner-content': {'out': 5, 'read': 6, 'write_1h': 7},
+                'runner-reflect': {'out': 17, 'read': 18, 'write_1h': 19},
+                'runner-check': {'out': 11, 'read': 12, 'write_1h': 13},
+                'runner-secondary': {'out': 23, 'read': 24, 'write_1h': 25},
+                'unused-session': {'out': 100, 'read': 100, 'write_1h': 100},
+            }
+            projection_path = root / 'projection.json'
+            cmd = [str(ROOT / 'scripts' / 'review-plan.py'), '--config', str(config_path), '--scope', 'full',
+                   '--model', 'unused-session', '--candidates', '4', '--critical-path',
+                   '--material', str(material), '--risk', str(risk), '--projection-out', str(projection_path)]
+
+            def run(with_second, references=None):
+                books = {'per_million': rates}
+                if references is not None:
+                    books['review_per_million'] = references
+                (root / 'workspace.json').write_text(json.dumps({'rates': books}))
+                result = subprocess.run([*cmd, *(['--second-judge'] if with_second else [])],
+                                        cwd=ROOT, capture_output=True, text=True,
+                                        env={**os.environ, 'WORKSPACE_ROOT': directory})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout, json.loads(projection_path.read_text())
+
+            output, total = run(with_second=True)
+            for worker_row in (
+                '| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $7.00 |',
+                '| runner-content | Content finder | 2 | 2,000,000 | 2,000,000 | 1,000,000 | $29.00 |',
+                '| runner-reflect | Reflector | 1 | 1,000,000 | 1,000,000 | 500,000 | $44.50 |',
+                '| runner-check | Verifier | 1 | 4,000,000 | 1,000,000 | 500,000 | $62.50 |',
+                '| runner-secondary | Cross-family finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $59.50 |',
+                '| runner-secondary | Cross-family verifier | 1 | 4,000,000 | 1,000,000 | 500,000 | $128.50 |',
+            ):
+                self.assertIn(worker_row, output)
+            self.assertNotIn('| unused-session |', output)
+            self.assertIn('Planning, drafting and the judges that follow the reflector', output)
+            self.assertEqual(total, {'estimated_cost_usd': 331, 'cost_scope': 'workers', 'unpriced_models': []})
+
+            self.assertNotIn('API reference', output)
+            references = {
+                'runner-reflect': {'in': 1, 'out': 3, 'read': 0, 'write': 3, 'basis': 'fixture API rates'},
+                'runner-code': {'in': 1, 'out': 2, 'read': 2, 'write': 2},
+            }
+            mixed, total = run(with_second=True, references=references)
+            self.assertIn('| runner-reflect | Reflector | 1 | 1,000,000 | 1,000,000 | 500,000 | $4.50 (API reference) |', mixed)
+            self.assertIn('| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $7.00 |', mixed)
+            self.assertIn('Projected cost: about $291 for workers using API-reference estimates where marked', mixed)
+            self.assertIn('Account billing is separate.', mixed)
+            self.assertEqual(total, {'estimated_cost_usd': 291, 'cost_scope': 'workers', 'unpriced_models': []})
+
+            exact = rates.pop('opencode/runner-code')
+            aliased, total = run(with_second=True, references=references)
+            self.assertIn('| opencode/runner-code | Finder | 1 | 1,000,000 | 1,000,000 | 500,000 | $1,250.00 |', aliased)
+            self.assertEqual(total['estimated_cost_usd'], 1534)
+
+            fallback = rates.pop('runner-code')
+            held, total = run(with_second=True, references=references)
+            self.assertIn('missing or invalid rates for opencode/runner-code', held)
+            self.assertEqual(total, {'estimated_cost_usd': None, 'cost_scope': 'workers',
+                                     'unpriced_models': ['opencode/runner-code']})
+            rates['runner-code'] = fallback
+            rates['opencode/runner-code'] = exact
+
+            for invalid_field, invalid_value in (('write', None), ('in', True), ('read', -1), ('out', 10**400)):
+                with self.subTest(invalid_field=invalid_field):
+                    invalid = {**references, 'runner-reflect': {**references['runner-reflect'], invalid_field: invalid_value}}
+                    held, total = run(with_second=True, references=invalid)
+                    self.assertIn('missing or invalid rates for runner-reflect', held)
+                    self.assertEqual(total, {'estimated_cost_usd': None, 'cost_scope': 'workers',
+                                             'unpriced_models': ['runner-reflect']})
+
+            rates.pop('runner-secondary')
+            without_second, total = run(with_second=False)
+            self.assertNotIn('| runner-secondary |', without_second)
+            self.assertEqual(total['estimated_cost_usd'], 143)
+            self.assertEqual(total['unpriced_models'], [])
+
+            rates.pop('runner-content')
+            incomplete, total = run(with_second=True)
+            self.assertIn('missing or invalid rates for runner-content, runner-secondary', incomplete)
+            self.assertNotIn('Projected cost: about $', incomplete)
+            self.assertIsNone(total['estimated_cost_usd'])
+            self.assertEqual(total['unpriced_models'], ['runner-content', 'runner-secondary'])
+
+    def test_preview_names_the_reflector_profile_and_keeps_the_projection_baseline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            models = root / 'models.json'
+            config = {
+                'profiles': {'reflect': {'model': 'codex-light', 'harness': 'codex'}},
+                'tasks': {},
+            }
+            cmd = [str(ROOT / 'scripts' / 'review-plan.py'), '--model', 'claude-example', '--candidates', '7']
+            def run():
+                models.write_text(json.dumps(config))
+                result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                                        env={**os.environ, 'WORKSPACE_ROOT': directory})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+            default = run()
+            config['tasks']['review_reflector'] = {'try': ['reflect'], 'effort': 'low'}
+            selected = run()
+            self.assertNotIn('| reflector |', default)
+            self.assertRegex(selected, r'(?m)^\| reflector \| codex-light \| codex \| low \|.* \| 1 \|$')
+            self.assertRegex(selected, r'(?m)^\| verifier \| claude-example \| claude \| high \|.* \| 3 \|$')
+            projection = r'(?m)^Projected round: .*'
+            self.assertEqual(re.search(projection, selected)[0], re.search(projection, default)[0])
+
+
 class Unmeasured(unittest.TestCase):
     def test_every_number_the_retro_reconsiders_is_a_key_the_config_holds(self):
         for path in (k for k in CFG['_unmeasured'] if not k.startswith('_')):
@@ -167,17 +392,17 @@ class Packing(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         launch = out.stdout[out.stdout.index('| Stage | Model'):out.stdout.index('| Stage | Rules')]
         self.assertEqual(len([l for l in launch.splitlines() if l.startswith('| ') and l[2].isdigit()]), 1, launch)
-        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |', launch)
-        self.assertIn('| 1 | find:root:AB-lines+removed+reach | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | code | 24 | 312 | high | no | A then B |', launch)
+        self.assertIn('| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Review effort | Second judge | Angles |', launch)
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | code | 24 | 312 | session | resolved at launch | high | no | A then B |', launch)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 0 hot, 0 cross-family finders.', launch)
-        for old in ('planner', 'lines, reach', 'Angles'):
+        for old in ('planner', 'lines, reach', 'Angles the word runs'):
             self.assertNotIn(old, launch)
-        self.assertNotIn('Angles', out.stdout)
+        self.assertNotIn('Angles the word runs', out.stdout)
         self.assertIn('| finder | skills/review-finder/SKILL.md |', out.stdout)
         self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path')
-        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | high | no | A then B, bound angle |', crit.stdout)
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | session | resolved at launch | high | no | A then B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 hot, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
@@ -194,14 +419,24 @@ class Packing(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Bundles: 4 of at most 100 lines', r.stdout, 'workspace.json review_bundle_lines replaces the config')
         ws = pathlib.Path(self.tmp.name) / 'ws'; ws.mkdir()
-        (ws / 'models.json').write_text(json.dumps({'profiles': {'x': {'model': 'other-large'}}, 'tasks': {'review_cross_family': {'try': ['x']}}}))
+        (ws / 'models.json').write_text(json.dumps({
+            'profiles': {'x': {'model': 'other-large', 'harness': 'vibe'}, 'judge': {'model': 'opencode/judge'}},
+            'tasks': {'review_cross_family': {'try': ['x']}, 'review_verifier': {'try': ['judge']}},
+        }))
         for word, second in (([], False), (['--second-judge'], True)):
             r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path',
-                                '--set', 'finder.effort=xhigh', *word], cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
+                                '--model', 'claude-example', '--set', 'finder.effort=xhigh', *word],
+                               cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(f'1 hot, {1 if second else 0} cross-family finder{"" if second else "s"}. ', r.stdout, word)
             self.assertEqual('other-large judges each hot batch a second time' in r.stdout, second, word)
-            self.assertIn(f'| xhigh | {"yes" if second else "no"} |', r.stdout, word)
+            finder_rows = [line.split(' | ') for line in r.stdout.splitlines() if re.match(r'^\| \d+ \| find:', line)]
+            expected = [['claude-example', 'claude', 'xhigh', 'yes' if second else 'no']]
+            if second:
+                expected.append(['other-large', 'vibe', 'xhigh', 'yes'])
+            self.assertEqual([row[8:12] for row in finder_rows], expected)
+            self.assertIn('| verifier | opencode/judge | opencode | high |', r.stdout)
+            self.assertEqual('| cross-family verifier | other-large | vibe | high |' in r.stdout, second)
 
     def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_the_cross_family_candidates_included(self):
         # 24 code files of 13 lines, one bundle: the runner's batches() packs files whole up to verifier.budget_lines.
@@ -217,7 +452,10 @@ class Packing(unittest.TestCase):
                                 '--set', f'verifier.budget_candidates={cap}', '--set', f'verifier.budget_candidates_critical={cap}', *a],
                                cwd=ROOT, capture_output=True, text=True, env={**os.environ, 'WORKSPACE_ROOT': str(empty), **(env or {})})
             self.assertEqual(r.returncode, 0, r.stderr)
-            return int(next(l for l in r.stdout.splitlines() if l.startswith('| verifier |')).rstrip(' |').rsplit('|', 1)[1]) - 1
+            stage_table = r.stdout.split('| Finder |', 1)[0]
+            rows = [line for line in stage_table.splitlines()
+                    if line.startswith(('| verifier |', '| cross-family verifier |'))]
+            return sum(int(line.rstrip(' |').rsplit('|', 1)[1]) for line in rows) - 1
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
@@ -281,6 +519,15 @@ class Stages(unittest.TestCase):
         self.assertEqual(rp.project(self.cfg('light'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
         self.assertEqual(rp.project(self.cfg('standard'), None, None, MAT, 0, 4)[0][0][3].split(',')[0], 'every band kept')
 
+    def test_a_round_with_no_projected_candidates_still_runs_its_reflector_once(self):
+        config = self.cfg('critical')
+        reflector = {'model': 'codex-light', 'harness': 'codex', 'effort': 'low'}
+        default, unrouted = rp.project(config, None, nfinders=0)[:2]
+        selected, routed = rp.project(config, None, nfinders=0, reflector=reflector)[:2]
+        self.assertEqual([(row[0], row[5]) for row in default], [('finder x0', 0), ('verifier', 1)])
+        self.assertEqual([(row[0], row[5]) for row in selected], [('finder x0', 0), ('reflector', 1), ('verifier', 0)])
+        self.assertEqual(unrouted, routed)
+
     def test_a_second_judge_reruns_each_critical_batch_s_checks_and_reads_its_candidates_again(self):
         # 20 candidates, five of them run-shaped, at five a judge: four first judges. With one of the runner's two
         # batches critical, half the candidates sit on critical batches, judged at verifier.effort_critical, and
@@ -292,8 +539,9 @@ class Stages(unittest.TestCase):
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')
         crit = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
-        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 1 + 2), 'a second judge on each critical batch, beside the reflector')
-        self.assertTrue(crit[0][1][1].endswith(', other-large x2'), crit[0][1][1])
+        self.assertEqual((plain[0][1][5], crit[0][1][5]), (4 + 1, 4 + 1), 'the primary judges and reflector share a row')
+        self.assertEqual((crit[0][2][0], crit[0][2][1], crit[0][2][5]), ('cross-family verifier', 'other-large', 2),
+                         'the two cross-family judges have their own row')
         (lo, hi), (clo, chi) = plain[4], crit[4]
         self.assertEqual((hi - lo, chi - clo), (5 * 10, 2 * 5 * 10), 'the second judge lengthens the slowest chain')
         jo = 5 * b['judge_run_out'] + 15 * b['judge_read_out']

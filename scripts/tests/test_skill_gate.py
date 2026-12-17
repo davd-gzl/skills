@@ -142,6 +142,13 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(post, prompt='/ws:review ai https://github.com/o/r/pull/5')[0], 0)
         self.assertEqual(self.hook(post, prompt='/ws:review heavy ai o/r#5')[0], 0, 'a preset before it keeps it')
         self.assertEqual(self.hook(post, prompt='/ws:review full xhigh mistral ai o/r#5')[0], 0, 'and so do the launch words')
+        for prompt in ('/ws:review tight ai o/r#5', '/ws:review standard ai o/r#5', '/ws:review quick wide ai o/r#5',
+                       '/ws:review light ai o/r#5', '/ws:review --profile local ai o/r#5', '/ws:review --guarantees g.json ai o/r#5',
+                       '/ws:review --Profile local ai o/r#5', '/ws:review --profile local --guarantees g.json tight ai o/r#5'):
+            self.assertEqual(self.hook(post, prompt=prompt)[0], 0, f'{prompt!r}: a focus width or a valued option keeps it')
+        for prompt in ('/ws:review --profile ai o/r#5', '/ws:review --profile -x ai o/r#5', '/ws:review --profile',
+                       '/ws:review tight --profile local ai o/r#5'):
+            self.assertEqual(self.hook(post, prompt=prompt)[0], 2, f'{prompt!r}: an option\'s value is no word')
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:review ai o/r#5')[0], 2, 'it carries the post alone')
         self.assertEqual(self.hook(post, prompt='/ws:review https://github.com/o/r/pull/5')[0], 2, 'a review posts nothing')
         self.assertEqual(self.hook(post, prompt='/ws:review o/r#5 ai')[0], 2, 'a flag after the target is part of it')
@@ -228,7 +235,17 @@ class PublishWords(GateCase):
         post5, post6 = (f'./scripts/post-review.sh {d} --as-ai' for d in (five, six))
         self.assertEqual(self.posts(post5, every, start5, 'what about the other one?'), 0, 'a round the session started with ai')
         self.assertEqual(self.posts(post6, every, start5, 'hi'), 2, 'a target the session started no round on')
-        for call in ('./skills/scripts/review-start.sh --model m o/r#6', './skills/scripts/review-start.sh --help ai o/r#6',
+        with_harness = starts('./scripts/review-start.sh --model m --harness codex ai o/r#6')
+        self.assertEqual(self.posts(post6, every, with_harness, 'hi'), 0)
+        with_profile = starts('./scripts/review-start.sh --profile local --guarantees g.json wide ai o/r#6')
+        self.assertEqual(self.posts(post6, every, with_profile, 'hi'), 0, 'review-start\'s valued options before its words')
+        for call in ('./scripts/review-start.sh ai --profile x o/r#6', './scripts/review-start.sh tight --guarantees g.json ai o/r#6',
+                     './scripts/review-start.sh --profile "" ai o/r#6', './scripts/review-start.sh --profile ai o/r#6',
+                     './scripts/review-start.sh --model -x ai o/r#6'):
+            self.assertEqual(self.posts(post6, every, starts(call), 'hi'), 2, f'{call!r}: review-start.sh refuses it')
+        for call in ('./skills/scripts/review-start.sh --model m o/r#6',
+                     './skills/scripts/review-start.sh --model m --harness ai o/r#6',
+                     './skills/scripts/review-start.sh --model m --harness codex plan ai o/r#6', './skills/scripts/review-start.sh --help ai o/r#6',
                      './skills/scripts/review-start.sh --model m plan ai o/r#6', 'grep -n review-start.sh ai o/r#6 notes.md',
                      'echo ./review-start.sh ai o/r#6', 'cat > x <<EOF\n./review-start.sh ai o/r#6\nEOF',
                      './skills/scripts/not-review-start.sh ai o/r#6', './review-start.sh --model m ai o/r#6 o/r#7'):

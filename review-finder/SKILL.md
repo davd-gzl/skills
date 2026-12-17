@@ -85,10 +85,13 @@ markdown heading.
    size or complexity claim such as linear in the input or under N bytes, a
    value it computes from input. Return it as a Warning whose `verify_by` is
    the run that settles it, a differential test against the old code or
-   timings at doubling sizes. A guard the change adds that your read finds
-   holding stays under `bounds`, as framing B lists it.
+   timings at doubling sizes. Each bound you verify goes under `bounds`,
+   planned or not and dropped or not: its file, its line, the exact property
+   in `guards`, and the source or check that showed it in `settled_by`,
+   empty where evidence is still needed, the candidate or gap then reported
+   in its own field.
 6. Write what you return to `<round dir>/candidates/find-<job>.json`:
-   `candidates`, `dropped`, `unfinished`, each part of your bundle you did not
+   `candidates`, `dropped`, `bounds`, `unfinished`, each part of your bundle you did not
    finish as its `angle`, the `files` left and `why`, and `leads`, each
    `{file, line, question}` about code the change does not compute itself,
    worth a walk of its own, which the reflector and the round note take up; a

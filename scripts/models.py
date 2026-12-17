@@ -9,9 +9,11 @@ user's word), `available` (false while the user has no access; every lookup skip
 mounted in.
 
     ./scripts/models.py pick <task>    the first available `try` profile: model, harness, effort
+    ./scripts/models.py review-default <models.json>    the configured orchestrator model and CLI
 """
 import json
 import pathlib
+import re
 import sys
 
 # absolute, not resolve: a skills checkout linked into the consumer still finds the consumer's root. Called through a
@@ -59,16 +61,79 @@ def first_model(name, models=None):
 # The model tiers a review task may name after its stage, review_finder_light: a consumer may set them ahead of the
 # runner that reads them, and a launch must not fail on them meanwhile.
 TIERS = ('light', 'critical')
+REVIEW_HARNESSES = ('claude', 'codex', 'opencode', 'vibe')
+ADAPTER_NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}')
+PROVIDER_KEY = re.compile(r'[A-Z][A-Z0-9_]*_API_KEY')
+PUBLISHING_KEY_PREFIXES = ('GIT', 'GH_', 'SSH_', 'KEYRING_', 'CI_', 'DOCKER_', 'NPM_', 'AWS_', 'GCP_', 'AZURE_',
+                           'SLACK_', 'DISCORD_', 'GLAB_', 'BITBUCKET_', 'PYPI_', 'TWINE_')
+
+
+def review_adapters(registry):
+    """Validate workspace or pinned review adapter definitions without reading their commands or environment."""
+    if not isinstance(registry, dict):
+        raise ValueError('review_harnesses must be an object of named adapters')
+    adapters = {}
+    for name, spec in registry.items():
+        if (not isinstance(name, str) or not ADAPTER_NAME.fullmatch(name)
+                or name in (*REVIEW_HARNESSES, 'constructor', 'prototype')):
+            raise ValueError(f'invalid custom review harness name {name!r}')
+        if not isinstance(spec, dict) or set(spec) - {'argv', 'env'}:
+            raise ValueError(f'review harness {name} must define argv and optional env')
+        argv = spec.get('argv')
+        if (not isinstance(argv, list) or not argv
+                or any(not isinstance(arg, str) or '\0' in arg for arg in argv)
+                or not pathlib.Path(argv[0]).is_absolute()):
+            raise ValueError(f'review harness {name} needs argv starting with an absolute executable path')
+        env = spec.get('env', [])
+        if not isinstance(env, list) or any(
+            not isinstance(key, str) or not PROVIDER_KEY.fullmatch(key) or key.startswith(PUBLISHING_KEY_PREFIXES)
+            for key in env
+        ):
+            raise ValueError(f'review harness {name} env takes only model provider API key names')
+        adapters[name] = {'argv': list(argv)}
+        if env:
+            adapters[name]['env'] = list(dict.fromkeys(env))
+    return adapters
+
+
+def review_assignment(model, harness, adapters=()):
+    if not isinstance(model, str) or not model or model.startswith('-') or any(c.isspace() for c in model):
+        raise ValueError(f'invalid review model {model!r}')
+    if not isinstance(harness, str) or (harness not in REVIEW_HARNESSES and harness not in adapters):
+        raise ValueError(f'unknown review harness {harness!r}')
+    return {'model': model, 'harness': harness}
+
+
+def review_orchestrator(config, role='orchestrator', fallback=None, adapters=None):
+    if role not in config.get('tasks', {}):
+        if fallback:
+            return fallback
+        raise ValueError('models.json has no orchestrator task')
+    tries, _, effort = task(config, role)
+    if not tries:
+        raise ValueError(f'{role} has no available profile')
+    chosen = tries[0]
+    if chosen.get('ask'):
+        raise ValueError(f'{role} profile {chosen["name"]} requires explicit approval')
+    if adapters is None:
+        adapters = review_adapters(config.get('review_harnesses', {}))
+    harness = chosen.get('harness')
+    result = review_assignment(chosen['model'], harness, adapters)
+    if harness not in ('claude', 'codex') and harness not in adapters:
+        raise ValueError(f'{role} takes a claude, codex or configured review harness')
+    if effort := chosen.get('effort') or effort:
+        result['effort'] = effort
+    return result
 
 
 def review_models(review, models=None):
     """The review pipeline's config with each stage's model from models.json: task review_<stage> sets that stage's
     model, the harness its profile names where not claude and its variants where the model runs off claude,
     review_cross_family the model of each finder's twin and of each critical batch's second judge, as
-    stages.cross_family.
+    stages.cross_family. An optional review_reflector task supplies the reflector's model, harness and effort.
     ValueError on a model key in the review config itself, so a model is set in one file, and on a review_ task naming
     no stage, a stage's tier task, review_<stage>_<tier>, aside. A stage no task names runs on the session's model, as
-    before."""
+    before. The reflector inherits the verifier's settings when it has no override."""
     models = models or load()
     # A preset or a scope lays its own stage keys over the config after this, so a model there would slip past too.
     presets = [(f'{p}.{st}', s) for table in ('presets', 'scope_stages') for p, stages in (review.get(table) or {}).items()
@@ -80,12 +145,18 @@ def review_models(review, models=None):
     for name in models.get('tasks', {}):
         if not name.startswith('review_'):
             continue
-        tries, _, _ = task(models, name)
+        tries, _, effort = task(models, name)
         if not tries:
             continue
         stage = name[len('review_'):]
         if stage == 'cross_family':
             review['cross_family'] = {'model': tries[0]['model'], **{k: tries[0][k] for k in ('harness', 'variants') if tries[0].get(k)}}
+        elif stage == 'reflector':
+            chosen = tries[0]
+            reflector = review.setdefault(stage, {})
+            reflector.update({key: chosen[key] for key in ('model', 'harness', 'variants') if chosen.get(key)})
+            if selected_effort := chosen.get('effort') or effort:
+                reflector['effort'] = selected_effort
         elif isinstance(review.get(stage), dict):
             review[stage]['model'] = tries[0]['model']
             # A claude harness stays implicit: run-local runs a claude-* model on claude, and a stage naming none keeps
@@ -120,6 +191,15 @@ def review_workspace(review, root):
 
 
 def main(argv):
+    if argv[:1] == ['review-default'] and len(argv) == 2:
+        try:
+            selected = review_orchestrator(load(argv[1]))
+        except (KeyError, ValueError, TypeError, AttributeError, OSError) as e:
+            print(f'models: {e}', file=sys.stderr)
+            return 2
+        print(f'{selected["model"]}\t{selected["harness"]}')
+        return 0
+
     if argv[:1] == ['pick'] and len(argv) == 2:
         try:
             tries, also, effort = task(load(), argv[1])

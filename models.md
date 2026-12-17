@@ -27,6 +27,13 @@ profile of a task's `try` list, with its model, harness and effort.
   and a judgment of what a rule, a design or code means `judge`. The review
   runner's stages take `review_<stage>`, and on the `mistral` word the twin
   of each finder and the second judge of each hot batch, `review_cross_family`.
+- A named set of review assignments under `review_profiles` overrides
+  the matching tasks for one review. Select it with `--profile <name>`.
+  `review_planner` and `review_drafter` fall back to `orchestrator`.
+  `review_reflector` falls back to the verifier's assignment. Claims and
+  page finders take `review_content_finder` where set, else `review_finder`.
+  Register a custom harness under `review_harnesses` using the
+  [review adapter protocol](scripts/workflows/review-pipeline.md#custom-harnesses).
 - The `merge_judge` task lists exactly two `judges` profiles, read by
   `skills/agents/merger/SKILL.md`; `pick` does not apply to it.
 - The agent moves one profile up a task's list when a result is refuted

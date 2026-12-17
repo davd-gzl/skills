@@ -159,9 +159,9 @@ relies on, and its judges take smaller batches.
 
 | Word | For | What changes |
 | --- | --- | --- |
-| `/ws:review light <target>` | code I know | the largest bundles, so the fewest finders |
+| `/ws:review wide <target>` | code I know | the largest bundles, so the fewest finders |
 | `/ws:review <target>` | any change | bundles half that size |
-| `/ws:review heavy <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
+| `/ws:review tight <target>` | code that is urgent or unknown | bundles a quarter that size, run by an orchestrator agent |
 | `/ws:review full <target>` | a change worth every angle | adds the craft, claims and page finders |
 | `/ws:review xhigh <target>` | code that is hard | finders at `xhigh` |
 | `/ws:review mistral <target>` | a second opinion | on another model family, a twin of each finder over a bundle and a second judge on every hot batch |
@@ -329,7 +329,7 @@ since a missing link is no number.
 | [`scripts/workflows/`](scripts/workflows/) | the round's runner, `review-pipeline.js`, its knobs in `review-pipeline.json`, `args-script.py` that hands it the args, and `run-local.mjs` that runs it outside Claude Code |
 | [`scripts/blank-comments.py`](scripts/blank-comments.py) | copies a worktree with its comments blanked and its line numbers kept, Go and TypeScript through the helpers beside it |
 | [`scripts/sandbox-run.sh`](scripts/sandbox-run.sh), [`scripts/review-sandbox`](scripts/review-sandbox) | run code a pull request's author wrote where it reaches nothing else; `review-sandbox` also shows it the round's directory and the agent's scratch |
-| [`scripts/agent-sandbox.sh`](scripts/agent-sandbox.sh), [`scripts/keyring-filter.py`](scripts/keyring-filter.py) | run a model's CLI with no credential to publish with, for `run-local.mjs` and the review orchestrator |
+| [`scripts/agent-sandbox.sh`](scripts/agent-sandbox.sh) | run a review model through the installed Agent OS launcher without publishing credentials |
 | [`scripts/review-orchestrator.sh`](scripts/review-orchestrator.sh) | run a review round's orchestrator in that sandbox, on [`review/orchestrator.md`](review/orchestrator.md) |
 | [`scripts/post-review.sh`](scripts/post-review.sh), [`scripts/scrub-text`](scripts/scrub-text) | post a drafted review after its locks; `scrub-text` refuses text bound for a public repository that carries a secret or a private name |
 | [`scripts/prose-check.py`](scripts/prose-check.py) | the mechanical steps of the closing pass over a draft |
@@ -338,6 +338,11 @@ since a missing link is no number.
 | [`scripts/repin-links.py`](scripts/repin-links.py) | moves a file's code links from one commit to another, its line anchors carried |
 | [`scripts/tests/`](scripts/tests/) | the tests of the gate, the reply check, the growth check, the scrub, the snapshot and the review's scripts |
 | [`tools/`](tools/) | one Rust crate, two binaries: `round`, a review round's fixed steps, from resolving every link at its sha to writing `claims.md` from the verdicts, and `rules lint`; [`tools/README.md`](tools/README.md) holds the contract |
+
+Install the Agent OS launcher before running review stages or author code. Set
+`AGENT_OS_BIN` to its absolute executable path when the launcher is outside
+`/opt/agent-os/bin` or `$HOME/.local/bin`. The review commands stop if the
+launcher is missing.
 
 The rules call each review script as `./scripts/<name>` from the workspace
 root, so a workspace links each one there, `scripts/<name>` to

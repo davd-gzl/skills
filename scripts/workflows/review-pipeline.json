@@ -1,11 +1,9 @@
 {
- "_doc": "The stages of scripts/workflows/review-pipeline.js, the runner of skills/review.md; ./scripts/review-setup.sh writes it as args.stages, the models.json review_<stage> tasks laid over it, review_cross_family as stages.cross_family. Past the judges the runner returns the round assemble command, and the master runs it and writes the draft and the overview itself. model: never set here; the review_<stage> task of models.json names a stage's model, every stage no task names inheriting the session's. planner: skipped, since a rule cuts the bundles: no LLM planner showed a measured gain. finder: each runs skills/review-finder/SKILL.md, handed none of the author's words; the changed code files of the risk table group by zone, the first touched catalog section holding each, else its directory, and zones merge into bundles up to finder.bundle_lines, 400, or a map from model id to a line count read at the finder stage's model, else its default key, a change under it one bundle; the importance preset multiplies finder.bundle_lines by its finder.bundle_scale, light 1, standard 0.5, heavy 0.25; config, docs and tests ride with their code, and a change with no code takes one finder, and its twin on --second-judge, at most at high; each bundle is read whole by one finder on the review_finder task's model, else the session's, on framing A, what the change does wrong, then framing B, who it reaches, finder.second being false; a critical bundle, holding a hot file or on args.critical_path, has it take the bound angle too; where setup keeps stages.cross_family, on --second-judge alone, each such finder has a twin on its model, the same framing and job; finder.scopes lists the angles of each scope, lean, normal and full, setup's --scope picking one as finder.angles and scope_stages adding the rest of its keys; the critical preset runs its bound finders by group alone, a bound covered only by a run with its output quoted; claims and page each run in a finder of their own on the full scope, claims also on +claims. A finder hunts Criticals and Warnings and returns a Nit it meets without hunting for one, each quoted, and runs nothing. A dead finder runs once more; what a finder leaves unfinished or unread, its leads and a bound no run covered go to the reflector and on the result under thin, and no finder reruns over them. finder.tools is the configured cap on a finder's tool calls, never measured as enough. verifier: once every finder returns, one fresh agent on skills/review-judge/SKILL.md, the reflector, reads the union: it first groups the candidates naming one defect, each group judged once, and writes the groups, on which judges on the same skill take the grouped candidates while it goes on; then, the catalog lines no candidate covers included, it adds candidates that a second wave of judges takes beside the first; each wave goes one bundle a judge, a candidate on a file no bundle holds joining the bundle nearest by directory, a bundle split where its candidates' files pass budget_lines, the changed lines one judge reads, which follows finder.bundle_lines, unscaled, where it is null, or its candidates pass budget_candidates, three, a file split only then, a batch also closing before a file that would take it past budget_candidates_target, null for none, a file's own candidates staying whole up to the cap, each candidate run on its own; a critical bundle's batches close at the _critical keys, two candidates, its judge runs at effort_critical; where setup keeps stages.cross_family, on --second-judge alone, a second judge on its model reads every critical batch of a change with code beside the first, every batch of the critical preset's pass included, a disagreement going to a third judge on the first one's model; each other real bug a judge reports on a line no candidate holds goes to one more wave of judges, whose own reports stay on the result under other_bugs. effort is finder.effort, high, which setup's --effort replaces, for every finder, and high for the judges. _baseline is what ./scripts/review-plan.py projects from, each number with the round it was measured on.",
  "_unmeasured": {
-  "_doc": "Each value below is set by judgment, not by a measurement: the retro of skills/review.md reads every one against its round and keeps it or proposes a new value with that round as its evidence; a key leaves this list once a measurement backs its value.",
   "finder.bundle_lines": "the code lines one finder reads well: a finder raising nothing at many turns on a large bundle says lower, one finishing early on a small one says higher",
   "finder.max_per_bundle": "the most finders a bundle gets",
   "finder.effort": "the finders' effort where setup's --effort names none: confirmed findings against turns and output tokens",
-  "finder.bundle_scale": "how finely each importance word cuts, light 1, standard 0.5, heavy 0.25, each preset setting its own: confirmed findings per finder and per dollar at each scale",
+  "finder.bundle_scale": "how finely each focus width cuts: wide 1, standard 0.5, tight 0.25, each preset setting its own: confirmed findings per finder and per dollar at each scale",
   "verifier.budget_lines": "the changed lines of code one judge reads, finder.bundle_lines while null: a judge whose candidates went to a continuation, as the runner logs it, says lower, a round whose every judge settled its batch in one call says it can go higher; a batch holding one file, or files counting no lines, tests and files outside the diff, stays one batch at any value, so its continuation says nothing of this key",
   "finder.tools": "the cap on a finder's tool calls: a finder stopped at the cap says higher",
   "verifier.budget_candidates": "the candidates one judge takes, three: the largest batch the rounds measured, where no judge of one to three candidates needed a continuation; a round whose judges of more settle each batch in one call says it can go higher. A number, or a map from model id to one read at the verifier's model, else its default key; the consumer's workspace.json review_budget_candidates replaces it",
@@ -53,6 +51,12 @@
    ]
   }
  },
+ "content_finder": {
+  "effort": null
+ },
+ "reflector": {
+  "effort": null
+ },
  "verifier": {
   "effort": "high",
   "effort_critical": "high",
@@ -63,7 +67,6 @@
   "budget_candidates_target": null
  },
  "_baseline": {
-  "_doc": "per-agent output tokens and minutes measured on the last round, scripts/review-plan.py projects a round from them; candidates is the merged count that round produced with `finders` finders at `cap`; verifier_min is the slowest verifier, before the tool-call budget; verifier_min and verifier_out were measured with no budget, and the projection scales both by tools over the baseline's tools, an estimate until a budgeted round measures it Every *_out is the stage's output per agent from ./scripts/review-retro.py over that round's workflow directory; the regex count it replaced read about double. stage_turns and stage_ctx are the API calls per agent and the mean context per call, per stage, from ./scripts/review-retro.py over the same round's transcripts, cache_write_share its cache write over its cache read: the projection multiplies agents by turns by context for cache read, which is most of what a round costs.",
   "measured_on": "a deep round of this runner, 2026-12-06, on a 308-line diff: a finder at xhigh, 66k output at 129k context per turn over 38 turns, the five finders alike whatever the diff size; the planner over nine plan-only runs, 13 turns at 94k and 20k output, medians; a judge, 23 turns at 57k, since no batch judge has been measured under the bundle shape; the rest per agent as the keys below carry them",
   "finder_out": 66000,
   "finder_out_high": 24285,
@@ -78,7 +81,6 @@
   "candidates": 19,
   "cap": 3,
   "price": {
-   "_doc": "output-token price relative to opus, for the projection",
    "opus": 1.0,
    "sonnet": 0.2,
    "haiku": 0.07,
@@ -101,7 +103,6 @@
   "cache_write_share": 0.035
  },
  "scope_stages": {
-  "_doc": "What a scope word sets beside its angles, per Presets in skills/review.md, laid over each stage's keys before the preset's, by the runner and the projection alike.",
   "lean": {
    "finder": {
     "serious_only": true
@@ -109,7 +110,6 @@
   }
  },
  "presets": {
-  "_doc": "The importance word picks the preset: review light takes light, review heavy heavy, neither standard, and a security concern critical, per Presets in skills/review.md. light, standard and heavy differ only in finder.bundle_scale. Of the scope's angle list the runner reads only catalog, craft, claims and page, and a list holding no angle but claims or page runs no code finder; the other names are labels the projection prices. critical: no code finder, args.topics carrying the bounds to bound finders by group, its empty angle list never replaced by a scope.",
   "light": {
    "finder": {
     "bundle_scale": 1

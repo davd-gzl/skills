@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset light|standard|heavy|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--config path] [--set stage.key=value ... [--write]]
-                             [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...]
+    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees path] [--config path] [--set stage.key=value ... [--write]]
+                             [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
 naming its bundle and its framing, a line counting the bundles and the hot ones, then the
@@ -12,7 +12,9 @@ angles from finder.scopes, normal unless named; the critical preset keeps its ow
 --critical-path is args.critical_path, which makes every bundle holding code critical, as a hot file makes its own. That
 projection is the ceiling, every finder returning what the measured round's did, and a second line gives the floor
 beneath it, one candidate per finder, which is where a diff with material for one bundle lands. --candidates N, a count from a prior round,
-collapses the two to one figure. --set applies a knob to this projection alone, and --write saves every --set to the
+collapses the two to one figure. --projection-out writes estimated_cost_usd as the same whole dollar amount the table
+displays for the workers, or null if any worker model lacks usable rates. Planning and drafting have no usage
+estimate. --set applies a knob to this projection alone, and --write saves every --set to the
 file --config names, so `/ws:review set finder effort high` is `--config <copy> --set finder.effort=high --write`; a
 value that parses as a number or a bool is stored as one, a comma list as a list. --write is refused on the skills
 repository's own scripts/workflows/review-pipeline.json, a public file: it saves only to a consumer's copy.
@@ -40,7 +42,8 @@ whose config entry carries a skills list, the planner's today, rules-<stage>.md,
 named sections of that list, plus every --extra stage=path#Heading the parent adds; the workflow takes the directory as
 args.rules_dir, since an agent told path#Heading reads the whole file. The finders and the judges read their folder
 skills and get no rules file, so an --extra naming them is refused. --model names the session's model, which every stage no review_<stage> task of
-models.json names runs on, for the table and the rate the cost is read at. --topic adds one topic, args.topics, counted
+models.json names runs on, for the table and the rate the cost is read at. --harness names the same launch default
+as run-local.mjs. A custom name comes from the resolved review profile. --topic adds one topic, args.topics, counted
 as --topics and listed under the table. --group <text> opens a topic group, args.topic_groups, and every --topic after
 it, up to the next --group, is that group's; a topic before any --group stays ungrouped. Each group is one bound
 finder carrying its topics alone, and each ungrouped topic a finder of its own.
@@ -55,6 +58,7 @@ preset, named on stderr.
 """
 import json
 from pathlib import Path
+from typing import NamedTuple
 import os, math, re, shutil, subprocess, sys, tempfile
 # realpath: called through a consumer's link to this file, the siblings still sit beside the file itself.
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -200,7 +204,7 @@ def is_xf(finder):
 
 def bundle_cap(finder):
     """finder.bundle_lines: a line count, or a map from model id to one, read at the finder stage's model, else its
-    default key, times the importance preset's finder.bundle_scale, as the runner reads it."""
+    default key, times the focus width's finder.bundle_scale, as the runner reads it."""
     v = finder.get('bundle_lines')
     if isinstance(v, dict): v = v.get(run_on(finder), v.get('default'))
     # Half up, as the runner's Math.round reads it, never Python's half to even.
@@ -219,11 +223,18 @@ def parse(v):
         return f if math.isfinite(f) else v
 
 
+FOCUS_WIDTHS = {'heavy': 'tight', 'standard': 'standard', 'light': 'wide'}
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] in (['-h'], ['--help']): print(__doc__.strip()); return
     path = os.path.join(HERE, 'workflows', 'review-pipeline.json')
     second_judge = False
+    projection_out = None
+    harness = None
+    review_profile_file = None
+    guarantees = []
     cands = None; sets = []; preset = 'standard'; scope = 'normal'; compare = False; diff = None; mat_out = None; mat_in = None; diff_out = None; angles = None; m = None; rules_dir = None; extras = {}; topics = 0; risk_file = None; sections_file = None; suite_min = 0; model = None; write = False; own_pr = False; critical_path = False; topic_texts = []; catalog = None; groups = []
     i = 0
     while i < len(args):
@@ -238,15 +249,30 @@ def main():
         elif args[i] == '--group': groups.append({'group': args[i + 1], 'topics': []}); i += 2
         elif args[i] == '--set': sets.append(args[i + 1]); i += 2
         elif args[i] == '--write': write = True; i += 1  # saves the --set knobs; without it they shape this projection alone
-        elif args[i] == '--preset': preset = args[i + 1]; i += 2
+        elif args[i] == '--preset': preset = {width: p for p, width in FOCUS_WIDTHS.items()}.get(args[i + 1], args[i + 1]); i += 2
         elif args[i] == '--scope': scope = args[i + 1]; i += 2
         elif args[i] == '--second-judge': second_judge = True; i += 1
         elif args[i] == '--suite-min': suite_min = int(args[i + 1]); i += 2
         elif args[i] == '--compare': compare = True; i += 1
         elif args[i] == '--model': model = args[i + 1]; i += 2  # the session's model, which every stage without a model key runs on
+        elif args[i] == '--harness':
+            harness = args[i + 1] if i + 1 < len(args) else ''
+            i += 2
+        elif args[i] == '--review-profile-file': review_profile_file = args[i + 1]; i += 2
+        elif args[i] == '--guarantees':
+            try:
+                with open(args[i + 1]) as manifest:
+                    data = json.load(manifest)
+                guarantees = data.get('guarantees') if isinstance(data, dict) else data
+                if not isinstance(guarantees, list):
+                    raise ValueError('expected an array of guarantees')
+            except (OSError, ValueError, IndexError) as error:
+                sys.exit(f'review-plan: --guarantees: {error}')
+            i += 2
         elif args[i] == '--diff': diff = args[i + 1:i + 4]; i += 4
         elif args[i] == '--catalog': catalog = args[i + 1]; i += 2  # args.catalog: the catalog angle runs only where one is named
         elif args[i] == '--diff-out': diff_out = args[i + 1]; i += 2
+        elif args[i] == '--projection-out': projection_out = args[i + 1]; i += 2
         elif args[i] == '--risk': risk_file = args[i + 1]; i += 2  # round risk --json, which setup passes: the changed files, each with its kind, tier and lines
         elif args[i] == '--sections': sections_file = args[i + 1]; i += 2  # round sections --catalog, which setup passes: the touched sections and their lines
         elif args[i] == '--material-out': mat_out = args[i + 1]; i += 2
@@ -291,7 +317,17 @@ def main():
         print('No workspace found, so no workspace.json rates and no models.json: every stage priced on the session model '
               'with no dollar figure; set WORKSPACE_ROOT.\n')
     try:
-        models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if review_profile_file:
+            from review_profile import apply_profile
+            apply_profile(cfg, review_profile_file)
+            for kv in sets:
+                key, value = kv.split('=', 1)
+                stage, key = key.split('.', 1)
+                cfg[stage][key] = parse(value)
+        else:
+            models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+        if harness is not None and harness not in models.REVIEW_HARNESSES and harness not in cfg.get('review_adapters', {}):
+            raise ValueError(f'unknown review harness {harness!r}')
         if root:
             # The consumer's workspace.json replaces a config key as setup's does at launch, so a --set it overrides is
             # said, never shown as applied while the projection prices the workspace's value.
@@ -334,27 +370,28 @@ def main():
     sections_json = json.load(open(sections_file)) if sections_file and os.path.exists(sections_file) else {}
     sections = sections_json.get('sections') or []
     excluded = set(sections_json.get('excluded') or [])
-    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path)
-    pack_of = lambda c: plan_of(c)[0]
-    # The judges' batches, as the runner cuts them at the ceiling: one a bundle split at the line budget, and the
-    # cross-family finders' tail.
-    judged = lambda c: plan_of(c)[1]
-    # Of those batches, the critical ones, judged at verifier.effort_critical, and the second judges they take.
-    crit_of = lambda c: plan_of(c)[2]
+    plan_of = lambda c: runner_plan(c, m, catalog, topics, groups, risk, sections, excluded, critical_path, harness=harness, guarantees=guarantees)
     if compare:
-        print('| Preset | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
+        print('| Focus width or mode | Agents | Output tokens | Opus-equivalent | Cache read | Cache write | Minutes |')
         print('| --- | --- | --- | --- | --- | --- | --- |')
         # The config's own keys, so a preset added or dropped there moves this table with it.
         for name in sorted(k for k in cfg.get('presets', {}) if not k.startswith('_')):
-            # The cross-family finders run on the second provider's account, set aside as the single-preset plan does.
-            c = apply(json.loads(json.dumps(cfg)), name, scope); c['_suite_min'] = suite_min; p = [x for x in pack_of(c) if not is_xf(x)]
-            ag, out, eq, mins, cr, cw = project(c, cands, angles, m, topics, len(p), bundles=judged(c), critical=crit_of(c))[1:]
-            print(f'| {name} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
-        print('Opus-equivalent weighs each stage by its model price. Projections until the outcome table measures them.')
+            if name == 'critical' and guarantees:
+                continue
+            c = apply(json.loads(json.dumps(cfg)), name, scope)
+            c['_suite_min'] = suite_min
+            packing, bundles, critical, targets = plan_of(c)
+            _, ag, out, eq, mins, cr, cw, _ = project(c, cands, angles, m, topics, bundles=bundles, critical=critical,
+                                                     packing=packing, targets=targets)
+            print(f'| {FOCUS_WIDTHS.get(name, name)} | {ag} | ~{out // 1000}k | ~{eq // 1000}k | ~{cr // 1000000}M | ~{cw / 1e6:.1f}M | {clock(mins)} |')
+        if guarantees:
+            print('The bound-only preset is omitted because guarantee ownership needs code finders.')
+        print('Opus-equivalent uses the weights in the baseline. Projections until the outcome table measures them.')
         return
     if preset:
         cfg = apply(cfg, preset, scope)
-        print(f'preset: {preset}, scope: {scope}\n')
+        label = f'Focus width: {FOCUS_WIDTHS[preset]}' if preset in FOCUS_WIDTHS else f'Review mode: {preset}'
+        print(f'{label}, scope: {scope}\n')
     if rules_dir:
         if stray := sorted(set(extras) - set(ruled(cfg))):
             sys.exit(f'review-plan: --extra {", ".join(stray)}: no rules file for that stage; --extra feeds {", ".join(ruled(cfg))} alone, '
@@ -367,33 +404,64 @@ def main():
         print(f'{js}: parses' if r.returncode == 0 else f'{js}: DOES NOT PARSE\n{r.stderr.strip()[:600]}', '\n')
     if own_pr: cfg['_own_pr'] = True
     cfg['_suite_min'] = suite_min
-    packing = pack_of(cfg)
-    # The cross-family finders run on the second provider's account, so the projection prices the session's finders
-    # alone and they get a row of their own.
+    packing, judge_batches, critical_batches, targets = plan_of(cfg)
     xfs = [p for p in packing if is_xf(p)]
-    own = [p for p in packing if not is_xf(p)]
-    n1 = len(own)
-    # The runner caps a change with no code at high, so the projection prices the effort its map names.
-    cfg['finder']['effort'] = next((p['effort'] for p in own if p.get('effort')), cfg['finder']['effort'])
-    rows, agents, out, eq, minutes, cr, cw = project(cfg, cands, angles, m, topics, n1, bundles=judged(cfg), critical=crit_of(cfg))
-    low = None if cands else project(cfg, cands, angles, m, topics, n1, floor=True, bundles=judged(cfg), critical=crit_of(cfg))
-    if xfs:
-        rows.insert(1, (f'cross-family finder x{len(xfs)}', (cfg.get('cross_family') or {}).get('model'), 'its harness',
-                        'a twin of each finder over a bundle, its framing and its job', 'skills/review-finder/SKILL.md, on its own account, outside the projection below', len(xfs)))
+    rows, agents, out, eq, minutes, cr, cw, estimates = project(cfg, cands, angles, m, topics, bundles=judge_batches,
+                                                               critical=critical_batches, packing=packing, targets=targets)
+    low = None if cands else project(cfg, cands, angles, m, topics, floor=True, bundles=judge_batches,
+                                     critical=critical_batches, packing=packing, targets=targets)
     b = cfg.get('_baseline', {})
-    print('| Stage | Model | Effort | Knob | Reads | Agents |')
-    print('| --- | --- | --- | --- | --- | --- |')
-    for r in rows: print('| ' + ' | '.join(str(x) for x in r) + ' |')
+    print('| Stage | Model | Harness | Effort | Knob | Reads | Agents |')
+    print('| --- | --- | --- | --- | --- | --- | --- |')
+    for name, model, effort, knob, reads, count in rows:
+        stage = 'cross_family' if name.startswith('cross-family ') else name.split()[0]
+        cli = (next(p['launch']['harness'] for p in packing if content_job(p)) if stage == 'content_finder'
+               else targets[stage]['harness']) or 'resolved at launch'
+        print(f'| {name} | {model} | {cli} | {effort} | {knob} | {reads} | {count} |')
+    print('\nThe reflector uses one agent at the existing verifier baseline.')
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
-    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Effort | Second judge | Framing |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
-    for k, p in enumerate(packing, 1):
+    print('\n| Finder | Name | Kind | Bundle | Zones | Label | Files | Code lines | Model | Harness | Review effort | Second judge | Angles | Temperature | Focus width |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    finder = cfg.get('finder', {})
+    tight_limit = bundle_cap({**finder, 'bundle_scale': 0.25})
+    standard_limit = bundle_cap({**finder, 'bundle_scale': 0.5})
+    for p in packing:
         framing = p.get('framing') or ', '.join(a for a, _ in p['cells'])
+        if p['kind'] in ('bound', 'topic'):
+            framing = 'Bound check'
+        limit = p.get('line_limit')
+        if limit is None:
+            width = ''
+        elif limit <= tight_limit:
+            width = 'tight'
+        elif limit <= standard_limit:
+            width = 'standard'
+        else:
+            width = 'wide'
         second = '' if p.get('second_judge') is None else 'yes' if p['second_judge'] else 'no'
-        print(f'| {k} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
-              f'{len(p["files"])} | {p["lines"]} | {p.get("effort") or ""} | {second} | {framing} |')
+        target = finder_target(p, targets)
+        model = target.get('model') or 'session'
+        cli = target['harness'] or 'resolved at launch'
+        print(f'| {p["job"]} | {p["label"]} | {p["kind"]} | {p.get("bundle", "")} | {", ".join(p.get("zones") or [])} | {p.get("tag") or ""} | '
+              f'{len(p["files"])} | {p["lines"]} | {model} | {cli} | {p.get("effort") or ""} | {second} | {framing} | {p.get("temperature") or ""} | {width} |')
+    owned = [g for finder in packing for g in finder.get('guarantees', [])]
+    if owned:
+        print('\n| Guarantee | Owner | Independent finder | Bundles | Evidence |')
+        print('| --- | --- | --- | --- | --- |')
+        def cell(value):
+            return ' '.join(str(value).split()).replace('|', '\\|')
+        for g in owned:
+            second = f'Finder {g["second_job"]} ({cell(g["second"])})' if g.get('second_job') else '—'
+            print(f'| {cell(g["id"])} — {cell(g["statement"])} | Finder {g["job"]} ({cell(g["owner"])}) | {second} | '
+                  f'{", ".join(map(str, g["bundles"]))} | {cell(g["evidence"])} |')
+        proofs = [(g['id'], proof) for g in owned for proof in g.get('formal_proof', [])]
+        if proofs:
+            print('\n| Guarantee | Formal proof tool | Coverage | Obligation | Assumptions |')
+            print('| --- | --- | --- | --- | --- |')
+            for id_, proof in proofs:
+                print('| ' + ' | '.join(cell(v) for v in (id_, proof['tool'], proof['coverage'], proof['obligation'], proof['assumptions'])) + ' |')
     # The bundles the runner cuts, the line setup reads the cross-family finder count from before it names the trees.
     bundles = {p['bundle']: p for p in packing if p['kind'] == 'code'}
     if bundles:
@@ -402,7 +470,9 @@ def main():
         nxf = len(xfs)
         sj = xf and any(p.get('second_judge') for p in packing)
         cut = ', '.join(f'{s} on bundle {b}' for b, p in bundles.items() for s in p.get('cut') or [])
-        print(f'\nBundles: {len(bundles)} of at most {bundle_cap(cfg.get("finder", {}))} lines of code, {crit} hot, '
+        cap = bundle_cap(cfg.get('finder', {}))
+        reported_size = max(max(p.get('line_limit') or cap, p['lines']) for p in bundles.values())
+        print(f'\nBundles: {len(bundles)} of at most {reported_size} lines of code, {crit} hot, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A hot bundle\'s finder also takes the bound angle'
               + (f', each finder over a bundle has a twin on {xf}' if nxf else '')
               + (f', {xf} judges each hot batch a second time' if sj else '')
@@ -415,12 +485,11 @@ def main():
     folder = {'finder': 'skills/review-finder/SKILL.md', 'verifier': 'skills/review-judge/SKILL.md'}
     for s in ('finder', 'verifier'):
         print(f'| {s} | {folder[s]} |')
-    print(f'\nProjected round{f", {len(xfs)} cross-family finder" + ("" if len(xfs) == 1 else "s") + " aside" if xfs else ""}: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
+    print(f'\nProjected round: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
     turns, ctx = b.get('stage_turns', {}).get('finder', 30), b.get('stage_ctx', {}).get('finder', 100000)
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
           'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')
-    key = rate_key(SESSION[0])
-    print(f'Projected cost: {usd(eq, cr, cw, key) if key else "no rates row in workspace.json for " + SESSION[0] + ", so no dollar figure"}. The launch reply carries this figure; a round costing more than CONTEXT.md of the project lets one spend unasked waits for the word of the user.')
+    show_worker_cost(estimates, root, projection_out)
     if not m:
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
         print('No target: this prices the preset on no diff, never a pull request. A target\'s price is --diff <worktree> <base> <head>.')
@@ -431,13 +500,14 @@ def main():
         print(f"The clock is a range: the low end is model time alone, the high end adds {suite_min} min of suite per run-shaped candidate the judge reruns. A round whose judge runs no suite lands at the low end.")
     elif not suite_min:
         print("The clock counts model time alone. Pass --suite-min <minutes>, the measured wall clock of one judge's checks in this project, for the range a round that reruns fixtures against a VM or an integration harness actually takes.")
-    print("Not priced: the judge's wave over the other bugs it reports, whose size no round has measured yet, and the master's own round assemble, draft, prose check and overview, which run in the session and its context; the clock counts the draft at _baseline.draft_min.")
+    print("Planning, drafting and the judges that follow the reflector’s new leads have no usage estimate. "
+          "The worker baseline estimates output, cache reads and one-hour cache writes. "
+          "The clock counts drafting at _baseline.draft_min.")
     print(f'Baseline: {b.get("measured_on", "none")}. Every number here is a projection until the outcome table measures it.')
 
 
 def apply(cfg, preset, scope='normal'):
-    # A name the config does not hold applies nothing and the run still says `preset: <name>`, so a
-    # word dropped from the skill survives as a row that reads cheap and costs what standard costs.
+    # Reject unrecognized preset IDs so the preview cannot silently price a different width.
     known = [k for k in cfg.get('presets', {}) if not k.startswith('_')]
     if preset not in known and preset != 'standard':
         sys.exit(f"review-plan: no preset {preset!r} in the config; it holds {', '.join(sorted(known))}")
@@ -460,18 +530,36 @@ def apply(cfg, preset, scope='normal'):
 # The runner's plan_only mode run with no agent: it cuts the bundles, packs the finders and counts the judges' batches,
 # and returns them, so the plan prices what the runner runs rather than a copy of it.
 RUN_PLAN = """
-const fs = require("fs"); const A = JSON.parse(fs.readFileSync(0, "utf8"));
+const fs = require("fs"); const { pathToFileURL } = require("node:url");
+const A = JSON.parse(fs.readFileSync(0, "utf8"));
 const src = fs.readFileSync(process.argv[1], "utf8").replace(/^export const meta/m, "const meta");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const none = () => { throw new Error("plan_only launches no agent") };
-new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src)(A, none, none, none, () => {}, () => {}, none)
-  .then(r => process.stdout.write(JSON.stringify(r)), e => { process.stderr.write(String((e && e.stack) || e)); process.exit(1) });
+async function main() {
+  const run = new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src);
+  const plan = await run(A, none, none, none, () => {}, () => {}, none);
+  const { resolveTarget } = await import(pathToFileURL(process.argv[2]));
+  plan.targets = {};
+  for (const stage of ["finder", "verifier", "cross_family"]) {
+    plan.targets[stage] = resolveTarget(A.stages[stage] || {}, A.model, A.harness);
+  }
+  for (const finder of plan.finders) {
+    if (finder.launch) finder.launch = { ...finder.launch, ...resolveTarget(finder.launch, A.model, A.harness) };
+  }
+  if (plan.reflector) {
+    plan.targets.reflector = { ...resolveTarget(plan.reflector, A.model, A.harness), effort: plan.reflector.effort };
+  }
+  process.stdout.write(JSON.stringify(plan));
+}
+main().catch(e => { process.stderr.write(String((e && e.stack) || e)); process.exit(1); });
 """
 _PLANS = {}
 
 
-def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False):
-    """(packing, judges): the finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
+def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sections=(), excluded=(), critical_path=False, *, harness=None, guarantees=()):
+    """Return the packing, judge counts and resolved stage targets.
+
+    The finders review-pipeline.js packs, each with its label, kind, files and code lines, a code
     finder with its bundle, whether that bundle is critical, its slot and its framing; and how many judges' batches it
     cuts at the ceiling, a candidate on every changed code file and the cross-family tail. Read from the runner's
     plan_only return, run on the config and the risk table as setup hands them to it."""
@@ -482,16 +570,18 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
             'head_nocomments': '/plan/head-nocomments', 'risk_file': '/plan/risk.md', 'plan_only': True, 'stages': cfg,
             # The session's model, which a per-model finder.bundle_lines reads where the finder stage names none.
             **({'model': SESSION[0]} if SESSION[0] != 'session' else {}),
+            **({'harness': harness} if harness else {}),
             'material': m, 'file_lines': {x: r.get('added', 0) + r.get('deleted', 0) for x, r in rows.items()},
             'file_kinds': {x: r['kind'] for x, r in rows.items() if r.get('kind')},
             'risk': {t: (risk or {}).get(t) or [x for x, r in rows.items() if r.get('tier') == t] for t in ('hot', 'warm', 'cold')},
             'sections': {'sections': list(sections or []), 'excluded': sorted(excluded or [])}, 'critical_path': bool(critical_path),
             **({'catalog': '/plan/catalog.md'} if catalog else {}), **({'topics': texts} if texts else {}),
             **({'topic_groups': [{'group': g['group'], 'topics': [texts[i] for i in g['topics']]} for g in groups]} if groups else {})}
+    if guarantees: args['guarantees'] = guarantees
     key = json.dumps(args, sort_keys=True)
     if key not in _PLANS:
-        r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js')], input=key,
-                           capture_output=True, text=True)
+        r = subprocess.run(['node', '-e', RUN_PLAN, os.path.join(HERE, 'workflows', 'review-pipeline.js'),
+                            os.path.join(HERE, 'workflows', 'cli', 'target.mjs')], input=key, capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit(f'review-plan: the runner\'s plan_only run failed: {r.stderr.strip()[-600:]}')
         _PLANS[key] = json.loads(r.stdout)
@@ -503,12 +593,12 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     # Each code finder carries its bundle's map row: its zones, its label, its effort and whether a second judge follows.
     bundles = {b['id']: b for b in got.get('bundles', [])}
     # The bundle's label goes under tag, since a finder's own label is its name.
-    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut')}
-    # Every finder runs at the one effort the runner names on its bundles, a claims or page finder included.
+    row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut', 'temperature', 'line_limit')}
+    # The runtime describes each finder's launch; older runners expose a shared effort on bundles.
     effort = next((b.get('effort') for b in bundles.values()), None)
-    packing = [{**f, **row(f), 'effort': row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
+    packing = [{**f, **row(f), 'effort': (f.get('launch') or {}).get('effort') or row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
                for f in got['finders']]
-    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0))
+    return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0)), got['targets']
 
 
 def finders(*a, **k):
@@ -516,25 +606,91 @@ def finders(*a, **k):
     return runner_plan(*a, **k)[0]
 
 
-def rate_key(model):
-    """The rates row for the session's model: the key that ends its name, provider prefix aside, else None."""
-    try:
-        keys = json.load(open(Path(workspace_root()) / 'workspace.json'))['rates']['per_million']
-    except Exception:
-        return None
-    name = str(model).split('/')[-1].split('#')[0].lower().replace('.', '-')
-    return name if name in keys else None
+class WorkerEstimate(NamedTuple):
+    stage: str
+    model: str
+    agents: int
+    output: float
+    cache_read: float
+    cache_write: float
 
 
-def usd(out_tokens, cache_read, cache_write, model='claude-opus-5'):
-    """The projection in dollars, at the rates workspace.json carries with the date they were read."""
+def valid_rate(rate):
+    return isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0 <= rate <= sys.float_info.max
+
+
+def worker_cost(estimate, rate_books):
+    """Price the worker at its own model's rates and report the API-reference basis."""
+    model = estimate.model
+    if model == 'session':
+        return None, False
+    name = model.split('#', 1)[0]
+    normalized = name.lower().replace('.', '-')
+    keys = (model, name, normalized, name.rsplit('/', 1)[-1], normalized.rsplit('/', 1)[-1])
+    row, write_key = next(((book[key], write) for key in keys for book, write in rate_books
+                           if key in book and (write == 'write_1h' or key in (model, name))),
+                          (None, None))
+    reference = write_key == 'write'
+    if not isinstance(row, dict) or (reference and not valid_rate(row.get('in'))):
+        return None, reference
+    total = 0.0
+    for tokens, key in ((estimate.output, 'out'), (estimate.cache_read, 'read'), (estimate.cache_write, write_key)):
+        if not tokens and not reference:
+            continue
+        rate = row.get(key)
+        if not valid_rate(rate):
+            return None, reference
+        total += tokens / 1e6 * rate
+    return (total if math.isfinite(total) else None), reference
+
+
+def show_worker_cost(estimates, root, projection_out):
     try:
-        r = json.load(open(Path(workspace_root()) / 'workspace.json'))['rates']
-        m = r['per_million'][model]
-    except Exception:
-        return 'no rate table in workspace.json'
-    total = out_tokens / 1e6 * m['out'] + cache_read / 1e6 * m['read'] + cache_write / 1e6 * m['write_1h']
-    return f"about ${total:,.0f} at {model} rates read {r.get('read', 'undated')}"
+        rates = json.loads((Path(root) / 'workspace.json').read_text()).get('rates', {}) if root else {}
+    except (OSError, ValueError):
+        rates = {}
+    rates = rates if isinstance(rates, dict) else {}
+    rate_books = [(rates[key], write) for key, write in (('review_per_million', 'write'), ('per_million', 'write_1h'))
+                  if isinstance(rates.get(key), dict)]
+    print('\n| Model | Worker | Agents | Output | Cache read | Cache write | Projected USD |')
+    print('| --- | --- | --- | --- | --- | --- | --- |')
+    unpriced = set()
+    subtotal = 0.0
+    used_reference = False
+    for estimate in estimates:
+        cost, reference = worker_cost(estimate, rate_books)
+        if cost is None:
+            unpriced.add(estimate.model)
+            label = 'Unavailable'
+        else:
+            subtotal += cost
+            used_reference |= reference
+            label = f'${cost:,.2f}' + (' (API reference)' if reference else '')
+        print(f'| {estimate.model} | {estimate.stage} | {estimate.agents} | {estimate.output:,.0f} | '
+              f'{estimate.cache_read:,.0f} | {estimate.cache_write:,.0f} | {label} |')
+    if unpriced:
+        total, label = None, f'missing or invalid rates for {", ".join(sorted(unpriced))}, so a complete worker estimate is unavailable'
+    elif not math.isfinite(subtotal):
+        total, label = None, 'the projected amount exceeds the numeric range for a worker estimate'
+    else:
+        total = round(subtotal)
+        basis = ('using API-reference estimates where marked' if used_reference
+                 else f'at the model rates read {rates.get("read", "undated")}')
+        label = f'about ${total:,} for workers {basis}'
+    print(f'Projected cost: {label}. The launch reply uses this worker estimate for the spending ceiling.')
+    if used_reference:
+        print('API-reference rows use published API rates. Account billing is separate.')
+    if projection_out:
+        with open(projection_out, 'w', encoding='utf-8') as output:
+            json.dump({'estimated_cost_usd': total, 'cost_scope': 'workers', 'unpriced_models': sorted(unpriced)}, output)
+
+
+def content_job(finder):
+    return finder.get('kind') in ('claims', 'page') and bool(finder.get('launch'))
+
+
+def finder_target(finder, targets):
+    return finder.get('launch') or targets['cross_family' if is_xf(finder) else 'finder']
 
 
 def clock(mins):
@@ -543,18 +699,29 @@ def clock(mins):
     return f'~{low}' if high <= low else f'~{low} to ~{high}'
 
 
-def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, bundles=1, critical=(0, 0)):
-    """The stage rows and the projected round: agents, output, opus-equivalent, minutes, cache read and cache write.
-    Every finder runs at finder.effort. bundles counts the judges' batches, second judges included;
-    critical is (the critical batches, the second judges among bundles)."""
+def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=False, bundles=1, critical=(0, 0), *, reflector=None, packing=None, targets=None):
+    """The stage rows and projected agents, tokens, minutes and worker estimates.
+    bundles counts the judges' batches including second judges. critical holds the critical batch count
+    and the second judge count. Runtime packing supplies the finders' actual assignments."""
     b = cfg.get('_baseline', {}); price = b.get('price', {})
+    targets = targets or {}
+    reflector = targets.get('reflector') or reflector
+    primary = targets.get('verifier', {}).get('model') or run_on(cfg['verifier'])
+    cross_family = targets.get('cross_family', {}).get('model') or (cfg.get('cross_family') or {}).get('model')
+    finds_on = targets.get('finder', {}).get('model') or run_on(cfg['finder'])
+    content_finders = [p for p in packing or [] if content_job(p)]
+    twins = [p for p in packing or [] if is_xf(p)]
     f = cfg['finder']; v = cfg['verifier']
     run = [a for a in (angles or ANGLES) if f.get('angles') is None or a in f['angles']]  # [] runs no general angle, as the runner reads it
     walk = len(run) + topics
     # The finder count is the runner's packing, two finders a part and one per topic group; with no bundles named, one
     # finder per angle walked.
     nf = nfinders if nfinders is not None else walk
+    if packing is not None:
+        nf = len(packing) - len(twins)
     effort = f['effort']
+    if packing is not None:
+        effort = next((p['effort'] for p in packing if not is_xf(p) and not content_job(p) and p.get('effort')), effort)
     crit_only = f.get('serious_only') is True
     # The candidates: the measured round's, scaled by the angles walked, the ceiling; the floor is one per finder. A round
     # keeping Criticals and Warnings alone keeps the run-shaped share of them.
@@ -601,14 +768,34 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     ec = v.get('effort_critical') or v['effort']
     j1, c1 = min(n, firsts), min(n, firsts, crit)
     v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
-    xfm = (cfg.get('cross_family') or {}).get('model')
+    second_count = min(n, seconds)
+    main_count = nf - len(content_finders)
     rows = [
-        (f'finder x{nf}', run_on(f), effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
-         ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', nf),
-        ('verifier', run_on(v) + (f', {xfm} x{min(n, seconds)}' if seconds and n else ''), v_effort, 'a reflector grouping first, then a judge a bundle, its candidates in file order, each run on its own',
-         'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest', judges + min(n, 1) if n else 0),
+        (f'finder x{main_count}', finds_on, effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
+         ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', main_count),
     ]
-    fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium') else b.get('finder_out', 70000)
+    if content_finders:
+        content = content_finders[0]['launch']
+        rows.append(('content_finder', content.get('model') or 'session', content['effort'], 'configured claims and page checks',
+                     'skills/review-finder/SKILL.md and the head', len(content_finders)))
+    if twins:
+        rows.append((f'cross-family finder x{len(twins)}', cross_family, effort, 'a second family reads the same bundles',
+                     'skills/review-finder/SKILL.md and the same bundles as the first finders', len(twins)))
+    if reflector:
+        rows.append(('reflector', reflector.get('model') or 'session', reflector['effort'],
+                     'groups duplicate candidates, checks leads and coverage',
+                     "skills/review-judge/SKILL.md and the finders' union", 1))
+    judge_knob = 'a judge a bundle, its candidates in file order, each run on its own'
+    if not reflector:
+        judge_knob = f'a reflector grouping first, then {judge_knob}'
+    rows.append(('verifier', primary, v_effort, judge_knob,
+                 'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest',
+                 judges - second_count + (0 if reflector else 1)))
+    if second_count:
+        rows.append(('cross-family verifier', cross_family, v['effort'], 'a second judge on each selected batch',
+                     'skills/review-judge/SKILL.md and the same candidates as the first judge', second_count))
+    # Low and no-effort calls inherit the high/medium baseline until measured.
+    fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium', 'low', 'none') else b.get('finder_out', 70000)
     # A finder's tokens are not scaled by the diff: the measured round's finders spent more turns on a 308-line diff
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
     # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
@@ -618,9 +805,6 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
     first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
     second = jo * reread
-    per = [round(nf * fo(f['effort']) + running * b.get('finder_run_out', 15000)), round(first + second)]
-    out = sum(per)
-    eq = int(per[0] * price.get(rows[0][1], 1.0)) + int(first * price.get(run_on(v), 1.0)) + int(second * price.get(xfm, 1.0))
     agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.
@@ -637,14 +821,49 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # judge can hold that many run-shaped ones; a critical batch's second judge reruns the same checks after its first,
     # so it lengthens that chain rather than splitting the runs.
     minutes_high = minutes + min(runs, jcap or runs) * (2 if seconds else 1) * int(cfg.get('_suite_min') or b.get('suite_min', 0))
-    # Cache read is agents times calls times context per call, per stage; the judge's calls grow with its runs, and a
-    # second judge's with the runs of the critical batches it reads again.
-    turns = b.get('stage_turns', {}); ctx = b.get('stage_ctx', {})
-    cr = (nf * turns.get('finder', 30) * ctx.get('finder', 100000)
-          + (max(1, runs) * (1 + reread) * turns.get('verifier', 30) * ctx.get('verifier', 100000) if n else 0)
-          + running * b.get('finder_run_ctx', 1000000))
-    cw = round(cr * b.get('cache_write_share', 0.035))
-    return rows, agents, out, eq, (minutes, minutes_high), round(cr), cw
+    # Partition the existing worker estimate by the model that receives each call. Use the finder
+    # baseline for content jobs and the single-agent verifier baseline for the reflector.
+    turns = b.get('stage_turns', {})
+    ctx = b.get('stage_ctx', {})
+    find_ctx = turns.get('finder', 30) * ctx.get('finder', 100000)
+    verify_ctx = turns.get('verifier', 30) * ctx.get('verifier', 100000)
+    work = {}
+    def add(stage, model, count, out, read):
+        key = (stage, model or 'session')
+        agents, old_out, old_read = work.get(key, (0, 0, 0))
+        work[key] = (agents + count, old_out + out, old_read + read)
+
+    extra_out = b.get('finder_run_out', 15000)
+    extra_read = b.get('finder_run_ctx', 1000000)
+    if packing is None:
+        if nf:
+            add('Finder', finds_on, nf, nf * fo(effort) + running * extra_out, nf * find_ctx + running * extra_read)
+    else:
+        for finder in packing:
+            if content_job(finder):
+                role = 'Content finder'
+            elif is_xf(finder):
+                role = 'Cross-family finder'
+            else:
+                role = 'Finder'
+            has_run = running > 0 and finder['kind'] in ('topic', 'bound')
+            add(role, finder_target(finder, targets).get('model'), 1,
+                fo(finder.get('effort') or effort) + (extra_out if has_run else 0),
+                find_ctx + (extra_read if has_run else 0))
+            running -= has_run
+    add('Reflector', reflector.get('model') if reflector else primary, 1, b.get('verifier_out', 25000), verify_ctx)
+    if j1:
+        add('Verifier', primary, j1, first, max(1, runs) * verify_ctx)
+    if second_count:
+        add('Cross-family verifier', cross_family, second_count, second, max(1, runs) * reread * verify_ctx)
+    write_share = b.get('cache_write_share', 0.035)
+    estimates = [WorkerEstimate(stage, model, count, out, read, read * write_share)
+                 for (stage, model), (count, out, read) in work.items()]
+    out = round(sum(e.output for e in estimates))
+    eq = int(sum(e.output * price.get(e.model, 1.0) for e in estimates))
+    cr = round(sum(e.cache_read for e in estimates))
+    cw = round(sum(e.cache_write for e in estimates))
+    return rows, agents, out, eq, (minutes, minutes_high), cr, cw, estimates
 
 
 if __name__ == '__main__':

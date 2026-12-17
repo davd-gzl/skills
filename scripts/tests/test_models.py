@@ -23,10 +23,36 @@ class Models(unittest.TestCase):
         self.assertEqual((models.first_model('t', cfg), models.first_model('none', cfg), models.first_model('gone', cfg)),
                          ('claude-a', None, None))
 
+    def test_review_default_reports_the_same_codex_orchestrator_as_the_resolver(self):
+        cfg = {
+            'profiles': {'codex': {'model': 'fixture-codex', 'harness': 'codex', 'effort': 'low'}},
+            'tasks': {'orchestrator': {'try': ['codex']}},
+        }
+        self.path.write_text(json.dumps(cfg))
+        self.assertEqual(models.review_orchestrator(cfg),
+                         {'model': 'fixture-codex', 'harness': 'codex', 'effort': 'low'})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(models.main(['review-default', str(self.path)]), 0)
+        self.assertEqual(out.getvalue(), 'fixture-codex\tcodex\n')
+
     def test_a_profile_with_no_model_is_refused(self):
         self.path.write_text(json.dumps({'profiles': {'x': {'harness': 'vibe'}}, 'tasks': {}}))
         with self.assertRaises(ValueError):
             models.load(path=self.path)
+
+    def test_review_adapter_requires_an_absolute_command_and_provider_key_names(self):
+        definition = {'argv': ['/opt/custom/review', '--quiet'], 'env': ['MODEL_API_KEY', 'MODEL_API_KEY']}
+        self.assertEqual(models.review_adapters({'custom': definition}),
+                         {'custom': {'argv': ['/opt/custom/review', '--quiet'], 'env': ['MODEL_API_KEY']}})
+        for registry in (
+            [], {'codex': definition}, {'constructor': definition}, {'custom': {'argv': ['review']}},
+            {'custom': {'argv': ['/bin/review'], 'env': 'MODEL_API_KEY'}},
+            *({'custom': {'argv': ['/bin/review'], 'env': [name]}}
+              for name in ('GITHUB_API_KEY', 'SSH_API_KEY', 'KEYRING_API_KEY', 'GITHUB_TOKEN', 'SECRET=VALUE')),
+        ):
+            with self.subTest(registry=registry), self.assertRaises(ValueError):
+                models.review_adapters(registry)
 
     def test_review_stages_take_their_model_from_models_json_alone(self):
         cfg = {**CFG, 'tasks': {**CFG['tasks'], 'review_finder': {'try': ['off', 'a']}, 'review_cross_family': {'try': ['b']}}}
@@ -49,6 +75,19 @@ class Models(unittest.TestCase):
         tasks = {'review_finder': {'try': ['n']}, 'review_verifier': {'try': ['c']}}
         review = models.review_models({'finder': {}, 'verifier': {}}, {'profiles': profiles, 'tasks': tasks})
         self.assertEqual(review, {'finder': {'model': 'x/n', 'variants': ['high', 'max']}, 'verifier': {'model': 'claude-c'}})
+
+    def test_the_reflector_profile_sets_its_own_launch_options_on_legacy_config(self):
+        profiles = {**CFG['profiles'], 'light': {'model': 'codex-light', 'harness': 'codex',
+                                                'variants': ['low', 'medium'], 'effort': 'low'}}
+        for profile, effort in (('light', 'low'), ('a', 'medium')):
+            with self.subTest(profile=profile):
+                tasks = {'review_reflector': {'try': ['off', profile], 'effort': 'medium'}}
+                verifier = {'effort': 'high', 'harness': 'opencode'}
+                review = models.review_models({'verifier': verifier.copy()}, {'profiles': profiles, 'tasks': tasks})
+                want = profiles[profile].copy()
+                want.setdefault('harness', 'claude')
+                want['effort'] = effort
+                self.assertEqual(review, {'reflector': want, 'verifier': verifier})
 
     def test_a_tier_task_of_a_known_stage_is_left_unread_and_blocks_no_launch(self):
         tasks = {'review_finder_light': {'try': ['a']}, 'review_finder_critical': {'try': ['a']}}

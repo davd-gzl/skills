@@ -201,8 +201,8 @@ compare patch-ids:
 
 ```bash
 git fetch <remote> <base-branch>
-git diff $(git merge-base <remote>/<base-branch> <old-sha>) <old-sha> | git patch-id --stable
-git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patch-id --stable
+git diff $(git merge-base <remote>/<base-branch> <old-sha>) <old-sha> | git patch-id --verbatim
+git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patch-id --verbatim
 ```
 
 - **Equal**: a base-only move. Copy the latest round's `.md` files into `<n+1>-<new-sha>/`, rewrite the shas, remap the anchors against the checkout, add a one-line round note saying the content and verdict are unchanged, commit, and stop the round.

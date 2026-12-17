@@ -70,7 +70,7 @@ Everything about one project lives under `projects/<repo>/`. Only `skills/`,
 | The shape of a reply to the user | `skills/reply.md` |
 | Committing, pushing, syncing a checkout, a submodule or a worktree | `skills/git.md` |
 | Reviewing a pull request, a branch, or a red CI | `skills/review.md` |
-| Fact-checking a script for an audience, a video, a talk, a podcast or an article draft | `skills/script-review/SKILL.md` |
+| Fact-checking a script for an audience | the `script-reviewer` agent, `skills/agents/script-reviewer.md` |
 | The title and body of a pull request | `skills/pr-body.md` |
 | Filing an issue for a problem a review found | `skills/issue.md` |
 | Taking an issue, a finding, or a docs or test-only change to a pull request, its spec and plan | `skills/change.md` |

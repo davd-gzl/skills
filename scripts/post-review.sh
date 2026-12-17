@@ -34,6 +34,12 @@
 #   --preface   with --as-ai, a file whose text the user wrote goes above the marker, verbatim
 #   --words     with --as-ai, words the user typed for the marker, on its line behind a second '·', verbatim
 #   --args      the round's args.json: the pull request's head must still be its pr_head
+#   --disclosure-heard  the user's word that every disclosure the round's record flags went to them: the
+#               disclosure lock then posts, unless a flagged finding has no file and line, or what the run
+#               sends names its file within 3 lines of it: an inline comment's anchor, or a link or a
+#               <file>:<line> in any text sent. A '<!-- disclosure-heard: <file>:<line> -->' line above
+#               the first section, written on the user's word that a finding near that flagged line is
+#               another one, clears what lands near it, never what names the line itself
 #
 # Five locks hold every post, a dry run's included. A round whose candidates/*.json or verdicts/*.json,
 # a critical pass's beside them included, carries "disclosure": true, or whose disclosure.json
@@ -71,7 +77,7 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 # No workspace leaves ROOT empty; a WORKSPACE_ROOT naming no directory stops here.
 ROOT=$("$HERE/workspace-root" "$0") || [ $? = 1 ] || exit 2
 
-DRAFT=""; DRY=0; AS_AI=0; NO_MODEL=0; EVENT_FLAG=""; BANDS=""; ONLY=""; LIST=0; LINKS=(); PREFACE=""; WORDS=""; ARGS_FILE=""
+DRAFT=""; DRY=0; AS_AI=0; NO_MODEL=0; HEARD=0; EVENT_FLAG=""; BANDS=""; ONLY=""; LIST=0; LINKS=(); PREFACE=""; WORDS=""; ARGS_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
@@ -85,6 +91,7 @@ while [ $# -gt 0 ]; do
     --preface) [ $# -ge 2 ] && [ -f "$2" ] || { echo "--preface needs a file" >&2; exit 2; }; PREFACE=$(cat "$2"); shift ;;
     --words)   [ $# -ge 2 ] || { echo "--words needs a value" >&2; exit 2; }; WORDS=$2; shift ;;
     --no-model) NO_MODEL=1 ;;
+    --disclosure-heard) HEARD=1 ;;
     --link)    [ $# -ge 2 ] || { echo "--link needs <label>=<url>" >&2; exit 2; }
                case "$2" in *=https://*) LINKS+=("$2") ;; *) echo "--link must be <label>=https://...: $2" >&2; exit 2 ;; esac; shift ;;
     --event)   [ $# -ge 2 ] || { echo "--event needs a value" >&2; exit 2; }; EVENT_FLAG=$2; shift ;;
@@ -307,37 +314,54 @@ NC=${#C_PATH[@]}
 # return, lists one, posts nothing. A record that does not parse cannot be cleared. A repository the workspace's
 # workspace.json lists under disclosure_in_review is itself the private tree a disclosure goes to, so there the lock
 # reads the records for parsing alone, IN_REVIEW above; a workspace.json that cannot be read lists nothing.
+# --disclosure-heard is the user's decision the rule waits for: each flagged finding must then carry a file and a
+# line, written to $TMP/disclosed.tsv for the check of what the post sends, under links and media below.
 shopt -s nullglob
 RECORDS=("$DIR"/candidates/*.json "$DIR"/verdicts/*.json "$DIR"/critical-*/candidates/*.json "$DIR"/critical-*/verdicts/*.json)
 CANDIDATES=("$DIR"/candidates/*.json)
 shopt -u nullglob
 DISCLOSED=""; [ -e "$DIR/disclosure.json" ] && DISCLOSED=$DIR/disclosure.json
 if [ ${#RECORDS[@]} -gt 0 ] || [ -n "$DISCLOSED" ]; then
-  why=$(python3 -I - "$IN_REVIEW" "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
+  why=$(python3 -I - "$HEARD" "$TMP/disclosed.tsv" "$IN_REVIEW" "$DISCLOSED" "${RECORDS[@]}" 2>&1 <<'PY'
 import json, sys
+heard, out = sys.argv.pop(1) == '1', sys.argv.pop(1)
 in_review = sys.argv.pop(1) == 'yes'
-def flagged(x):
+def findings(x):
+    """Each object carrying "disclosure": true."""
     if isinstance(x, dict):
-        return x.get('disclosure') is True or any(flagged(v) for v in x.values())
-    return isinstance(x, list) and any(flagged(v) for v in x)
+        return ([x] if x.get('disclosure') is True else []) + [f for v in x.values() for f in findings(v)]
+    return [f for v in x for f in findings(v)] if isinstance(x, list) else []
 def load(f):
     try:
         with open(f) as fh: return json.load(fh), None
     except (OSError, ValueError) as e:
         return None, f'{f} does not parse, {e}'
-bad = []
+bad, flag = [], []
+def held(f, found, why):
+    """A flagged finding refuses the post, or with --disclosure-heard joins the list the sent text is checked against."""
+    if not found or in_review: return
+    if heard: flag.extend((f, x) for x in found)
+    else: bad.append(why)
 if sys.argv[1]:
     rec, err = load(sys.argv[1])
     listed = rec.get('disclosures') if isinstance(rec, dict) else None
     if err: bad.append(err)
     elif not isinstance(listed, list): bad.append(f'{sys.argv[1]} holds no "disclosures" list')
-    elif listed and not in_review: bad.append(f'{sys.argv[1]} lists {len(listed)} disclosure(s)')
+    else: held(sys.argv[1], listed, f'{sys.argv[1]} lists {len(listed)} disclosure(s)')
 for f in sys.argv[2:]:
     rec, err = load(f)
     if err: bad.append(err)
-    elif flagged(rec) and not in_review: bad.append(f'{f} carries "disclosure": true')
+    else: held(f, findings(rec), f'{f} carries "disclosure": true')
+rows = set()
+for f, x in flag:
+    file, line = (x.get('file'), x.get('line')) if isinstance(x, dict) else (None, None)
+    if not isinstance(file, str) or not file or '\t' in file or type(line) is not int:
+        bad.append(f'{f} flags a disclosure with no file and line to check the post against')
+    else:
+        rows.add(f'{file}\t{line}\t{f}\n')
 if bad:
     sys.exit('; '.join(bad))
+with open(out, 'w') as fh: fh.writelines(sorted(rows))
 PY
 ) || die "refused, the round's record holds a disclosure or cannot be read: $why. A disclosure goes to the user, per Invariant 6 of skills/core.md. Nothing was posted."
 fi
@@ -562,6 +586,45 @@ OUT="$BODY"$'\n'
 for ((i = 0; i < NC; i++)); do OUT+="${C_BODY[i]}"$'\n'; done
 # A public target gets the scan a push to a public repository gets, over every text this run sends.
 printf '%s' "$OUT" | WORKSPACE_ROOT=$ROOT "$HERE/scrub-text" "$REPO" || die "Nothing was posted."
+# With --disclosure-heard, no flagged finding the disclosure lock listed may reach what this run sends: an inline
+# comment's anchor, or a blob link, a diff link or a <file>:<line> of its text or the pending review's body, within 3
+# lines of the flagged line, as the claims lock allows a writer. A '<!-- disclosure-heard: <file>:<line> -->' line
+# above the first section, written on the user's word that a finding near that line is another one, clears what
+# lands near it, never a reference whose range holds the line.
+if [ -s "$TMP/disclosed.tsv" ]; then
+  for ((i = 0; i < NC; i++)); do printf '%s\t%s\t%s\n' "${C_PATH[i]}" "${C_START[i]}" "${C_END[i]}"; done > "$TMP/sent.tsv"
+  why=$(SENT="$OUT"$'\n'"$PENDING_BODY" python3 -I - "$TMP/disclosed.tsv" "$TMP/sent.tsv" "$DRAFT" "$FIRST" 2>&1 <<'PY'
+import hashlib, os, re, sys
+flagged, anchors, draft, first = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+text = os.environ['SENT']
+norm = lambda p: os.path.normpath(p).lstrip('/')
+refs = [(p, int(a), int(z)) for p, a, z in (l.rstrip('\n').split('\t') for l in open(anchors) if l.strip())]
+refs += [(m[1], int(m[2]), int(m[3] or m[2])) for m in
+         re.finditer(r'/blob/[^/\s]+/([^)#?\s]+)(?:\?[^#\s)]*)?#L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?', text)]
+refs += [('#diff-' + m[1], int(m[2]), int(m[3] or m[2])) for m in
+         re.finditer(r'#diff-([0-9a-f]{64})[RL](\d+)(?:-[RL](\d+))?', text)]
+header = open(draft, errors='replace').read().split('\n')[1:first - 1]
+acks = {(norm(m[1]), int(m[2])) for l in header
+        if (m := re.match(r'\s*<!--\s*disclosure-heard:\s*(\S+):(\d+)\s*-->\s*$', l))}
+bad = []
+for row in open(flagged):
+    file, line, src = row.rstrip('\n').split('\t'); f, n = norm(file), int(line)
+    digest = hashlib.sha256(f.encode()).hexdigest()
+    bare = [(m[1], int(m[2]), int(m[3] or m[2])) for m in re.finditer(
+        r'(?<![\w./-])((?:[\w./-]*/)?' + re.escape(os.path.basename(f)) + r'):(\d+)(?:-(\d+))?', text)]
+    hits = set()
+    for p, a, z in refs + bare:
+        same = p[6:] == digest if p.startswith('#diff-') else \
+            (lambda q: q == f or q.endswith('/' + f) or f.endswith('/' + q))(norm(p))
+        if same and a - 3 <= n <= z + 3:
+            hits.add('at' if a <= n <= z else 'near')
+    if 'at' in hits or ('near' in hits and (f, n) not in acks):
+        bad.append(f'this run sends {file}:{line}, which {src} flags as a disclosure')
+if bad:
+    sys.exit('; '.join(bad))
+PY
+) || die "refused: $why. Nothing was posted."
+fi
 for r in $(printf '%s' "$OUT" | grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/[^/ )]+/[^/ )#?]+' | sed -E 's#https://[^/]+/##' | sort -u); do
   [ "$r" != "$REPO" ] || continue
   vis=$(gh repo view "$r" --json visibility --jq .visibility 2>/dev/null || echo unknown)

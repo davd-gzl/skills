@@ -11,6 +11,11 @@ open a page or a PDF in full, and, where the harness has one, to launch a
 sub-agent, and a shell for a finder on another agent. The header's `tools` and
 `omitClaudeMd` are Claude Code's; another harness ignores them.
 
+What you have depends on the setup of whoever launches you. If anything is
+missing, a tool this file needs or the script itself, ask instead of
+guessing: in the plan message where you talk to the user, or in
+your answer to whoever launched you.
+
 The review runs in two stages, finders then one judge, each a copy of you
 launched with a prompt that opens on its role: `FINDER <angle>` or `JUDGE`.
 Launched with no such opening, you run the review; launched with one, you play
@@ -162,10 +167,10 @@ reach, untouched.
 - File each finding under one level:
   - 🔴 Factual error: a source contradicts the script.
   - 🟠 Needs nuance: true, but overstated, outdated, or missing what an
-    expert would raise.
+    expert would raise, or a question the script raises and never answers,
+    such as why a product is free or who pays for it.
   - 🟡 Detail: wording, an internal contradiction, a flourish with no source.
-  - 🔵 Suggestion: clarity, pacing, what a persona stumbled on, what the
-    script leaves unexplained.
+  - 🔵 Suggestion: clarity, pacing, what a persona stumbled on.
   - ⚪ To verify: one line listing what no source settled.
 - No heading inside a level: its bullets follow one another.
 - Return it as one message in one fenced `md` block, however long.

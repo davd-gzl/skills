@@ -29,8 +29,8 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each finder's twin
-//                   and of each critical batch's second judge
+//                   as stages.cross_family, which setup keeps on --second-judge or a profile's roles: the model of each
+//                   finder's twin and of each critical batch's second judge, in the roles it names
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -319,6 +319,10 @@ const XF = ((A.stages || {}).cross_family || {}).model
 // The CLI the second family runs under, models.json's harness for that profile; without it run-local guesses from the name.
 const XF_HARNESS = ((A.stages || {}).cross_family || {}).harness
 const XF_VARIANTS = ((A.stages || {}).cross_family || {}).variants
+// The roles the second family takes, finder twin and second judge, as a review profile names them; --second-judge
+// sets both, and a stage naming none takes both.
+const XF_ROLES = ((A.stages || {}).cross_family || {}).roles || ['finder', 'judge']
+const XF_FINDS = !!XF && XF_ROLES.includes('finder')
 // What an agent on the second family launches with: its model, and its harness and variants where models.json names them.
 // Each key is set even when empty, so the base stage's harness and variants, spread before it, never reach that model.
 const XF_OPTS = { model: XF, harness: XF_HARNESS || undefined, variants: XF_VARIANTS || undefined }
@@ -330,7 +334,7 @@ const slotName = f => f.xf ? `${f.slot}:xf` : f.slot || f.kind
 // keeps the slots cut, for the log and the plan.
 const slotsOf = u => {
   const own = u.code.length ? OWN_SLOTS : ['AB']
-  const all = [...own.map(slot => ({ slot, xf: false })), ...(XF ? own.map(slot => ({ slot, xf: true })) : [])]
+  const all = [...own.map(slot => ({ slot, xf: false })), ...(XF_FINDS ? own.map(slot => ({ slot, xf: true })) : [])]
   u.cut = all.slice(MAX_PER_BUNDLE).map(slotName)
   if (u.cut.length) log(`bundle ${u.id}: finder.max_per_bundle ${MAX_PER_BUNDLE} cuts ${u.cut.join(', ')}`)
   return all.slice(0, MAX_PER_BUNDLE)
@@ -443,7 +447,7 @@ const guarantees = rawGuarantees.map(g => {
   if (!finder) throw new Error(`guarantee ${g.id} needs an anchor in a primary code finder’s bundle`)
   const bundles = BUNDLES.filter(b => files.some(file => b.files.includes(file))).map(b => b.id)
   const second = g.independent ? PACKED.find(f => f.xf && f.bundle.id === finder.bundle.id && f.slot === finder.slot) : null
-  if (g.independent && !second) throw new Error(`guarantee ${g.id} needs an independent twin of its owner; enable the second model`)
+  if (g.independent && !second) throw new Error(`guarantee ${g.id} needs an independent twin of its owner; give the second model the finder role, or raise finder.max_per_bundle where it cut the twin`)
   const item = { id: g.id, statement: g.statement, evidence: g.evidence, requires_run: g.requires_run ?? true,
     files, bundles, owner: finder.label, job: finder.job, ...(second ? { second: second.label, second_job: second.job } : {}),
     ...(proofs.length ? { formal_proof: proofs.map(({ tool, obligation, assumptions, coverage }) => ({ tool, obligation, assumptions, coverage })) } : {}) }
@@ -865,13 +869,13 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
-// A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model, which setup keeps
-// only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first, and
+// A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model in the judge role,
+// on --second-judge or a profile's roles, a second judge on it judges every critical batch of a change with code beside the first, and
 // every batch of a pass under the critical preset, blind to its verdicts. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const SECOND_ON = critical => !!XF && !NO_CODE && (!!critical || A.preset === 'critical')
+const SECOND_ON = critical => !!XF && XF_ROLES.includes('judge') && !NO_CODE && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The other judge’s verdict is withheld.'

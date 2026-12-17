@@ -294,6 +294,17 @@ class Packing(unittest.TestCase):
                                                                          'find:pkg-conn:other-A-lines+removed', 'find:pkg-conn:other-B-reach+bounds'])
         self.assertEqual([p['label'] for p in rp.finders(self.cfg('heavy'), m, risk=risk)], ['find:pkg-conn:A-lines+removed', 'find:pkg-conn:B-reach+bounds'])
 
+    def test_the_cross_family_roles_choose_the_twin_and_the_second_judge(self):
+        m, risk = self.shape_conn(tiers={'pkg/conn/a.go': 'hot'})
+        def run(roles):
+            cfg = self.cfg('heavy'); cfg['cross_family'] = {'model': 'other-large', **({'roles': roles} if roles else {})}
+            packing, _, (_, seconds), _ = rp.runner_plan(cfg, m, risk=risk)
+            return sum(1 for p in packing if ':other-' in p['label'] or '-other-' in p['label']), seconds
+        twins, seconds = run(None)
+        self.assertEqual((twins, seconds > 0), (2, True), 'a stage naming no roles takes both, as --second-judge')
+        self.assertEqual(run(['finder']), (2, 0), 'the finder role alone twins each finder and adds no second judge')
+        self.assertEqual(run(['judge']), (0, seconds), 'the judge role alone adds the second judge and no twin')
+
     def test_the_critical_path_makes_a_bundle_critical_as_a_hot_file_does(self):
         m, risk = self.shape_conn()
         xf = self.cfg('standard'); xf['cross_family'] = {'model': 'other-large'}

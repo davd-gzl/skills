@@ -29,6 +29,9 @@ profile of a task's `try` list, with its model, harness and effort.
   of each finder and the second judge of each hot batch, `review_cross_family`.
 - A named set of review assignments under `review_profiles` overrides
   the matching tasks for one review. Select it with `--profile <name>`.
+  Its `review_cross_family` task may carry `roles`, `finder`, `judge` or
+  both, which runs that model in those roles with no `mistral` word; the
+  word still runs both.
   `review_planner` and `review_drafter` fall back to `orchestrator`.
   `review_reflector` falls back to the verifier's assignment. Claims and
   page finders take `review_content_finder` where set, else `review_finder`.

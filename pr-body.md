@@ -226,7 +226,7 @@ diff does not touch links to `blob/<base branch>/<path>`, never at a sha or a
 line. Before the pull request opens, the body names each file in backticks;
 once `./scripts/post-fix.sh` writes its URL on `Target:`, add the links and run
 `./scripts/pr-body-apply <pr-body.md>` in that turn. Name the symbol in
-backticks beside each link. This overrides checks 3 and 4 of the Pass in
+backticks beside each link. This overrides the link format in
 `skills/writing-style.md` for a body: a code link names a file, never a line or
 a sha, and a symbol in backticks needs no link of its own.
 
@@ -253,7 +253,7 @@ moved off a sha go up with `--drop`, each named in the reply.
 
 ## Before it goes up
 
-1. Run the Pass over the body, its check 11, *Reader read*, once over the
+1. Run the Pass over the body, including *Reader read* once over the
    whole body, per `skills/writing-style.md`, fixing only the stops in the
    parts written this time.
 2. Before the pull request opens, run

@@ -114,8 +114,7 @@ ceiling on lines, files, agents, minutes or shell commands admits a change on
 one reading of the count and refuses it on another, and says nothing about what
 the change reaches. Name the property, a consumer outside the package, a
 surviving Warning, a command that changes what a later session reads, and the
-command that prints it. The three counts of `skills/writing-style.md` measure a
-sentence, not the work, and stay.
+command that prints it.
 
 Bold is a rank, not a voice. It marks the rules whose violation cannot be
 undone, and nothing else in a skill file; when most bullets are bold the file
@@ -344,33 +343,30 @@ from it is measured here before it is trusted.
 - A knob, a stage or a word that a change renames is grepped across `skills/`,
   `scripts/workflows/` and the README before the commit, since the old shape
   stays stated wherever the grep is not run.
-- Before a `skills/` pull request leaves draft or merges, or when the user
-  asks, run `/simplify` once over its whole diff, with the skills worktree's
-  absolute path in its argument and each new file `git add -N`'d so the diff
-  shows it; a harness without `/simplify` hands the same cleanup to a fresh
-  agent. Save the state before it and revert an edit no finding names, as step
-  9 of *Fix* in `skills/change.md` does. A hotfix's one fresh read stands for
-  it, per the hotfix form in that file.
+- Before ready or merge, reuse the step 9 cleanup for the same whole diff.
+  If none covers it or the user asks, run `/simplify` with the skills worktree's
+  absolute path after `git add -N` on new files. Where unavailable, give the
+  cleanup to a fresh agent. Follow step 9 of *Fix* in `skills/change.md` for
+  saving state, checking edits and preserving design. A hotfix's fresh read
+  covers cleanup.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
   `consent.md` and the workspace root `AGENTS.md`, and fix what it reports rather than narrowing what it reads.
   It warns, so a rough rule lands and a later pass fixes it, and blocks only a
   folder skill naming a file outside its folder, per Invariant 13.
-- **Before a change to a rule file, or a script or hook a rule names, is
-  pushed, review it.** Hand a fresh agent the diff and the change's purpose,
-  never the author's conclusions; it runs only commands that write nothing and
-  returns each defect with the command that shows it. Fix what it finds. A
-  change moving what an agent may push, post or delete unasked takes a second
-  fresh pass over the fixed diff, unless the first found only minor defects;
-  any other takes the one pass. What the last pass finds is fixed, and the
-  change lands. Until then it stays uncommitted, overriding every same-turn
-  commit rule, and the reply to the Stop hook asking to commit `skills/` names
-  the open review.
-- When the user ordered the change's design, or one read of its whole diff
-  settles it, a moved line, a renamed word, a sentence matched to the rule it
-  restates, the author reads that diff once inline in place of the fresh
-  agent, fixes what the read finds, and the change lands. The reply says no
-  fresh agent reviewed it. A simple change moving what an agent may push, post
-  or delete unasked still takes the fresh agent.
+
+Before committing a rule or a script or hook it names, use the first matching
+row. Keep the change uncommitted until review ends, even on a standing word.
+Name the pending review if the Stop hook asks for a commit.
+
+| Change | Review |
+| --- | --- |
+| Changes what may be pushed, posted, merged or deleted unasked | One fresh agent. If the first pass finds a non-minor defect, a second fresh agent reads the corrected diff once. |
+| User specified the design or one read of the diff settles it, such as a rename | Author reads the whole diff and reports that no fresh agent reviewed it. |
+| Other changes | One fresh agent. |
+
+Give each fresh agent the diff and purpose without the author's conclusions.
+It runs read-only commands and returns each defect with the command showing
+it. Fix the findings of each pass, including the last.
 
 ## A deterministic step is a tool
 

@@ -44,15 +44,11 @@ measuring again.
   where a reader checks a fact, never where they learn it, so the clause that
   lands it goes in the sentence: the ceiling is 0, and 0 is the value that turns
   the check off. A second sentence of background is a tutorial nobody asked for.
-- **One word, one job, across the whole artifact.** A verb doing duty for what
-  the code sets and for what the reader sees costs a pass every time it appears,
-  and close is the common one: closing a panel, closing a socket and closing an
-  issue want three verbs. List the repeated content words before shipping and
-  give each meaning its own.
-- **Three counts, never a judgement.** Words before the main verb: over five, rewrite. Subordinate clauses after it: over one, rewrite. Verbs before the first comma with the first arriving fourth or later: rewrite, since the clause sits inside the subject rather than after the verb.
+- Use the same term for the same thing throughout. If a reader has to search
+  for the actor or the action, move them together or split the sentence.
 - **`but` never stands in for `except`.** Where the exception does not change the outcome, drop it.
 - **A finding names the scope, never one instance of it.** "a French browser" is an instance; "whatever the browser's language" is the scope.
-- **A pronoun reaches back one clause, never two.** Repeat the noun.
+- Repeat the noun when a pronoun could refer to more than one thing.
 - **A connective states a relation that holds.** "while" and "though" promise a contrast, "so" and "because" promise cause: when the two facts merely sit beside each other, say they are related and stop.
 - Plain words over jargon: name the action a caller can take, never the pattern's label. Jargon only when it saves real length and the reader surely knows it, which a specialist's vocabulary rarely satisfies.
 - State the problem and stop, a review comment's `**Proposed fix:**` line aside. Keep a fix only when the remedy is non-obvious, and then name the outcome, not the steps.
@@ -62,7 +58,7 @@ measuring again.
 - Write a commit sha bare in prose GitHub renders: no backticks, no link. In a reply, link it: chat autolinks nothing.
 - Never write a section to say it is empty. Delete the heading.
 - **Link every named thing and every fact.** A file, symbol, PR, issue, package or project takes a link on first appearance; a default, a type, a bound, a count or a call site takes one on the words stating it, two facts taking two. An absence has no line and stays unlinked. In a table, that covers every cell naming an artifact, not the first column alone.
-- When the source states the reason, link the line and stop. Never restate what a reader reaches in one click.
+- Give the reason once. Link the evidence where the claim appears.
 - Never fold a live observation and a source read into one setup line. Name the setup only when the claim rests on it: the instance, the browser, the device, the command. A source read owes none of that, since the permalink already carries the sha.
 - A finding links the problem, never the definition: point at the defective line, the unbounded call, the missing guard, the wrong operator. Link the `func` line only when the claim is about the symbol itself, never when the claim is a defect inside it.
 - Anchor every link on words already in the prose, so no URL is ever visible text, and link a named doc subsection to its header line.
@@ -80,26 +76,26 @@ measuring again.
 
 ## Pass
 
-Run this over every drafted artifact as the last step of writing it, against the file and not from memory, per artifact and per revision. Having read this file earlier in the session does not discharge it. When a draft comes back bloated or wrong, run the step that was skipped before proposing a new rule. Where the artifact's own skill mandates a loop, run that loop first and this pass over its result. Report the outcome in the reply: what it changed, or that a full pass changed nothing.
+Read the finished draft after the task's own checks. On revision, recheck
+what changed and any claim, link or conclusion it affects.
 
-Take the checks in order. Each is a search over the draft, not an impression of it.
+1. Check the evidence. Read each cited range at the relevant revision. Verify
+   the observation and its proposed cause separately. Remove unsupported
+   claims and routine results already covered by CI.
+2. Check the format with `./scripts/prose-check.py` and `./scripts/rules lint`.
+   Put applicable edits in suggestion blocks. Follow the artifact's rules
+   for links, examples and evidence.
+3. Read for meaning. Can the intended reader tell what happened, why it
+   matters and what to do? Keep the conditions, numbers and reasons they
+   need. Cut repetition and explain unfamiliar terms in context.
 
-1. **Mechanical bans**, the em-dash, the parenthesis, and a hard-wrapped body or comment: `./scripts/prose-check.py` and `./scripts/rules lint` name every hit.
-2. **Verification padding.** For every claim that something passes, open the workflow file and find the job that already runs it. Delete the claim if the job exists. What survives names the reason the job cannot reach it.
-3. **Unlinked names.** List every file, symbol, package, PR, issue and project named in the draft. The first appearance of each carries a link. A link into code carries `#L37` or `#L35-L42` on a `blob` URL and points at the line the claim is about, never the definition; read the range back and confirm the claim is on it. `skills/review-comment.md` fixes the ref: the reviewed sha.
-4. **Unproved claims.** List every sentence asserting a fact about the code, a default, a type, a bound, a count, a call site, and confirm the words stating it carry a link to the line that shows it. Two facts in one sentence need two. A claim about a browser, a runtime or a third-party library carries the run, the documentation, or the words naming it unmeasured; one with none of the three is deleted, never softened. **The costly shape is a measured number and an explanation of it in one sentence**, where the number came from a run and the because-clause came from nowhere: split them and give the clause its own command, since the sentence reads as one finding and only half of it was checked.
-5. **Sign-posting.** Search for "see below", "as mentioned", "the section above", and any sentence whose only job is to carry a link. Restructure so the content sits where the reader needs it.
-6. **Bare adjectives.** Search for "sound", "correct", "safe", "fine", "nothing broken", and for every adjective of degree, "large", "slow", "many", "old". Replace each with the number, or with the check that was run and what it showed, or delete it. A word ranking a threshold against the people it applies to, "ordinary", "small", "most", "few", goes the same way unless the distribution behind it was read: state the number and who can change it, and leave its size to the reader.
-7. **Counts and promises**, the three counts above and every edit named in prose rather than shipped as a ` ```suggestion ` block: `./scripts/prose-check.py` names both.
-8. **The cut.** Delete each sentence's last clause. If what remains carries the same fact, the same number and the same stake, keep the shorter one and repeat. Then read each sentence once, left to right, and rewrite any that needs a second pass to parse. Stop at the first cut that removes a fact, a number, or the reason to care: past that the line is being deleted rather than shortened, which is the worse failure. Apply to every sentence.
-
-9. **Definitions by position.** For every term the draft defines, name the test a reader runs to tell whether it holds. A definition that answers with a slot, an argument order or a declaration order has not given one: rewrite it as the state.
-
-10. **Gutted sentences.** For every sentence this revision cut a clause from, name what it still asserts. Where the claim lived in the removed words, delete the sentence and write what belongs in its place; keeping the residue leaves a slot filled by a line that states nothing.
-
-11. **Reader read.** Over a `pr-body.md`, an `overview.md` and a review's `comment_<model>.md`, run `./scripts/cold-read <draft>`: a separate reader with no tools and no context gets only the text that draft's reader reads, plays the reader the draft's own skill names, and prints one `STOP:` line per place it stopped. Fix every stop within the shape that skill sets: a `term` gets the reader's word per *Write the reader's words* above, except below an overview's TLDR, where it gets its concept section or its row in `## Words used here` per `skills/review/overview.md`, and in a pull request body, where a term in the `TL;DR:` line or the first part gets its `Terms` line per *The parts* in `skills/pr-body.md`; a `jump` gets the missing step; a `reread` is rewritten; a `detail-first` gets its bigger picture placed before it. Run it once more over the rewrite, fix that run's stops, and stop there: a third run samples new stops rather than converging. Read any other draft as reader personas instead. Read a pull request body, an overview or a review comment that way too where `./scripts/cold-read` exits 2 or cannot run, and name why in the reply. The personas read: name every kind of reader who could open the artifact, at least two who are not the writer, one of them the reader `./scripts/cold-read` would have played where it reads that kind; read the whole draft once as each, and mark every word that reader would not know and every sentence they would stop on; fix each mark where it stands, then read again as that reader, until no reader stops. A pull request body runs it once, per *Before it goes up* in `skills/pr-body.md`. An overview or a review comment takes it again only after a revision outside the Pass rewrote a paragraph.
-
-A pass that changes nothing is the exit condition. Never report a pass not run as a pass that changed nothing.
+**Reader read.** Run `./scripts/cold-read <draft>` on a pull request body,
+overview or review comment. Fix each stop, check the rewrite once more and
+resolve the remaining stops. Follow *Before it goes up* in `skills/pr-body.md`
+for bodies. Repeat for an overview or comment only after a paragraph rewrite
+outside this pass. If the tool is unavailable or exits 2, report why and
+read as the intended readers yourself. Use that same manual read for other
+drafts. Check the final text against the evidence after any rewrite.
 
 ## Posted comments
 

@@ -925,7 +925,7 @@ esac
         r = self.setup('--second-judge')
         self.assertEqual(r.returncode, 0, r.stderr)
         a = json.load(open(self.scratch / 'args.json'))
-        self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe'})
+        self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe', 'roles': ['finder', 'judge']})
         self.assertEqual(a['head_worktree'], str(self.scratch / 'trees' / 'head'))
         self.assertEqual(git(a['head_worktree'], 'rev-list', '--all', '--count'), '2')
         self.assertEqual(git(a['base_worktree'], 'rev-parse', 'HEAD'), git(self.head, 'rev-parse', 'HEAD~1'))

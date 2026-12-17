@@ -617,8 +617,10 @@ except ValueError as e:
 for optional in ('content_finder', 'reflector'):
     if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants')):
         cfg.pop(optional, None)
-# The review_cross_family model runs only on the user's word, --second-judge: without it the stage goes.
-if not os.environ.get('SECOND_JUDGE'): cfg.pop('cross_family', None)
+# The review_cross_family model runs on the user's word, --second-judge, as both finder twin and second judge, or in
+# the roles the review profile names for it: without either the stage goes.
+if os.environ.get('SECOND_JUDGE') and cfg.get('cross_family'): cfg['cross_family']['roles'] = ['finder', 'judge']
+elif not (cfg.get('cross_family') or {}).get('roles'): cfg.pop('cross_family', None)
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
 # whose empty list the runner would otherwise join them to, and every finder's effort.
 if preset != 'critical':
@@ -698,7 +700,8 @@ if not args.get('source_only') and ((profile and profile['drafting']['harness'] 
     cut = os.environ.get('XF_CUT') or ''  # the twins finder.max_per_bundle cut, as the plan's Cut line names them
     runs = (f'{nxf} more finder{" runs" if nxf == 1 else "s run"} on {xf}, a twin of each finder over a bundle'
             + (f', {cut}' if cut else '') + ', so launch under run-local.mjs' if nxf
-            else f'no finder runs on {xf}: ' + (cut or 'this round packs no finder over a bundle')) \
+            else f'no finder runs on {xf}: ' + (cut or ('this round packs no finder over a bundle' if 'finder' in (cfg['cross_family'].get('roles') or ['finder'])
+                                                       else 'its roles name the second judge alone'))) \
         if xf and not xf.startswith('claude-') else 'a stage runs off claude'
     print(f':: trees: {runs}; the head and the merge base are read from {out}, a bare repository holding those two commits alone')
 # A finder and a judge read their folder skill and no corpus section, per Invariant 13, so the project's own review

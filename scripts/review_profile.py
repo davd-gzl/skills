@@ -43,6 +43,7 @@ def write(path, snapshot):
 def resolve(args):
     config = models.load(args.models)
     tasks = config.get('tasks', {})
+    overlay = {}
     if args.name:
         try:
             overlay = config.get('review_profiles', {})[args.name]
@@ -93,6 +94,12 @@ def resolve(args):
                 stage_assignment[key] = options[key]
         if fallback not in adapters and harness == inferred and not options.get('harness'):
             stage_assignment['implicit_harness'] = True
+        # A named profile's review_cross_family task may name the roles its model takes, finder twin and second judge,
+        # so the profile runs it with no --second-judge; a top-level task's roles are read by no profile.
+        if stage == 'cross_family' and (roles := overlay.get(task, {}).get('roles')) is not None:
+            if not roles or not set(roles) <= {'finder', 'judge'}:
+                raise ValueError(f'review_cross_family roles {roles!r} takes finder, judge or both')
+            stage_assignment['roles'] = list(roles)
         stages[stage] = stage_assignment
 
     if args.effort:

@@ -65,6 +65,22 @@ class ReviewProfile(unittest.TestCase):
         self.assertEqual(stages['finder']['harness'], 'fixture')
         self.assertEqual(stages['verifier']['harness'], 'claude')
 
+    def test_a_profile_names_the_cross_family_roles(self):
+        self.config['profiles']['second'] = {'model': 'other-large', 'harness': 'fixture'}
+        self.config['review_profiles']['mixed']['review_cross_family'] = {'try': ['second'], 'roles': ['finder']}
+        self.args.pipeline.write_text(json.dumps({stage: {} for stage in ('planner', 'finder', 'verifier', 'cross_family')}))
+        self.args.models.write_text(json.dumps(self.config))
+        self.assertEqual(review_profile.resolve(self.args)['stages']['cross_family']['roles'], ['finder'])
+        self.config['tasks']['review_cross_family'] = {'try': ['second'], 'roles': ['judge']}
+        self.args.models.write_text(json.dumps(self.config))
+        self.args.name = None
+        self.assertNotIn('roles', review_profile.resolve(self.args)['stages']['cross_family'], 'a top-level task names no roles')
+        self.args.name = 'mixed'
+        self.config['review_profiles']['mixed']['review_cross_family']['roles'] = ['writer']
+        self.args.models.write_text(json.dumps(self.config))
+        with self.assertRaisesRegex(ValueError, 'roles'):
+            review_profile.resolve(self.args)
+
     def test_inherited_model_uses_its_custom_harness_even_with_a_claude_name(self):
         self.args.name = None
         snapshot = review_profile.select(self.args)

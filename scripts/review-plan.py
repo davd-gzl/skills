@@ -341,8 +341,9 @@ def main():
                           'as it does at launch; this projection prices the workspace\'s value\n')
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
-    # The review_cross_family model runs only on --second-judge, as setup keeps it.
-    if not second_judge: cfg.pop('cross_family', None)
+    # The review_cross_family model runs on --second-judge in both roles, or in the profile's roles, as setup keeps it.
+    if second_judge and cfg.get('cross_family'): cfg['cross_family']['roles'] = ['finder', 'judge']
+    elif not (cfg.get('cross_family') or {}).get('roles'): cfg.pop('cross_family', None)
     SESSION[0] = model or 'session'
     if mat_in: m = json.load(open(mat_in))
     if diff:

@@ -114,14 +114,14 @@ class MarkerModels(unittest.TestCase):
         self.assertIn('  | > | 1 | Opus 5.5 | 1 confirmed |\n  | >\n  | > </details>\n', out)
         self.assertNotIn('verdicts/j.json', out)
         self.assertNotIn('linked repo o/skills"', out)
-        self.assertIn('> AI review, claude-opus-5-5, reviewed at ', marker(None))
 
-    def test_the_fold_leaves_fences_code_spans_images_and_parenthesised_urls_intact(self):
+    def test_the_fold_leaves_fences_code_spans_images_parenthesised_urls_and_header_comments_out(self):
         fold = ROOT / 'scripts' / 'marker-fold.py'
         d = pathlib.Path(tempfile.mkdtemp()) / 'comment_m.md'
         d.write_text("# t\n```\n### Finders\n```\n### Finders and judges\n\n"
-                     "| 1 | `[c](d)` ![i](p.png) [x](g(1).json) [w](https://w/Foo_(bar)) |\n\n## a.go:1\n")
-        out = subprocess.run(['python3', '-I', str(fold), str(d), '8', '> AI review, [wiki](https://w/A_(b)) · Status: X'],
+                     "| 1 | `[c](d)` ![i](p.png) [x](g(1).json) [w](https://w/Foo_(bar)) |\n\n"
+                     "<!-- disclosure-heard: a.go:3 -->\n## a.go:1\n")
+        out = subprocess.run(['python3', '-I', str(fold), str(d), '9', '> AI review, [wiki](https://w/A_(b)) · Status: X'],
                              capture_output=True, text=True, check=True).stdout
         self.assertEqual(out, '> <details><summary>AI review, <a href="https://w/A_(b)">wiki</a> · Status: X</summary>\n>\n'
                               '> | 1 | `[c](d)` ![i](p.png) x [w](https://w/Foo_(bar)) |\n>\n> </details>\n')

@@ -63,21 +63,6 @@ targets wrap this per *Several targets* in `review/modes.md`.
 Steps 5, 6 and 8 run in the runner, and `args.plan_only` stops it after step
 6, returning the bundles and the finder table.
 
-### Source-only rounds
-
-On the user's word `source-only`, run
-`scripts/review-start.sh --profile <name> source-only <target>`, with
-`--expect-head` and `--base` where the plan pins them. Its stages read source
-excerpts with their tools off, so nothing is built, run or reproduced. Where a
-model's safety filter stops a round, report the stop and ask the user which
-way to go.
-
-The round's local `comment.md` posts no finding: every Critical and Warning
-waits under "Needs reproduction", and every disclosure under "Disclosure to
-verify", until a reproduction outside the round confirms it. Hand over the
-draft's path, each of those items, and the context the stages lacked, where
-they disagreed and the questions they raised.
-
 ## The orchestrator agent
 
 A fresh agent writing a long round's draft, `tight` or several targets, and

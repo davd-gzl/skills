@@ -17,12 +17,11 @@ Samples. A status line: "Gitlink moved, push refused. Rebase onto
 `origin/main`, retry." An answer: "Yes. Both paths reach the same handler, so
 the callback sees the same room either way."
 
-- The first line is the answer, after the `Done:` or `Not done:` line `skills/reply.md` opens a finished request on.
+- Lead with the answer, per `skills/reply.md`.
 - Give the conclusion and what waits on the user, in the user's words and clear enough to act on without asking back. Beside it, one line each for what changes what the user knows: a surprise, a failure, a departure from the request, something done unasked.
 - The inventory of what was done, what was checked and how, costs and usage, and an opener agreeing or thanking come only on `+` or when asked.
 - No recap of what was already said.
 - Never announce the reply.
-- A reply longer than one block closes with a `TL;DR:` line, one sentence carrying the finding and the word it waits on, with the status `skills/reply.md` asks for alone under it.
 - A sha, a test name or a figure stays only where the reader uses it.
 - One part per thing asked, each under a bold lead-in in the order asked; one thing asked stays one block with no label. Work nobody asked about goes in one closing line offering it.
 - No filler, no pleasantries, no hedging. Technical terms, code and quoted errors stay exact.

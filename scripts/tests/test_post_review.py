@@ -235,22 +235,58 @@ class WhatGoesOut(unittest.TestCase):
         self.assertIn('No inline comment goes out from the draft', out.stdout)
 
 class WeakClaims(unittest.TestCase):
-    """A finding claims.md leaves PLAUSIBLE posts neither a line off its row nor in the Body alone."""
+    """A finding claims.md leaves REFUTED posts nowhere, and one it leaves PLAUSIBLE posts inline only under a fold naming PLAUSIBLE."""
     CLAIMS = "### 1 · Warning · CONFIRMED · `a.go:1`\n\n### 2 · Nit · PLAUSIBLE · `a.go:40`\n\n### 3 · Warning · PLAUSIBLE · `b.go:10`\n"
     INLINE = "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n"
-    def test_an_inline_anchor_a_line_off_its_plausible_row_is_refused(self):
-        out = bare("## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n", "### 2 · Warning · PLAUSIBLE · `a.go:2`\n")
+    @staticmethod
+    def folded(summary):
+        return f"## a.go:1 [gh](https://x) · Warning\n> <details><summary>{summary}</summary>\n>\n> - Opus 5.5: read it; not run.\n>\n> </details>\n\nThe line is wrong.\n"
+    def test_an_inline_anchor_a_line_off_its_plausible_row_with_no_fold_is_refused(self):
+        out = bare(self.INLINE, "### 2 · Warning · PLAUSIBLE · `a.go:2`\n")
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('## a.go:1 is PLAUSIBLE at a.go:2', out.stderr)
-    def test_a_plausible_finding_named_only_in_the_body_is_refused(self):
-        out = bare("## Body\n\nOne point.\n\n- `a.go:40` re-reads the slice.\n\n" + self.INLINE, self.CLAIMS)
+        self.assertIn('## a.go:1 is PLAUSIBLE at a.go:2, and its header fold carries no PLAUSIBLE:', out.stderr)
+    def test_an_inline_plausible_finding_posts_only_under_a_fold_carrying_plausible(self):
+        claims = "### 2 · Warning · PLAUSIBLE · `a.go:1`\n"
+        for summary, code in (('Warning · PLAUSIBLE: Opus 5.5', 0), ('Warning · CONFIRMED: Opus 5.5', 1),
+                              ('Warning · CONFIRMED: Opus 5.5 · PLAUSIBLE: Mistral Large 4', 0),
+                              ('Warning · IMPLAUSIBLE: Opus 5.5', 1)):
+            out = bare(self.folded(summary), claims)
+            self.assertEqual(out.returncode, code, summary + out.stderr)
+    def test_a_plausible_fold_counts_only_as_the_sections_first_line_outside_a_fence(self):
+        claims = "### 2 · Warning · PLAUSIBLE · `a.go:1`\n"
+        summary = "> <details><summary>Warning · PLAUSIBLE: Opus 5.5</summary>\n>\n> </details>\n"
+        for section in (f"## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n\n{summary}",
+                        f"## a.go:1 [gh](https://x) · Warning\n```\n{summary}```\nThe line is wrong.\n"):
+            out = bare(section, claims)
+            self.assertEqual(out.returncode, 1, section + out.stdout)
+    def test_a_plausible_row_never_clears_an_equally_near_refuted_or_unverified_one(self):
+        for state in ('REFUTED', 'UNVERIFIED'):
+            claims = f"### 2 · Warning · PLAUSIBLE · `a.go:1`\n\n### 3 · Warning · {state} · `a.go:1`\n"
+            out = bare(self.folded('Warning · PLAUSIBLE: Opus 5.5'), claims)
+            self.assertEqual(out.returncode, 1, state + out.stdout)
+            body = bare("## Body\n\nOne point.\n\n- `a.go:40` re-reads the slice.\n\n" + self.INLINE,
+                        self.CLAIMS + f"### 4 · Nit · {state} · `a.go:40`\n")
+            self.assertEqual(body.returncode, 1, state + body.stdout)
+    def test_an_unverified_finding_posts_nowhere(self):
+        out = bare(self.folded('Warning · PLAUSIBLE: Opus 5.5'), "### 2 · Warning · UNVERIFIED · `a.go:1`\n")
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("the Body's a.go:40 is PLAUSIBLE at a.go:40", out.stderr)
-    def test_a_body_blob_link_a_line_off_its_plausible_row_is_refused(self):
+        self.assertIn('## a.go:1 is UNVERIFIED at a.go:1', out.stderr)
+    def test_a_refuted_finding_under_a_plausible_fold_is_refused(self):
+        out = bare(self.folded('Warning · PLAUSIBLE: Opus 5.5'), "### 2 · Warning · REFUTED · `a.go:1`\n")
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn('## a.go:1 is REFUTED at a.go:1', out.stderr)
+    def test_a_plausible_section_band_selects_posts_under_its_fold(self):
+        sections = self.folded('Warning · PLAUSIBLE: Opus 5.5') + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
+        out = bare(sections, "### 2 · Warning · PLAUSIBLE · `a.go:1`\n\n### 3 · Nit · PLAUSIBLE · `a.go:40`\n", ('--band', 'Warning'))
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_plausible_finding_named_in_the_body_posts(self):
+        out = bare("## Body\n\nOne point.\n\n- `a.go:40` re-reads the slice; a run with an empty slice would settle it.\n\n" + self.INLINE, self.CLAIMS)
+        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_body_blob_link_a_line_off_its_refuted_row_is_refused(self):
         out = bare("## Body\n\nOne point.\n\n- [the copy](https://github.com/o/r/blob/abc1234/sub/b.go#L11) leaks.\n\n" + self.INLINE,
-                   self.CLAIMS.replace('`b.go:10`', '`sub/b.go:10`'))
+                   self.CLAIMS.replace('PLAUSIBLE · `b.go:10`', 'REFUTED · `sub/b.go:10`'))
         self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('PLAUSIBLE at sub/b.go:10', out.stderr)
+        self.assertIn('REFUTED at sub/b.go:10', out.stderr)
     def test_a_confirmed_row_nearer_than_a_plausible_one_posts(self):
         out = bare("## Body\n\nOne point.\n\n- `a.go:2` is the caller.\n\n" + self.INLINE, self.CLAIMS + "### 4 · Nit · PLAUSIBLE · `a.go:4`\n")
         self.assertEqual(out.returncode, 0, out.stderr)

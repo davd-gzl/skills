@@ -175,9 +175,11 @@ esac
 DRAFT_STATUS=$(awk -v n="$FIRST" 'NR>1 && NR<n && /^Status:/{print; exit}' "$DRAFT")
 
 # Where a claims.md sits beside the draft, no inline section and no Body reference lands on a finding
-# it leaves PLAUSIBLE, UNVERIFIED or REFUTED. The draft carries no claim id, so a reference takes the
-# claims rows of its file nearest its lines, within 3 lines either side: a writer re-anchors a finding
-# a line or two off. Of rows equally near, one CONFIRMED clears it. The Body's references are its
+# it leaves UNVERIFIED or REFUTED, and an inline section on a PLAUSIBLE one carries PLAUSIBLE: in the
+# header fold that is its first line, per skills/review-comment.md. The draft carries no claim id, so a
+# reference takes the claims rows of its file nearest its lines, within 3 lines either side: a writer
+# re-anchors a finding a line or two off. Of rows equally near, one CONFIRMED clears it, and a
+# PLAUSIBLE one never clears a REFUTED or UNVERIFIED one beside it. The Body's references are its
 # blob links, its diff links and every <file>:<line>, a bare file name matching a path's last part
 # where one path alone ends in it. A critical pass's rows, in critical-<n>/claims.md, count as the
 # round's own, since its kept findings go into this draft. On a repository the workspace's
@@ -199,6 +201,7 @@ rows = [(s, p, int(l)) for s, p, l in re.findall(r'^### \d+ · [^·]* · ([A-Z]+
                                                               if os.path.isfile(f)), re.M)]
 digest = {hashlib.sha256(p.encode()).hexdigest(): p for _, p, _ in rows}
 refs, body, fence, in_body = [], [], False, False
+fold, cur = {}, None  # each inline section's header fold summary, by its index in refs
 for line in open(sys.argv[1], errors='replace').read().split('\n'):
     if re.match(r'\s*(```|~~~)', line):
         fence = not fence
@@ -206,8 +209,15 @@ for line in open(sys.argv[1], errors='replace').read().split('\n'):
         in_body = bool(re.match(r'## Body\b', line))
         m = re.match(r'## (?!SKIP )(\S+?):(\d+)(?:-(\d+))?(?:\s|$)', line)
         anchor = m and f'{m[1]}:{m[2]}' + (f'-{m[3]}' if m[3] else '')
+        cur = None
         if m and sent(anchor, line):
             refs.append((f'## {anchor}', m[1], int(m[2]), int(m[3] or m[2])))
+            cur = len(refs) - 1
+            fold[cur] = ''
+    elif cur is not None and line.strip():
+        # The fold is the section's first line, never one further down or inside a fence.
+        s = None if fence else re.match(r'>\s*<details><summary>(.*?)</summary>', line)
+        fold[cur], cur = (s[1] if s else ''), None
     elif in_body and not (os.environ['IN_REVIEW'] and re.match(r'[-*]\s+(\*\*)?Related( \(follow-up\))?( [a-z]+)?:', line)):
         body.append(line)
 body = '\n'.join(body)
@@ -218,18 +228,25 @@ refs += [(f"the Body's {m[0]}", digest[m[1]], int(m[2]), int(m[3] or m[2]))
 refs += [(f"the Body's {m[0]}", m[1], int(m[2]), int(m[3] or m[2]))
          for m in re.finditer(r'(?<![\w./-])([\w./-]+\.\w+):(\d+)(?:-(\d+))?', body)]
 bad = []
-for name, path, a, z in refs:
+for i, (name, path, a, z) in enumerate(refs):
     near = [(0 if a <= l <= z else min(abs(l - a), abs(l - z)), s, p, l) for s, p, l in rows
             if p == path or p.endswith('/' + path)]
     near = [n for n in near if n[0] <= 3]
     if len({p for _, _, p, _ in near}) > 1 and '/' not in path:
         continue
     best = [n for n in near if n[0] == min(n[0] for n in near)]
-    if best and not any(s == 'CONFIRMED' for _, s, _, _ in best):
-        bad.append(f'{name} is ' + ', '.join(f'{s} at {p}:{l}' for _, s, p, l in best))
+    states = {s for _, s, _, _ in best}
+    if not best or 'CONFIRMED' in states:
+        continue
+    at = ', '.join(f'{s} at {p}:{l}' for _, s, p, l in best)
+    if states - {'PLAUSIBLE'}:
+        bad.append(f'{name} is {at}')
+    elif not re.search(r'\bPLAUSIBLE:', fold.get(i, 'PLAUSIBLE:')):
+        bad.append(f'{name} is {at}, and its header fold carries no PLAUSIBLE:')
 if bad:
-    sys.exit('only a CONFIRMED finding posts; in claims.md ' + '; '.join(dict.fromkeys(bad))
-             + ': verify each, or make it a ## SKIP section')
+    sys.exit('only a CONFIRMED finding, or a PLAUSIBLE one marked as such, posts; in claims.md '
+             + '; '.join(dict.fromkeys(bad))
+             + ': verify each, carry PLAUSIBLE: in its header fold, or make it a ## SKIP section')
 PY
 ) || die "$why"
 fi

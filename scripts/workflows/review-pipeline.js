@@ -139,7 +139,8 @@ const isDoc = f => (A.file_kinds && A.file_kinds[f]) ? A.file_kinds[f] === 'doc'
 // alone, a Missing test only where finder.missing_test keeps them, and every Nit a finder returns: one left unjudged in
 // its finder's file could take a judged neighbour's verdict when round assemble joins them by line. No count caps any.
 const keeps = c => c.disclosure === true || SERIOUS.has(c.band) || (!CRIT_ONLY() && (c.band !== 'Missing test' || FCFG.missing_test))
-const unrun = (c, why) => ({ state: 'PLAUSIBLE', band: c.band, file: c.file, line: c.line, tldr: c.summary, details: c.failure_scenario || '', repro_path: '', base_behaves_the_same: false,
+// UNVERIFIED, since no judge read it: PLAUSIBLE is a judge's own reading, and posts.
+const unrun = (c, why) => ({ state: 'UNVERIFIED', band: c.band, file: c.file, line: c.line, tldr: c.summary, details: c.failure_scenario || '', repro_path: '', base_behaves_the_same: false,
   evidence: `not run: ${why}; the check still to run: ${c.verify_by || 'the cited lines'}`, angle: c.angle, index: c.index, finder_summary: c.summary, unrun: true })
 
 const BLIND = A.blind === true || A.blind === 'true'
@@ -780,6 +781,7 @@ const DISK_MB = 1024
 // judgeOnce passes it only to a judge whose answer at retry - 1 named the DISK_MB floor.
 const DISK = (what, retry) => `${retry ? `Disk retry ${retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
 const diskLow = t => /^\s*disk:/i.test(String(t || ''))
+const diskWhy = said => `the judge found the disk under the ${DISK_MB} MB floor, ${String(said).trim()}`
 let DISK_LOW = ''
 const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a change and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
@@ -800,7 +802,7 @@ ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functi
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n`
   : /^settle-/.test(name) ? `- This round is the author's own, and your verdict is the row's: the first judge may have left ${A.round_dir}/fixes/${cs[0].index}.patch or ${cs[0].index}.behaviour.patch. Where you read CONFIRMED, replace them with your own per fixes.md in your skill's folder; on any other state, delete both.\n`
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
-${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
+${DISK('every candidate UNVERIFIED, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none. Keep another path through the same property with its current verdict. Return a separate unresolved correctness question under questions when it matters to the reviewed change and you can cite the code that raised it. Give the current candidate number, the source file and line, the question, and the smallest concrete defensive check that would settle it. Leave check empty if more source tracing is needed. Another agent will judge the discovery. Follow the disclosure rules for any protected details.`
 }
@@ -862,6 +864,7 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
     const c = cs.find(c => c.index === v.index)
     if (v.disclosure === true) DISCLOSED.push({ file: c ? c.file : v.file, line: c ? c.line : v.line, by: label })
     if (!c) return null
+    if (diskLow(said)) return unrun(c, diskWhy(said))
     const bare = v.state === 'REFUTED' && !String(v.refuted_by || '').trim() && !String(v.head || '').trim()
     if (bare) log(`${label}: REFUTED #${c.index} quotes no check output and no disproving line, so it ships UNVERIFIED`)
     return { ...v, ...(bare ? { state: 'UNVERIFIED' } : {}), evidence: evidenceOf(v), file: c.file, line: c.line, angle: c.angle, index: c.index, finder_summary: c.summary, by: (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle) }
@@ -884,7 +887,7 @@ const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The 
 // continuation, and again while each continuation settles at least one, then ships unrun. A disk under the floor stops
 // every later judge.
 async function judgeGroup(cs, tag) {
-  if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}`))); return }
+  if (DISK_LOW) { VERDICTS_GOT.push(...cs.map(c => unrun(c, diskWhy(DISK_LOW)))); return }
   GROUP_SIZES.push(cs.length)
   // The label names the batch's first file, how many more it spans and who raised its candidates:
   // judge:a.go:B-reach+bounds for one finder's candidates on one file, judge:a.go+2:5 for five over three files.
@@ -952,7 +955,7 @@ async function judgeGroup(cs, tag) {
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
     log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
   }
-  VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? `the judge found the disk under the ${DISK_MB} MB floor, ${DISK_LOW}` : 'the judge returned no verdict for it')))
+  VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? diskWhy(DISK_LOW) : 'the judge returned no verdict for it')))
 }
 // The batches, per Judging in skills/review.md: one judge per bundle, holding every candidate on that bundle's files,
 // so a judge builds its picture of one part of the change once. A bundle splits only where its candidates' code files

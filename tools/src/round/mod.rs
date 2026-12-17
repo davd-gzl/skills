@@ -68,7 +68,7 @@ pub const USAGE: &str = "round <subcommand> ...
       block per anchor in posting order, two findings on one file:line sharing its block
       row after row, each header closed with the highest band of its rows as
       ' · <Band>', which is what post-review.sh --list and --band read, and SKIP in
-      front where every row is held, PLAUSIBLE or UNVERIFIED.
+      front where every row is held, UNVERIFIED, a candidate no judge reached included, or PLAUSIBLE that two judges split on.
       A block whose line no hunk of git diff <base> <sha> covers sits outside the diff, and
       goes under ## Body as a bullet with no anchor; where that diff yields no hunk, a block
       on a file the --risk table does not list does. A block outside the diff that ships SKIP

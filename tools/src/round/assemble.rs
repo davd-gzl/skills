@@ -80,6 +80,10 @@ struct Verdict {
     judges: (usize, usize),
     /// Whether it, anything nested in it, or another verdict or candidate on its index discloses.
     disclosure: bool,
+    /// Whether it is the PLAUSIBLE two judges' unsettled split ships, a state no judge wrote.
+    split: bool,
+    /// Whether no judge read it: the runner wrote it unrun, or its judge stopped on a full disk.
+    unrun: bool,
 }
 
 /// One row of the Candidates table, a verdict joined to its candidate or a candidate no
@@ -353,9 +357,18 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 Some(Value::String(s)) => s.trim().parse().ok(),
                 other => other.and_then(Value::as_u64).map(|n| n as usize),
             };
+            // No judge read a runner's unrun row or a disk stop, the runner's diskLow: a round run
+            // before PLAUSIBLE posted wrote either PLAUSIBLE, which reads UNVERIFIED here.
+            let disk = |s: &str| s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("disk:"));
+            let evidence = text(v, "evidence");
+            let unrun = v.get("unrun").and_then(Value::as_bool) == Some(true)
+                || disk(&text(v, "tried"))
+                || disk(&evidence)
+                || disk(part(&evidence, "tried"));
+            let state = text(v, "state");
             let verdict = Verdict {
                 index,
-                state: text(v, "state"),
+                state: if state == "PLAUSIBLE" && unrun { "UNVERIFIED".to_string() } else { state },
                 band: text(v, "band"),
                 file: text(v, "file"),
                 line: number(v, "line"),
@@ -372,6 +385,8 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 source: path.clone(),
                 judges: (1, 1),
                 disclosure: discloses(v),
+                split: false,
+                unrun,
             };
             if verdict.file.is_empty() {
                 eprintln!("warning: {path}: a verdict names no file, so it is skipped");
@@ -483,6 +498,7 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
             .trim_start()
             .to_string(),
             state: "PLAUSIBLE".to_string(),
+            split: true,
             ..first
         };
     }
@@ -597,9 +613,9 @@ fn taken_at(taken: &[bool], c: &Candidate, cands: &[Candidate]) -> bool {
 }
 
 /// Every row of the table: a row per verdict, its Check the one the judge ran, else the one the
-/// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED for a
-/// Nit or a Suggestion and PLAUSIBLE with its check still to run for anything above, except one
-/// grouped with a judged candidate, which joins that row's angle. Numbered by the verdict's index
+/// candidate it answers proposed, then a row per candidate no verifier reached, UNVERIFIED whatever
+/// its band, its check still to run, except one grouped with a judged candidate, which joins that
+/// row's angle. Numbered by the verdict's index
 /// where the runner gave one, the rest after the highest.
 fn rows(
     verdicts: &[Verdict],
@@ -660,10 +676,11 @@ fn rows(
             angle,
             tldr: v.tldr.clone(),
             details: v.details.clone(),
-            unrun: false,
+            unrun: v.unrun,
             mechanism: v.mechanism.clone(),
             base: v.base,
-            held: String::new(),
+            // A split is a state no judge wrote, so no judge's reading backs it to post.
+            held: if v.split { "its two judges split on it".to_string() } else { String::new() },
             downgraded: if bare {
                 "its judge read REFUTED, but quoted neither a disproving line nor a run's head output".to_string()
             } else {
@@ -695,7 +712,8 @@ fn rows(
         let small = c.band == "Nit" || c.band == "Suggestion";
         out.push(Row {
             index: 0,
-            state: if small { "UNVERIFIED" } else { "PLAUSIBLE" }.to_string(),
+            // UNVERIFIED whatever the band: only a finder read it, and PLAUSIBLE is a judge's reading.
+            state: "UNVERIFIED".to_string(),
             band: c.band.clone(),
             file: c.file.clone(),
             line: c.line,
@@ -875,6 +893,7 @@ fn pending_comparison(row: &Row) -> Option<&'static str> {
 fn needs_reproduction(row: &Row) -> bool {
     matches!(row.band.as_str(), "Critical" | "Warning")
         && (row.state == "PLAUSIBLE"
+            || row.unrun
             || (pending_comparison(row).is_some()
                 && ["head", "base"].iter().any(|key| part(&row.observed, key).is_empty())))
 }
@@ -1016,7 +1035,8 @@ fn block_skips(block: &[&Row]) -> bool {
 fn skip_reason(row: &Row) -> &str {
     if !row.held.is_empty() {
         &row.held
-    } else if matches!(row.state.as_str(), "PLAUSIBLE" | "UNVERIFIED") {
+    } else if row.state == "UNVERIFIED" {
+        // A judge's own PLAUSIBLE posts, its fold naming it, per skills/review-comment.md.
         "the check is still needed to settle this finding"
     } else if pending_comparison(row).is_some() {
         "the head and base comparison is incomplete"
@@ -2009,7 +2029,7 @@ mod tests {
         let (cands, dropped) = candidates(&cands);
         let got = rows(&verdicts(&verdict_files), &cands, &dropped, &groups(&verdict_files), &HashMap::new());
         let shape: Vec<(usize, &str, &str)> = got.iter().map(|r| (r.line, r.state.as_str(), r.angle.as_str())).collect();
-        assert_eq!(shape, vec![(10, "CONFIRMED", "A + B at pkg/a.go:30"), (40, "PLAUSIBLE", "B")]);
+        assert_eq!(shape, vec![(10, "CONFIRMED", "A + B at pkg/a.go:30"), (40, "UNVERIFIED", "B")]);
     }
 
     #[test]
@@ -2103,7 +2123,7 @@ mod tests {
             round.join("verdicts/nits-1.json"),
             r#"{"verdicts": [
                 {"index": 2, "state": "REFUTED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "shadowing", "details": "", "evidence": "grep shows one binding", "repro_path": "", "base_behaves_the_same": true, "refuted_by": "a.go:30 declares ttl once"},
-                {"index": 3, "state": "PLAUSIBLE", "band": "Nit", "file": "pkg/b.go", "line": 60, "tldr": "unchecked error", "details": "", "evidence": "the read could not settle it", "repro_path": "", "base_behaves_the_same": true, "refuted_by": ""}
+                {"index": 3, "state": "UNVERIFIED", "band": "Nit", "file": "pkg/b.go", "line": 60, "tldr": "unchecked error", "details": "", "evidence": "the read could not settle it", "repro_path": "", "base_behaves_the_same": true, "refuted_by": ""}
               ]}"#,
         )
         .unwrap();
@@ -2271,6 +2291,8 @@ mod tests {
     #[test]
     fn an_own_pull_request_with_a_plausible_row_exits_one() {
         let (round, _) = fixture("own-pr");
+        let nits = round.join("verdicts/nits-1.json");
+        fs::write(&nits, fs::read_to_string(&nits).unwrap().replace(r#""state": "UNVERIFIED""#, r#""state": "PLAUSIBLE""#)).unwrap();
         let (code, _, _) = run_on(&round, &[]);
         assert_eq!(code, 0);
         let (code, claims, _) = run_on(&round, &["--own-pr", "yes"]);
@@ -2317,7 +2339,7 @@ mod tests {
             claims.contains("| [`a.go:12`](https://forge/o/r/blob/012345678/pkg/a.go#L12) | 1 | Warning | CONFIRMED | differs | [posted](https://forge/c/1) |\n"),
             "{claims}"
         );
-        assert!(claims.contains("| 3 | Nit | PLAUSIBLE | same | SKIP |\n"), "{claims}");
+        assert!(claims.contains("| 3 | Nit | UNVERIFIED | same | SKIP |\n"), "{claims}");
         assert!(claims.contains("| Nit | UNVERIFIED |  | not in the draft |\n"), "a row the draft lacks is named: {claims}");
         assert!(claims.contains("### 1 · Warning · CONFIRMED · `pkg/a.go:12`\n\nA zero TTL never expires\n"), "{claims}");
         assert!(!claims.contains("old.go:1") && !claims.contains("## Candidates"), "the old table is replaced: {claims}");
@@ -2340,7 +2362,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plausible_nit_ships_skip_and_the_moved_line_stays_the_verdicts() {
+    fn an_unverified_nit_ships_skip_and_a_judges_plausible_one_posts() {
         let (round, _) = fixture("skip");
         let (_, _, findings) = run_on(&round, &["--url", "https://x/blob/abc"]);
         assert!(
@@ -2351,6 +2373,18 @@ mod tests {
             findings.contains("3 findings under 3 anchors, of which 1 to post, 2 SKIP; 1 refuted kept out"),
             "{findings}"
         );
+        let nits = round.join("verdicts/nits-1.json");
+        fs::write(&nits, fs::read_to_string(&nits).unwrap().replace(r#""state": "UNVERIFIED""#, r#""state": "PLAUSIBLE""#)).unwrap();
+        let (_, _, findings) = run_on(&round, &["--url", "https://x/blob/abc"]);
+        assert!(findings.contains("\n## pkg/b.go:60 [gh](https://x/blob/abc/pkg/b.go#L60) · Nit\nState: PLAUSIBLE"), "{findings}");
+        assert!(findings.contains("of which 2 to post, 1 SKIP"), "{findings}");
+        // A PLAUSIBLE no judge's reading backs, a runner's unrun row or a disk stop, ships SKIP.
+        let plausible = fs::read_to_string(&nits).unwrap();
+        for mark in [r#""unrun": true, "state": "PLAUSIBLE""#, r#""tried": "disk: 90 MB free", "state": "PLAUSIBLE""#] {
+            fs::write(&nits, plausible.replace(r#""state": "PLAUSIBLE""#, mark)).unwrap();
+            let (_, _, findings) = run_on(&round, &["--url", "https://x/blob/abc"]);
+            assert!(findings.contains("## SKIP pkg/b.go:60 [gh](https://x/blob/abc/pkg/b.go#L60)"), "{mark}: {findings}");
+        }
     }
 
     #[test]
@@ -2362,14 +2396,14 @@ mod tests {
         )
         .unwrap();
         let (_, claims, findings) = run_on(&round, &[]);
-        assert!(claims.contains("| 5 | PLAUSIBLE | Warning | pkg/b.go:2 | go test -run TestEmpty |  |  |"), "{claims}");
+        assert!(claims.contains("| 5 | UNVERIFIED | Warning | pkg/b.go:2 | go test -run TestEmpty |  |  |"), "{claims}");
         assert!(claims.contains("- Observed: not run: no verifier reached it; the check is still to run\n"), "{claims}");
         assert!(
             claims.contains("| `a.go:40` | lines | missing guard | a.go:38 guards it |"),
             "{claims}"
         );
         assert!(!claims.contains("pkg/a.go:40 | grep"), "{claims}");
-        assert!(findings.contains("## SKIP pkg/b.go:2 · Warning\nState: PLAUSIBLE, band: Warning, angle: critic, on the finder's read only\nTL;DR: nothing covers the empty case\nCheck: go test -run TestEmpty\n"), "{findings}");
+        assert!(findings.contains("## SKIP pkg/b.go:2 · Warning\nState: UNVERIFIED, band: Warning, angle: critic, on the finder's read only\nTL;DR: nothing covers the empty case\nCheck: go test -run TestEmpty\n"), "{findings}");
     }
 
     #[test]
@@ -2644,7 +2678,7 @@ mod tests {
         )
         .unwrap();
         let (_, claims, findings) = run_on(&round, &[]);
-        assert!(claims.contains("| PLAUSIBLE | Missing test | pkg/a.go:5 |"), "{claims}");
+        assert!(claims.contains("| UNVERIFIED | Missing test | pkg/a.go:5 |"), "{claims}");
         assert!(findings.contains("## SKIP pkg/a.go:5 · Missing test"), "{findings}");
     }
 
@@ -2894,8 +2928,8 @@ mod tests {
         // A row no judge settled decides nothing and is counted instead: an UNVERIFIED verdict, a
         // candidate no verdict reached.
         let refused = row(7, "Warning", "pkg/c.go", "UNVERIFIED", None);
-        let unrun = Row { unrun: true, ..row(8, "Warning", "pkg/c.go", "PLAUSIBLE", None) };
-        let unrun_critical = Row { unrun: true, ..row(9, "Critical", "pkg/c.go", "PLAUSIBLE", None) };
+        let unrun = Row { unrun: true, ..row(8, "Warning", "pkg/c.go", "UNVERIFIED", None) };
+        let unrun_critical = Row { unrun: true, ..row(9, "Critical", "pkg/c.go", "UNVERIFIED", None) };
         assert_eq!(
             round_verdict(&[shared.clone(), refused.clone(), unrun.clone(), unrun_critical.clone()]),
             "COMMENT. Not blocking, defects the branch did not introduce: row 4, Warning at `pkg/a.go:5`, the merge base shares it. 1 Critical and 2 Warnings unresolved."

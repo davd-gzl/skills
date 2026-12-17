@@ -139,7 +139,7 @@ each of your candidates:
      reached the outcome its title claims, never only the sink, its key output
      quoted;
    - PLAUSIBLE: the mechanism is real and nothing here reproduces it, with the
-     check that would;
+     check that would and what kept that check from running here;
    - REFUTED: the run or the read shows it guarded, covered or unreachable,
      with the run's output or the disproving line of code quoted in
      `refuted_by` and, for a guard, what it checks; a comment, a doc line or

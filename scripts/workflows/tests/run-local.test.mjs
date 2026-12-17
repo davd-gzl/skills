@@ -64,6 +64,48 @@ return { refused }`)
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
+test('a Codex stage runs in a home of its own outside /tmp, and a failed one keeps its own error ahead of the warnings', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const run = workspace(ws, OK, 'return a', { options: { harness: 'codex' } })
+    fs.writeFileSync(path.join(ws, 'bin', 'codex'), `#!/bin/sh
+[ "$RUN_LOCAL_TEST_BRIDGE" = 1 ] || exit 90
+case "$CODEX_HOME" in /tmp/home*|"") echo "bad home $CODEX_HOME" >&2; exit 93;; esac
+echo 'WARNING: proceeding, even though we could not create PATH aliases: a long warning about the home directory' >&2
+printf '%s\\n' '{"type":"thread.started","thread_id":"t"}' '{"type":"turn.failed","error":{"message":"the context window was exceeded"}}'
+exit 1
+`, { mode: 0o755 })
+    const r = run('--harness', 'codex')
+    assert.notEqual(r.status, 0)
+    const call = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe
+    assert.equal(call.status, 'failed')
+    assert.match(call.error, /^the context window was exceeded/, 'the CLI\'s own error leads')
+    assert.match(call.error, /WARNING: proceeding/, 'stderr follows it')
+    const died = fs.readFileSync(path.join(ws, 'round', 'run-local.log'), 'utf8').split('\n').find(l => / died probe: /.test(l))
+    assert.match(died, /died probe: rc 1 the context window was exceeded/)
+    assert.deepEqual(fs.readdirSync(path.join(ws, 'scratch', '.codex-homes', 'probe')), [], 'no credential copy outlives the run')
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a vibe stage whose export prices real tokens at zero records no cost and keeps the token usage', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const run = workspace(ws, OK, 'return a', { options: { harness: 'vibe' }, env: { MISTRAL_API_KEY: 'fixture' } })
+    fs.writeFileSync(path.join(ws, 'bin', 'vibe'), `#!/bin/sh
+[ "$RUN_LOCAL_TEST_BRIDGE" = 1 ] || exit 90
+while [ "$#" -gt 0 ]; do [ "$1" = --output-dir ] && out=$2; shift; done
+mkdir -p "$out"
+printf '%s' '{"session_id":"v","cost_usd":0.0,"usage":{"input_tokens":1000,"output_tokens":20,"total_tokens":1020}}' > "$out/export.json"
+printf '%s' '[{"role":"assistant","content":[{"text":"{\\"ok\\":true}"}]}]'
+`, { mode: 0o755 })
+    const r = run('--harness', 'vibe')
+    assert.equal(r.status, 0, r.stderr)
+    const call = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe
+    assert.equal(call.cost, undefined, 'a zero over real tokens is no price')
+    assert.deepEqual(call.usage, { input_tokens: 1000, output_tokens: 20, total_tokens: 1020 })
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('under --cache an answer the CLI gave is marked live, and its replay is not', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {

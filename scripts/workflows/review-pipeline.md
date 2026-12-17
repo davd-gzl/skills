@@ -5,7 +5,8 @@ into `args.stages` for [review-pipeline.js](review-pipeline.js). Set stage
 models through the `review_<stage>` tasks in the workspace's `models.json`.
 Stages inherit the session model by default. The optional
 `review_cross_family` task supplies `stages.cross_family` when setup receives
-`--second-judge`.
+`--cross-family` or `--second-judge`, and only `--second-judge` sets its
+`second_judge`.
 
 The workflow returns the `round assemble` command. The orchestrator runs it
 and writes the draft and overview. [review.md](../../review.md) describes the

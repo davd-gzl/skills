@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--cross-family] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees <json>] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -85,7 +85,7 @@ ALL_ARGS=("$@")
 HEAD_WT=${1:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]; --help for them}; BASE_WT=${2:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; SCRATCH=${3:?usage: ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [options]}; shift 3
 # A round's inputs outlive the session's scratch: /tmp is wiped mid-session, and a resumed round then
 # runs without its rules, its risk table and its private-names list.
-PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""; PROFILE_FILE=""; GUARANTEES=""; GUARANTEE_SNAPSHOT=""
+PRESET=standard; SCOPE=normal; EFFORT=""; REPO=""; TARGET=""; ROUND_DIR=""; CATALOG=""; DELTA=""; PREBUILT=""; MODEL=""; EXTRA=(); OWN_PR=auto; TOPICS=(); TGROUPS=(); OWNER=(); PLAN_X=(); OWN=(); WARM=testDebugUnitTest; NOTES=""; BLIND=""; ANALYZERS=""; CRITICAL_PATH=""; CROSS_FAMILY=""; SECOND_JUDGE=""; COVERAGE=""; PAST_CAP=""; LOOP=""; HARNESS=""; PLAN_ONLY=""; PROFILE_FILE=""; GUARANTEES=""; GUARANTEE_SNAPSHOT=""
 SOURCE_ONLY=""
 CONFIG=$HERE/workflows/review-pipeline.json
 RUNNER=$HERE/workflows/review-pipeline.js
@@ -121,6 +121,7 @@ while [ $# -gt 0 ]; do
     --past-cap) PAST_CAP=1; shift;;
     --loop) LOOP=1; shift;;
     --critical-path) CRITICAL_PATH=1; PLAN_X+=(--critical-path); shift;;
+    --cross-family) CROSS_FAMILY=1; PLAN_X+=(--cross-family); shift;;
     --second-judge) SECOND_JUDGE=1; PLAN_X+=(--second-judge); shift;;
     --analyzers) ANALYZERS=$(realpath "$2"); shift 2;;
     *) echo "review-setup: unexpected argument $1" >&2; exit 2;;
@@ -590,7 +591,7 @@ if [ -f "$SCRATCH/private-names.txt" ] && [ -n "$REPO" ] && [ -n "$rd_remote" ] 
 fi
 disk_floor "after setup's own writes"
 THREADS=$(cat <&"$threads_fd"); exec {threads_fd}<&-; unset threads_pid
-SOURCE_ONLY="$SOURCE_ONLY" LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" PROFILE_FILE="$PROFILE_FILE" PLAN_ONLY="$PLAN_ONLY" GUARANTEE_SNAPSHOT="${GUARANTEE_SNAPSHOT:-}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
+SOURCE_ONLY="$SOURCE_ONLY" LOOP="$LOOP" CONFIG="$CONFIG" DELTA="$DELTA" OWNER="${OWNER[*]-}" ROOT="$ROOT" HERE="$HERE" GNOROOT_PIN="$GNOROOT_PIN" GO_BIN="$GO_BIN" GOWARM="$GOWARM" PR_HEAD="$PR_HEAD" PR_REF="$PR_REF" NOTES="$NOTES" BLIND="$BLIND" THREADS="$THREADS" ANALYZERS="$ANALYZERS" CRITICAL_PATH="$CRITICAL_PATH" CROSS_FAMILY="$CROSS_FAMILY" SECOND_JUDGE="$SECOND_JUDGE" NXF="${NXF:-0}" XF_CUT="$XF_CUT" SCOPE="$SCOPE" EFFORT="$EFFORT" HARNESS="$HARNESS" PROFILE_FILE="$PROFILE_FILE" PLAN_ONLY="$PLAN_ONLY" GUARANTEE_SNAPSHOT="${GUARANTEE_SNAPSHOT:-}" python3 - "$SCRATCH" "$HEAD_WT" "$BASE_WT" "$HEAD_SHA" "$BASE_SHA" "$PRESET" "$REPO" "$TARGET" "$ROUND_DIR" "$CATALOG" "$PREBUILT" "$MODEL" "$OWN_PR" "${#TOPICS[@]}" "${TOPICS[@]}" "${#TGROUPS[@]}" "${TGROUPS[@]}" <<'PY'
 import json, os, re, shlex, shutil, subprocess, sys
 S, head_wt, base_wt, head, base, preset, repo, target, round_dir, catalog, prebuilt, model, own_pr, ntopics = sys.argv[1:15]
 topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
@@ -617,8 +618,9 @@ except ValueError as e:
 for optional in ('content_finder', 'reflector'):
     if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants')):
         cfg.pop(optional, None)
-# The review_cross_family model runs only on the user's word, --second-judge: without it the stage goes.
-if not os.environ.get('SECOND_JUDGE'): cfg.pop('cross_family', None)
+# The review_cross_family model runs only on the user's word: --cross-family keeps it for each finder's twin, and
+# --second-judge also sets its second_judge, for a second judge on each critical batch; without either the stage goes.
+models.cross_family_words(cfg, bool(os.environ.get('CROSS_FAMILY')), bool(os.environ.get('SECOND_JUDGE')))
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
 # whose empty list the runner would otherwise join them to, and every finder's effort.
 if preset != 'critical':

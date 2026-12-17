@@ -42,19 +42,28 @@ export default function codex({ A, ROOT, DIRS, OUT, under, inOut, home, say, bin
   const source = A.source_only === true
   const mounts = source ? ['--empty', ROOT] : view({ A, ROOT, DIRS, OUT, under, inOut, who: 'codex' })
   const auth = path.resolve(process.env.CODEX_HOME || home('.codex'), 'auth.json')
-  let authMount = []
-  if (!process.env.CODEX_API_KEY && fs.existsSync(auth)) {
-    // Codex may update file-backed credentials. Keep the mounted copy local to this runner.
-    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'review-codex-auth-'))
-    process.on('exit', () => fs.rmSync(temporary, { recursive: true, force: true }))
-    const copy = path.join(temporary, 'auth.json')
-    fs.copyFileSync(auth, copy)
-    fs.chmodSync(copy, 0o600)
-    authMount = ['--file', `${copy}:.codex/auth.json`]
+  const withAuth = !process.env.CODEX_API_KEY && fs.existsSync(auth)
+  // Each stage's CODEX_HOME is a directory of its own in the scratch, outside the sandbox's /tmp home, where Codex
+  // refuses to create its helper binaries and says so first on stderr, ahead of any real failure. Codex may update
+  // file-backed credentials, so each home holds its own copy of auth.json, removed when the runner exits.
+  const homes = path.join(path.resolve(A.scratch || os.tmpdir()), '.codex-homes')
+  fs.mkdirSync(homes, { recursive: true, mode: 0o700 })
+  const copies = []
+  process.on('exit', () => { for (const copy of copies) fs.rmSync(copy, { force: true }) })
+  const codexHome = label => {
+    const d = path.join(homes, String(label).replace(/[^\w.-]/g, '_'))
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    if (withAuth) {
+      const copy = path.join(d, 'auth.json')
+      fs.copyFileSync(auth, copy)
+      fs.chmodSync(copy, 0o600)
+      copies.push(copy)
+    }
+    return d
   }
   return {
-    env: () => process.env,
-    box: () => [...mounts, '--ro', bin, '--env', 'CODEX_API_KEY', ...authMount],
+    env: label => ({ ...process.env, CODEX_HOME: codexHome(label) }),
+    box: () => [...mounts, '--rw', homes, '--ro', bin, '--env', 'CODEX_API_KEY', '--env', 'CODEX_HOME'],
     async call({ model, variant, label, body, opts, run }) {
       const effectiveEffort = variant || opts.effort
       say(`start ${label} on ${model}${effectiveEffort ? ' at ' + effectiveEffort : ''}`)

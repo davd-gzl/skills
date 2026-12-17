@@ -3,9 +3,17 @@
 # Shim: the binary is built from tools/ beside this directory, by
 # `cargo build --release --manifest-path tools/Cargo.toml`. The build's own output first, then
 # skills/tools for a copy of this file in a consumer's scripts/, then ~/bin, so it runs right after
-# a build and off PATH.
+# a build and off PATH. A build older than any file of its tools/ source is rebuilt first, since a
+# stale one writes an older round's verdict words over a current draft; where cargo is missing or
+# the build fails, as in a read-only sandbox, it says so and runs the build it has.
 here=$(dirname "$(readlink -f "$0")")
 for bin in "$here/../tools/target/release/round" "$here/../skills/tools/target/release/round" "$HOME/bin/round"; do
-  [ -x "$bin" ] && exec "$bin" "$@"
+  [ -x "$bin" ] || continue
+  tools=$(dirname "$(dirname "$(dirname "$bin")")")
+  if [ -f "$tools/Cargo.toml" ] && [ -n "$(find "$tools/src" "$tools/Cargo.toml" "$tools/Cargo.lock" -type f -newer "$bin" -print -quit 2>/dev/null)" ]; then
+    cargo build --quiet --release --manifest-path "$tools/Cargo.toml" >&2 \
+      || echo "round: $bin is older than its source and the rebuild failed; running it as it is" >&2
+  fi
+  exec "$bin" "$@"
 done
 echo "round: not built; run cargo build --release --manifest-path tools/Cargo.toml in the skills repository" >&2; exit 127

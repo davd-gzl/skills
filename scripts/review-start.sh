@@ -17,7 +17,8 @@
 # --output-root keeps source-only round records in a durable directory when using a temporary workspace.
 #
 # Words, per skills/commands/ws/review.md: quick (lean wide), lean, normal, full, tight, standard, wide, medium, high, xhigh,
-# mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
+# mistral (a twin of each finder), second-judge (a second judge on each hot batch, beside the twins), plan (preview with no
+# target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
 # pass and a reproduction where the author is from outside the project, and writes plan.json; a doubtful design
@@ -76,7 +77,7 @@ TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; SOURCE_ONLY="
 for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=wide;; lean|normal|full) SCOPE=$w;; tight|standard|wide|light|heavy) PRESET=$w;;
-    medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    medium|high|xhigh) EFFORT=$w;; mistral) X+=(--cross-family);; second-judge) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
     source-only) SOURCE_ONLY=1;; critical-path) CRITICAL_PATH=1;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac

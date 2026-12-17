@@ -922,13 +922,18 @@ esac
     def test_a_second_finder_on_another_provider_reads_trees_from_a_bare_repository_of_the_two_commits(self):
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'other-large', 'harness': 'vibe'}},
                                                             'tasks': {'review_cross_family': {'try': ['second']}}}))
-        r = self.setup('--second-judge')
+        r = self.setup('--cross-family')
         self.assertEqual(r.returncode, 0, r.stderr)
         a = json.load(open(self.scratch / 'args.json'))
-        self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe'})
+        self.assertEqual(a['stages']['cross_family'], {'model': 'other-large', 'harness': 'vibe'}, 'the twins alone, no second judge')
         self.assertEqual(a['head_worktree'], str(self.scratch / 'trees' / 'head'))
         self.assertEqual(git(a['head_worktree'], 'rev-list', '--all', '--count'), '2')
         self.assertEqual(git(a['base_worktree'], 'rev-parse', 'HEAD'), git(self.head, 'rev-parse', 'HEAD~1'))
+        self.assertEqual(self.setup('--second-judge').returncode, 0)
+        self.assertEqual(json.load(open(self.scratch / 'args.json'))['stages']['cross_family'],
+                         {'model': 'other-large', 'harness': 'vibe', 'second_judge': True}, 'the second judge on its own word')
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertNotIn('cross_family', json.load(open(self.scratch / 'args.json'))['stages'], 'neither word, no second model')
         (self.root / 'models.json').write_text(json.dumps({'profiles': {'second': {'model': 'claude-x'}}, 'tasks': {'review_cross_family': {'try': ['second']}}}))
         self.setup('--second-judge')
         self.assertEqual(json.load(open(self.scratch / 'args.json'))['head_worktree'], str(self.head), 'a Claude second finder reads the trees as they are')

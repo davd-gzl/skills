@@ -378,6 +378,9 @@ async function call(h, model, variant, label, body, opts) {
     if (dead[h]) throw dead[h]
   }
   const { r, session, text, cost, usage, effectiveEffort, servedModel, servedEffort } = res
+  // What a failed stage said, the CLI's own errors first and then the end of its stderr, where a real failure lands
+  // after the warnings a CLI prints first: the log line carries its head and models.json the whole of it.
+  const diagnosis = failed ? [...res.errors, String(r.err || '').trim().slice(-4000)].filter(Boolean).join(' | ') : ''
   const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
   const attribution = cli.cacheIdentity ? { model: servedModel || model, effort: servedEffort } : { model }
   const effort = cli.cacheIdentity ? { requested_effort: opts.effort }
@@ -386,9 +389,9 @@ async function call(h, model, variant, label, body, opts) {
     elapsed_ms: Math.round(performance.now() - started), attempts,
     ...(usage ? { usage } : {}),
     ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
-    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}) })
+    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}), ...(diagnosis ? { error: diagnosis } : {}) })
   if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
-  if (failed) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
+  if (failed) { say(`died ${label}: rc ${r.code} ${diagnosis.slice(0, 400)}`); throw new Error(`${label} died`) }
   if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
   return { answer: opts.schema ? obj : text, attribution }

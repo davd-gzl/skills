@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a review round will run, from scripts/workflows/review-pipeline.json.
 
-    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees path] [--config path] [--set stage.key=value ... [--write]]
+    ./scripts/review-plan.py [--preset tight|standard|wide|critical] [--scope lean|normal|full] [--cross-family] [--second-judge] [--own-pr] [--critical-path] [--model <session model>] [--harness <name>] [--suite-min N] [--compare] [--candidates N] [--topics N] [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees path] [--config path] [--set stage.key=value ... [--write]]
                              [--diff <worktree> <base> <head>] [--catalog file] [--material file] [--material-out file] [--diff-out file] [--risk <risk.json>] [--sections <sections.json>] [--rules-out dir] [--extra stage=path#Heading ...] [--projection-out file]
 
 Prints one table of the stages, model, effort, the bands kept and what each reads, one row a finder the runner packs,
@@ -230,7 +230,7 @@ def main():
     args = sys.argv[1:]
     if args[:1] in (['-h'], ['--help']): print(__doc__.strip()); return
     path = os.path.join(HERE, 'workflows', 'review-pipeline.json')
-    second_judge = False
+    cross_family = second_judge = False
     projection_out = None
     harness = None
     review_profile_file = None
@@ -251,6 +251,7 @@ def main():
         elif args[i] == '--write': write = True; i += 1  # saves the --set knobs; without it they shape this projection alone
         elif args[i] == '--preset': preset = {width: p for p, width in FOCUS_WIDTHS.items()}.get(args[i + 1], args[i + 1]); i += 2
         elif args[i] == '--scope': scope = args[i + 1]; i += 2
+        elif args[i] == '--cross-family': cross_family = True; i += 1
         elif args[i] == '--second-judge': second_judge = True; i += 1
         elif args[i] == '--suite-min': suite_min = int(args[i + 1]); i += 2
         elif args[i] == '--compare': compare = True; i += 1
@@ -341,8 +342,8 @@ def main():
                           'as it does at launch; this projection prices the workspace\'s value\n')
     except ValueError as e:
         sys.exit(f'review-plan: {e}')
-    # The review_cross_family model runs only on --second-judge, as setup keeps it.
-    if not second_judge: cfg.pop('cross_family', None)
+    # The review_cross_family model runs only on --cross-family or --second-judge, as setup keeps it.
+    models.cross_family_words(cfg, cross_family, second_judge)
     SESSION[0] = model or 'session'
     if mat_in: m = json.load(open(mat_in))
     if diff:

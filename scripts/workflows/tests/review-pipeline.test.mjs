@@ -47,7 +47,7 @@ const sizes = o => ({ file_lines: o })
 
 test('source-only preserves A and B, the independent route and a pending check without run claims', async () => {
   const stages = SHIPPED()
-  stages.cross_family = { model: 'mistral-large-4-0', harness: 'vibe' }
+  stages.cross_family = { model: 'mistral-large-4-0', harness: 'vibe', second_judge: true }
   const records = new Map()
   const r = await go(nargs({ stages, source_only: true, critical_path: true }), ans({
     'find#1': { candidates: [cand({ verify_by: 'Evidence of the resulting value' })], unfinished: [], walked: ['pkg/a.go', 'pkg/b.go'] },
@@ -1056,8 +1056,10 @@ test('a reflector effort alone inherits the verifier route and a separate model 
 })
 
 const HOT = { risk: { hot: ['pkg/a.go'], warm: [], cold: [] } }
-// Setup keeps stages.cross_family on --second-judge alone, where the second judge runs.
-const XFS = () => { const s = CFG(); s.cross_family = { model: 'mistral-large-4-0' }; return s }
+// Setup keeps stages.cross_family on --cross-family for the twins, and sets its second_judge on --second-judge alone,
+// where the second judge runs.
+const XFS = () => { const s = CFG(); s.cross_family = { model: 'mistral-large-4-0', second_judge: true }; return s }
+const TWINS = () => { const s = CFG(); s.cross_family = { model: 'mistral-large-4-0' }; return s }
 const critical = (second, settle) => (p, o) => {
   if (jobOf(p, o) === 'find#1') return { candidates: [cand()], unfinished: [] }
   if (/^find:/.test(o.label)) return { candidates: [], unfinished: [], dropped: [SETTLED] }
@@ -1075,7 +1077,7 @@ test('where setup keeps the cross-family model each critical batch takes a secon
   assert.deepEqual(r.result.second_judges, { agreed: 1, disagreed: [], unjudged: [] })
   assert.equal(judges(await go(nargs({ stages: XFS() }), critical('CONFIRMED'))).length, 1, 'a bundle off the critical path takes none')
   assert.equal(judges(await go(nargs({ stages: CFG(), ...HOT }), critical('CONFIRMED'))).length, 1, 'no cross-family model, no second judge')
-  const one = SHIPPED(); one.cross_family = { model: 'mistral-large-4-0' }; one.finder.effort = 'xhigh'
+  const one = SHIPPED(); one.cross_family = { model: 'mistral-large-4-0', second_judge: true }; one.finder.effort = 'xhigh'
   assert.equal(judges(await go(nargs({ stages: one, preset: 'light', ...HOT }), critical('CONFIRMED'))).length, 2, 'one finder a bundle takes it')
   const docs = await go(nargs({ stages: one, file_lines: { 'docs/adr/x.md': 30 } }), critical('CONFIRMED'))
   assert.deepEqual([finds(docs).map(c => c.opts.effort), judges(docs).length], [['high', 'high'], 1], 'a change with no code runs at high, its twin too, and takes no second judge')
@@ -1095,6 +1097,15 @@ test('plan_only counts a twin for each finder and a second judge for each critic
   assert.deepEqual(cut.result.finders.map(f => f.slot), ['A', 'B', 'A:xf'])
   assert.ok(cut.logs.some(l => l === 'bundle 1: finder.max_per_bundle 3 cuts B:xf'), cut.logs.join('\n'))
   assert.deepEqual(cut.result.bundles[0].cut, ['B:xf'])
+})
+
+test('a cross-family model kept for the twins alone runs a twin of each finder and no second judge, hot or not', async () => {
+  const plan = (await go(nargs({ plan_only: true, stages: TWINS(), ...HOT }), ans())).result
+  assert.deepEqual(plan.finders.map(f => f.slot), ['A', 'B', 'A:xf', 'B:xf'], 'the twins run')
+  assert.deepEqual([plan.bundles.map(u => u.second_judge), plan.second_judges], [[false], 0], 'no second judge is priced')
+  const r = await go(nargs({ stages: TWINS(), ...HOT }), critical('CONFIRMED'))
+  assert.deepEqual(r.calls.filter(c => /^judge/.test(c.opts.label)).map(c => nameOf(c.opts)), ['judge:a.go:A-lines+removed'])
+  assert.equal(r.result.second_judges, undefined)
 })
 
 test('a stage\'s own harness and variants reach its agents and never the cross-family finder or the second judge', async () => {

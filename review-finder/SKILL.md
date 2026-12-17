@@ -25,7 +25,7 @@ A candidate, filled:
 `effort` is the work `verify_by` takes: 1 a code read or a one-line test, 2 a
 targeted test, 3 a build, an integration repro or a trace across files.
 `shares` is a short key you give every candidate whose check stands on the
-same setup, the same harness, state or repro, so one judge builds it once;
+same setup, the same harness, state or repro, so a judge holding several weighs them as one build;
 leave it out where a candidate shares none.
 
 ## Never

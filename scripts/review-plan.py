@@ -756,11 +756,10 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     gcap, ccap = (min(c, tcap) if c and tcap else c or tcap for c in (gcap, ccap))
     # verifier.budget_score replaces the candidate caps and their target, as the runner's batches() does: the plan's
     # candidates carry no effort, so each weighs 2 and a judge holds half the score; the critical score follows the
-    # general one while null, as the runner's does. Shared setups weigh 2, 1, 1 …, so one judge runs at most score - 1.
+    # general one while null, as the runner's does. Candidates of effort 1 weigh 1, so one judge runs at most the score.
     sg = capn(v.get('budget_score')); sc = capn(v.get('budget_score_critical')) or sg
     if sg: gcap = max(1, sg // 2)
-    if sc: ccap = max(1, sc // 2)
-    if sg or sc: jcap = max(1, max(sg or 0, sc or 0) - 1)
+    if sc: ccap, jcap = max(1, sc // 2), max(sg or 0, sc)
     crit, seconds = critical
     planned = max(1, bundles - seconds)
     nc = round(n * min(1.0, crit / planned)); ng = n - nc

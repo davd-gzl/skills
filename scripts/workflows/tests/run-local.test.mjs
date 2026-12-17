@@ -87,6 +87,37 @@ exit 1
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
+test('an answer with no JSON object the schema fits is kept in the round, and models.json names it', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const prose = 'echo \'{"type":"text","sessionID":"s","part":{"text":"The verdicts are above."}}\''
+    const run = workspace(ws, prose, 'return a', { options: { schema: { type: 'object', required: ['verdicts'] } } })
+    assert.notEqual(run().status, 0)
+    const call = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe
+    assert.equal(call.status, 'failed')
+    const kept = call.error.match(/the answer is (\S+)$/)[1]
+    assert.equal(fs.readFileSync(path.join(ws, 'round', kept), 'utf8'), 'The verdicts are above.')
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('an answer ending on prose takes the answer file the stage wrote during the call, never one older than it', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const file = path.join(ws, 'round', 'verdicts', 'judge-g1.json')
+    const prose = `[ -n "$WRITE" ] && mkdir -p "${path.dirname(file)}" && printf '%s' '{"verdicts":[{"index":1}]}' > "${file}"
+echo '{"type":"text","sessionID":"s","part":{"text":"Verdicts written to the file."}}'`
+    const options = { schema: { type: 'object', required: ['verdicts'] }, answer_file: file }
+    const written = workspace(ws, prose, 'return a', { options, env: { WRITE: '1' } })
+    const r = written()
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout), { verdicts: [{ index: 1 }] })
+    fs.rmSync(path.join(ws, 'bin'), { recursive: true }); fs.rmSync(path.join(ws, 'round', 'models.json'))
+    const old = new Date(Date.now() - 3600000); fs.utimesSync(file, old, old)
+    const stale = workspace(ws, prose, 'return a', { options })
+    assert.notEqual(stale().status, 0, 'a file left by an earlier call is no answer')
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('a vibe stage whose export prices real tokens at zero records no cost and keeps the token usage', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {

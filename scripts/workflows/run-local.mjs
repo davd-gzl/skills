@@ -360,7 +360,7 @@ async function call(h, model, variant, label, body, opts) {
   // A call naming a CLI no stage of the round declared finds none set up, and dies as a stage whose CLI is missing.
   if (!cli) { say(`died ${label}: ${h} is not set up for this round`); throw new Error(`${label} died`) }
   // The wait runs from the first offline death, so a stage the network dropped late keeps the whole of it.
-  const started = performance.now()
+  const started = performance.now(), startedAt = Date.now()
   let deadline = null, wait = Math.min(30000, NET_WAIT), res, problem, failed, attempts = 0
   for (;;) {
     attempts++
@@ -381,7 +381,22 @@ async function call(h, model, variant, label, body, opts) {
   // What a failed stage said, the CLI's own errors first and then the end of its stderr, where a real failure lands
   // after the warnings a CLI prints first: the log line carries its head and models.json the whole of it.
   const diagnosis = failed ? [...res.errors, String(r.err || '').trim().slice(-4000)].filter(Boolean).join(' | ') : ''
-  const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
+  // A stage told to write its answer to opts.answer_file, a path under the round directory, may end on prose that
+  // names the file: the file, written during this call, stands in for an answer holding no JSON the schema fits.
+  const fromFile = () => {
+    const f = opts.answer_file && path.resolve(String(opts.answer_file))
+    if (!f || !under(path.resolve(ROUND), f)) return null
+    try { return fs.statSync(f).mtimeMs >= startedAt ? answerJson(fs.readFileSync(f, 'utf8'), opts.schema) : null } catch { return null }
+  }
+  const obj = !failed && opts.schema ? answerJson(text, opts.schema) || fromFile() : null
+  // An answer holding no JSON object with the schema's keys is kept whole under <round dir>/unparsed/, the only copy
+  // once the sandbox is gone, and models.json names it, so the round shows what the stage ended on.
+  let unparsed = ''
+  if (!failed && opts.schema && !obj) {
+    unparsed = path.join(ROUND, 'unparsed', `${label.replace(/[^\w.+-]/g, '_')}-${Object.keys(ran).length + 1}.txt`)
+    fs.mkdirSync(path.dirname(unparsed), { recursive: true })
+    fs.writeFileSync(unparsed, String(text || ''))
+  }
   const attribution = cli.cacheIdentity ? { model: servedModel || model, effort: servedEffort } : { model }
   const effort = cli.cacheIdentity ? { requested_effort: opts.effort }
     : cli.takesEffort ? { effort: opts.effort } : { variant }
@@ -389,10 +404,11 @@ async function call(h, model, variant, label, body, opts) {
     elapsed_ms: Math.round(performance.now() - started), attempts,
     ...(usage ? { usage } : {}),
     ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
-    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}), ...(diagnosis ? { error: diagnosis } : {}) })
+    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}), ...(diagnosis ? { error: diagnosis } : {}),
+    ...(unparsed ? { error: `no JSON object with the required keys; the answer is ${path.relative(ROUND, unparsed)}` } : {}) })
   if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
   if (failed) { say(`died ${label}: rc ${r.code} ${diagnosis.slice(0, 400)}`); throw new Error(`${label} died`) }
-  if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
+  if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer, kept in ${path.relative(ROUND, unparsed)}`); throw new Error(`${label}: no JSON`) }
   say(`done ${label}${session ? ' ' + session : ''}`)
   return { answer: opts.schema ? obj : text, attribution }
 }

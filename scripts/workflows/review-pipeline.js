@@ -809,7 +809,8 @@ const LIVE = Symbol.for('run-local.live')
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
   const why = e => String((e && e.message) || e).slice(0, 120)
   const ask = retry => {
-    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
+    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS,
+      answer_file: `${A.round_dir}/verdicts/${name}.json`, ...stageOpts('verifier'), ...opts }))
     return call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
       .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
   }

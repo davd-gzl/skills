@@ -645,7 +645,7 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
 const exactKey = c => `${keyOf(c)}:${c.band}:${norm(c.mechanism || c.summary)}`
 // A finder's lead or a judge's gap: a place and the question to walk there.
 const isLead = l => !!(l && l.file && String(l.question || '').trim())
-const RANK = { Critical: 0, Warning: 1, 'Missing test': 2, Suggestion: 3, Nit: 4 }
+const RANK = { Critical: 0, Warning: 1, 'Missing test': 2, Suggestion: 3, Nit: 4, Refactor: 5 }
 // A second raising of one candidate joins the first: its angle, a disclosure, a catalog line and a run.
 function absorb(prev, c) {
   if (!prev.angle.split(' + ').includes(c.angle)) prev.angle += ` + ${c.angle}`

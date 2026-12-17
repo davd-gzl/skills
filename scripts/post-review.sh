@@ -25,7 +25,7 @@
 #   --no-model  with --as-ai, omit the model and effort for a project that keeps them private
 #   --event     post with this event instead of the draft's: APPROVE, COMMENT or REQUEST_CHANGES
 #   --band      post only sections whose header carries one of these bands, comma-separated:
-#               Critical, Warning, Missing test, Nit, Suggestion, Test. A section with no band
+#               Critical, Warning, Missing test, Nit, Suggestion, Refactor, Test. A section with no band
 #               tag is never selected by this flag, and is named in a warning
 #   --only      post only these anchors, comma-separated, each '<path>:<line>' as the header writes it
 #   --list      print every section with its band and its first sentence, and touch nothing
@@ -185,7 +185,7 @@ import hashlib, os, re, sys
 # A section --band or --only holds back is never sent, so it is never checked.
 bands, only = ({x.strip() for x in os.environ[k].split(',') if x.strip()} for k in ('BANDS', 'ONLY'))
 def sent(anchor, header):
-    band = re.search(r'(?:·|\|)\s*(Critical|Warning|Missing\stest|Nit|Suggestion|Test)\s*$', header)
+    band = re.search(r'(?:·|\|)\s*(Critical|Warning|Missing\stest|Nit|Suggestion|Refactor|Test)\s*$', header)
     return not (bands or only) or anchor in only or bool(band and band[1] in bands)
 rows = [(s, p, int(l)) for s, p, l in re.findall(r'^### \d+ · [^·]* · ([A-Z]+) · `(\S+?):(\d+)(?:-\d+)?`',
                                                     '\n'.join(open(f, errors='replace').read() for f in sys.argv[2:]
@@ -241,7 +241,7 @@ NSKIP=0; NHELD=0; UNTAGGED=()
 # The band a header carries, as ' · <Band>' at its end. Empty when the draft predates the tag.
 band_of() {
   local h=$1
-  [[ $h =~ (·|\|)[[:space:]]*(Critical|Warning|Missing[[:space:]]test|Nit|Suggestion|Test)[[:space:]]*$ ]] \
+  [[ $h =~ (·|\|)[[:space:]]*(Critical|Warning|Missing[[:space:]]test|Nit|Suggestion|Refactor|Test)[[:space:]]*$ ]] \
     && printf '%s' "${BASH_REMATCH[2]}"
 }
 in_list() { # in_list <needle> <comma-separated list>
@@ -267,12 +267,13 @@ for ((i = 0; i < ${#HDR[@]}; i++)); do
     || die "line $ln: expected '## <path>:<line>' or '## <path>:<start>-<end>', got: $hdr"
   path=${BASH_REMATCH[1]}; s=${BASH_REMATCH[2]}; e=${BASH_REMATCH[4]:-$s}
   [ "$e" -ge "$s" ] || die "line $ln: range ends before it starts: $anchor"
+  # The section's first sentence: the line after the blockquoted header fold of skills/review-comment.md.
+  first=$(printf '%s\n' "$text" | grep -v -m1 -E '^(>|[[:space:]]*$)' || true)
   if [ $skip = 1 ]; then
     NSKIP=$((NSKIP + 1))
     if [ "$LIST" = 1 ]; then
-      printf '%-14s %-60s %s\n' "SKIP" "$anchor" "$(printf '%s\n' "$text" | sed -n '1p' | cut -c1-90)"
+      printf '%-14s %-60s %s\n' "SKIP" "$anchor" "$(printf '%s\n' "$first" | cut -c1-90)"
     fi
-    first=$(printf '%s\n' "$text" | sed -n '1p')
     case "$first" in "Already raised:"*)
       url=$(printf '%s\n' "$first" | grep -oE 'https://github\.com/[^ )>,]+' | sed -n '1p' || true)
       url=${url%.}
@@ -282,7 +283,7 @@ for ((i = 0; i < ${#HDR[@]}; i++)); do
   fi
   band=$(band_of "$hdr" || true)
   if [ "$LIST" = 1 ]; then
-    printf '%-14s %-60s %s\n' "${band:--}" "$anchor" "$(printf '%s\n' "$text" | sed -n '1p' | cut -c1-90)"
+    printf '%-14s %-60s %s\n' "${band:--}" "$anchor" "$(printf '%s\n' "$first" | cut -c1-90)"
     continue
   fi
   if [ -n "$BANDS" ] || [ -n "$ONLY" ]; then

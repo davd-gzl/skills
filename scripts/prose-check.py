@@ -75,9 +75,14 @@ CHECKS = [
     ('"but" where "except" is meant', lambda s: bool(re.search(r'\bbut an?\s+\w+\s+one\b', s))),
     # A band says how much, never what to type: an edit ships as a ```suggestion
     # block, which this checker strips before reading, so prose naming one is
-    # an edit the author has to retype.
+    # an edit the author has to retype. The band sits in the comment's header
+    # fold, so any finding sentence opening on an imperative and its object is
+    # one, and a noun opener, `Use of`, `Return values`, `Keep-alive`, is not; a
+    # draft written before the fold still carries the band in front of it.
     ('an edit named in prose, not in a ```suggestion block',
-     lambda s: bool(re.match(r'^(Suggestion|Nit): (' + IMPERATIVE + r')\b', s))),
+     lambda s: bool(re.match(r'^(Suggestion|Nit): ' + IMPERATIVE + r'\b', s)
+                    or re.match(r'^(?i:' + IMPERATIVE + r')\s+'
+                                r'(?:(?:the|a|an|this|that|these|those|its|it|them|every|each)\b|`)', s))),
     # A separator dash a template mandates is structure, not prose: the review
     # file's verdict line and every finding bullet carry one after a code span or
     # a bold close. Anywhere else in a sentence it is the banned dash.
@@ -287,11 +292,14 @@ def structure(path):
 
     # A number in a posted finding carries the command that produced it, collapsed
     # in the same section; a count with no fence under it is a claim from memory.
+    # The header fold's judge lines are left out: each says what a judge's run
+    # showed, and that run is in the round's claims.md.
     if os.path.basename(path).startswith('comment_'):
         for section in raw.split('\n## ')[1:]:
             header, _, rest = section.partition('\n')
             if header.startswith('SKIP'):
                 continue
+            rest = re.sub(r'^>\s*<details>.*?^>\s*</details>', '', rest, flags=re.S | re.M)
             bare = re.sub(r'`[^`]*`|\[[^\]]*\]\([^)]*\)|https?://\S+', '', rest)
             if re.search(r'(?<![\w#/.-])\d{2,}(?![\w/.%-])', bare) and '```' not in rest:
                 out.append(f'a number in a posted finding with no command under it\n    ## {header[:88]}')

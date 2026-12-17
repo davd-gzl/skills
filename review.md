@@ -266,15 +266,20 @@ answers it. The round step 10 of *Fix* in `skills/change.md` runs, on
 
 - Answer from the description, its linked issue, the diff and the merge-base reproduction of step 3, and run the check that settles each doubt: the alternative tried where one run shows it.
 - A sound design gets one line in the reply, `Design: sound`, then why in one clause, and the round runs as configured.
-- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`. On the user's own pull request nothing is held: the loop of *Own PR* applies the design the check favours, per `review/own-pr.md`.
+- **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`.
 - The user's answer to the talk ends the post a `review ai` carried, per `skills/consent.md`; the round then runs as their word sets it, a design objection they uphold reaching the stages through `--notes`.
 
 ## The run's return
 
-After an interrupted turn, read whether the round's runner still runs and its
-`result.json` before launching anything: a saved result takes the table
-below, hold included, and an incomplete run the user authorised resumes from
-the `argv` in the round's `launch.json`, its cache replaying what finished.
+After an interruption, check the running process and the round's
+`result.json` against the requested head and inputs. Honour the holds below.
+For a redraft with a valid completed result, run only the original drafting
+path. Source-only rounds use `scripts/review-source-draft.py` with the
+assembled rows. Other orchestrated rounds use the drafting phase with the
+saved inputs and profile. Keep all disclosure and handover checks. If inputs
+are missing or stale, ask before expanding the request.
+For an authorised incomplete run, resume from `argv` in `launch.json` only
+when no runner is active.
 
 | Return | Action |
 | --- | --- |
@@ -328,7 +333,7 @@ and `skills/writing-style.md`, each read whole before its first line.
 | --- | --- | --- |
 | `./scripts/round links <round dir> --repo <head worktree>` | 1 | fix each anchor its `links.md` row flags, then run it again |
 | `./scripts/round check <round dir> --overview <slug>/overview.md --private <args.private_names>` | 1 | fix each row of `check.md`, then run it again |
-| `./scripts/prose-check.py <file>`, first in the Pass and after any later edit, an answer to a question included | a row printed | rewrite it, or keep it per *Final check* in `skills/review-comment.md` and name it in the handover with its reason |
+| `./scripts/prose-check.py <file>`, during the Pass and after any later edit, an answer to a question included | a row printed | rewrite it, or keep it per *Final check* in `skills/review-comment.md` and name it in the handover with its reason |
 
 ## The critical pass
 
@@ -369,7 +374,7 @@ memory:
 - the hit rate per tier, against the risk table; a tier whose rate is not above the next one's is a weight to revisit in `round risk`;
 - one upgrade to the round with its estimate per *A change to the run's shape* in `skills/authoring.md`, applied or filed as that file says.
 
-The handover repeats the retro in three lines.
+Report outstanding failures and decisions once in the handover.
 
 ## Handover
 

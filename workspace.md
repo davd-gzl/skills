@@ -120,11 +120,8 @@ its review under `skills/consent.md` ends. A change to a path the
 workspace `AGENTS.md` sends to a pull request goes on that branch and pull
 request, and a `skills/` one per
 *Where a push goes* in `skills/git.md`. A mistake the
-agent made is such a finding. Where it is fixed in the turn, an obvious fix is edited
-unasked and the reply names the edit, and its sha once the review ends; a fix that is a choice, a
-gate, a new step, a changed default, takes the option the agent would
-recommend and the reply names it, beside the sha once the review ends, so one word reverts it. Fixing only
-this turn's artifact reaches one round, and the rule reaches every later one.
+agent made is such a finding. Apply Invariant 16 of `skills/core.md` to the
+fix. Report the edit and its sha once review ends.
 Every other finding, and one whose fix waits on a run, a capability not yet
 there or a word an Invariant keeps for the user, goes to an issue on
 the workspace's own repository instead, and the task carries on. First run

@@ -7,32 +7,20 @@ description: What waits for the user's word and what goes up unasked. Imported b
 
 An Invariant cited by number here is one of `skills/core.md`.
 
-The test is the action, not the repository: would it make sense for the user to
-check this before it happens? Yes means draft it, name its word, wait. No means
-do it and report it after.
+Choose reversible implementation details under Invariant 16. For example,
+run a focused test within budget, but ask before changing the default it tests.
+Permission to work on a draft and permission to send it are separate.
 
-A decision that stays local and can be redone is the agent's, and the work
-carries on: a measurement, a draft, a test, the next step the request needs, a
-run under the spend ceiling in `skills/reply.md`. A design default, a name, a
-shape and a reading of the request the user did not settle are the user's, per
-Invariant 16 of `skills/core.md`: shown with their options, the agent's pick
-first, and waited on. Once the steps of Invariant 12 have run, a turn ends on
-a question to the user only for a word or a hold any rule keeps for the user,
-an unsure read, a disclosure and a second objection among them; a permission
-the harness asks or a refusal it, a gate or a hook leaves standing; a ceiling
-a rule or the task sets, on spend or on rounds; a fact only the user holds; a choice whose wrong
-pick costs more than redoing the work; a step that already failed the same
-way on the same input; or a fix loop filling holes in one wide feature,
-where each review finds another hole of the same kind the last round's fixes
-did not close, which ends the turn on the user's opinion of the design
-before another fix of that feature. The tell is a reply closing on
-`say go` or `nothing is applied until you ask` over work that publishes nothing.
-A word, a fact or a choice the task needs mid-way, or a call the harness
-refused, is held whether or not the user is present: finish every part it does
-not block, then ask them all together in the reply that finishes the work, or
-in a subagent's report. Each refused call is named by its command and the step
-it serves, and the user runs it or allows it before the agent carries on from
-its result.
+Finish unblocked work first, per Invariant 12. Group remaining questions.
+
+- A decision under Invariant 16, a fact only the user holds, or a required
+  word or hold, including an unsure read, disclosure or second objection.
+- A spending or round limit, a harness permission or a refusal. Name each
+  refused command and its purpose. Wait for the user to run or allow it.
+- The same failure on the same input, or successive review fixes exposing
+  the same design problem. Stop repeating the step and ask about the design.
+
+A subagent returns these questions to the session. Absence never lifts a hold.
 
 **A push happens only on `push`, or on the `post` whose draft links it, given
 in the turn, but where `workspace.json` lets it go unasked**: to a repository
@@ -173,9 +161,8 @@ the workspace `AGENTS.md` adds:
 - Applying a review round's findings to a pull request the reviewer authored, in
   the round's own turn, per `skills/review/own-pr.md`: to a worktree
   of the pull request's head repository, then committed and pushed there on
-  `push` once the local CI is green; the revised body waits for `post`. An
-  observable behaviour change, a fix to a defect predating the branch and a
-  design decision are applied too, each named in the handover, per that file.
+  `push` once the local CI is green. The revised body waits for `post`.
+  Invariant 16 applies before any fix that needs a design decision.
 - Posting the draft a request produces, where that request carries `post`:
   finish the work, apply every correction it turns up, a review finding's
   included, then post in the same turn and show the sent text. Work the

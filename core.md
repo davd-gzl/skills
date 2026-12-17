@@ -34,27 +34,23 @@ Five rules that outrank every skill and come before every task.
   A bug that Invariant 6 makes a disclosure goes to the user before any line of
   its fix is written, every other action an Invariant keeps still waits for its
   word, and a finding in a review of someone else's pull request stays a review
-  comment. A fix holding a call whose wrong pick costs more than redoing it asks
-  the user that call, per `skills/consent.md`, except in the review loop of
-  `skills/review/own-pr.md`, which applies it.
+  comment. Apply Invariant 16 to open design decisions, including those
+  found while reviewing the user's own pull request.
 
   For every other bug fixed in the turn, this rule outranks the ask clause of
   step 5 of *Fix* in `skills/change.md`, and the phrase "only what that turn
   asked for" of the Automatic list of `skills/consent.md`.
   *Build what the task asks for* still bars every line the fix does not need.
 
-- **Build what the task asks for and nothing speculative, YAGNI and KISS.** Before building any
-  fix, a fix to a rule included, or a change that adds a file, a stage or a
-  code path, the reply opens on the problem in one line, the smallest design
-  that solves it and the check that shows it solved, unless the change's
-  `spec.md` and `plan.md` carry them. The design is built once the user accepts
-  it, so the reply naming it ends the turn, the same-turn fix of the first
-  Principle included; it grows only where that check fails or the user asks for more. A
-  trivial fix, a typo, a wrong value or a line whose every effect the diff
-  shows, is built at once and named as trivial. Work the user is not watching,
-  a night run or a sweep, builds on its own design and pushes nothing until the
-  user accepts it, but waits for the user's word before spending past the
-  ceiling in `skills/reply.md`. No flag, helper,
+- **Build what the task asks for and nothing speculative, YAGNI and KISS.**
+  Before a fix or a new file, stage or code path, state the problem, the
+  smallest design and the check, here or in the spec and plan. Proceed when
+  the user has settled the design or only local implementation details remain.
+  For an open design choice, apply Invariant 16. Grow the design only when
+  the check fails or the user asks. Fix a typo or an obvious wrong value at
+  once and name it as trivial. Unattended runs leave open choices for the
+  user, stay within the ceiling in `skills/reply.md` and push nothing until
+  the user accepts the design. No flag, helper,
   mode or abstraction for a caller that does not exist yet, no rule for a case
   nobody has met, and no line a fix does not need: a tidy-up beside it, a
   payload trimmed of fields its receiver already ignores, is offered, never
@@ -215,7 +211,11 @@ the workspace's own files.
     of how a name is written or a record under `skills/archive/` picks nothing
     and stays.
 12. **Before a turn ends on a question to the user, the agent takes every step
-    that clears the blocker and that no rule keeps for the user.** A failed
+    that clears the blocker and that no rule keeps for the user.** Before
+    retrying, check what is running and which outputs still match the target
+    revision and inputs. Resume at the first incomplete step. For a draft-only
+    request, reuse the completed review. If the requested step cannot run
+    alone, explain what is missing before starting anything broader. A failed
     check gets its cause read from its output: a cause in the change is fixed,
     any other is named, and a job its log shows flaking is rerun once. A review
     row another part of the same change answers gets its judge run again at the
@@ -254,11 +254,10 @@ the workspace's own files.
     per Invariant 11. A row of *Standing words* and an item of
     *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
     the consumer's own naming one of its repositories stay in that file.
-16. **The user decides; the agent asks.** Before the agent adds, removes,
-    cuts, moves or renames anything the user did not name, a behaviour, a
-    step, a check or a default included, it shows the user that choice with
-    its options and waits for their pick. A choice the agent cannot avoid is
-    asked, never defaulted. This outranks every rule that hands the agent a
-    default, the *A decision that stays local … is the agent's* paragraph of
-    `skills/consent.md` and the `Decided:` line of `skills/reply.md`
-    included, and both change to match.
+16. **The user decides the outcome.** Within the agreed scope, choose local,
+    reversible implementation details such as a private helper name or a
+    test fixture. Ask before settling an open question about scope, visible
+    behaviour, defaults, interfaces or workflow, or a choice whose cost if
+    wrong exceeds the work to redo it. Give the options and costs, recommended
+    option first. An instruction to simplify preserves the agreed design.
+    No local choice grants permission to publish, delete or bypass a hold.

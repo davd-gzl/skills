@@ -627,7 +627,7 @@ if bad:
 PY
 ) || die "refused: $why. Nothing was posted."
 fi
-for r in $(printf '%s' "$OUT" | grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/[^/ )"<]+/[^/ )#?"<]+' | sed -E 's#https://[^/]+/##' | sort -u); do
+for r in $(printf '%s' "$OUT" | grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' | sed -E 's#https://[^/]+/##' | sort -u); do
   [ "$r" != "$REPO" ] || continue
   vis=$(gh repo view "$r" --json visibility --jq .visibility 2>/dev/null || echo unknown)
   case "$vis" in

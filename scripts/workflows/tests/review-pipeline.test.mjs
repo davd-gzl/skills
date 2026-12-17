@@ -697,7 +697,7 @@ test('a judge call that throws runs once more, and one that throws twice keeps i
   assert.equal(judges(r).length, 2); assert.equal(r.result.confirmed, 1)
   const dead = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': () => { throw new Error('down') } }))
   assert.ok(dead.logs.some(l => /failed twice, down/.test(l)), dead.logs.join('\n'))
-  assert.deepEqual([dead.result.candidates, dead.result.plausible], [1, 1], 'the candidate is kept')
+  assert.deepEqual([dead.result.candidates, dead.result.unverified, dead.result.plausible], [1, 1, 0], 'the candidate is kept, unverified')
 })
 
 test('the reflector reads the union once the finders return: its additions are judged like the rest, and every judge files other bugs', async () => {
@@ -785,6 +785,7 @@ test('a judge that finds the disk under the floor stops every later judge', asyn
   const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge:a.go:A-lines+removed': low }))
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed'],'the other bug gets no judge on a full disk')
   assert.match(r.result.stopped, /disk under 1024 MB: disk: 200 MB free/)
+  assert.deepEqual([r.result.plausible, r.result.unverified], [0, 2], 'a disk stop is no judge reading, nor the other bug left unjudged')
 })
 
 test('a judge’s separate questions stay open with the appropriate handover owner', async () => {

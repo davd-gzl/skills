@@ -139,7 +139,8 @@ const isDoc = f => (A.file_kinds && A.file_kinds[f]) ? A.file_kinds[f] === 'doc'
 // alone, a Missing test only where finder.missing_test keeps them, and every Nit a finder returns: one left unjudged in
 // its finder's file could take a judged neighbour's verdict when round assemble joins them by line. No count caps any.
 const keeps = c => c.disclosure === true || SERIOUS.has(c.band) || (!CRIT_ONLY() && (c.band !== 'Missing test' || FCFG.missing_test))
-const unrun = (c, why) => ({ state: 'PLAUSIBLE', band: c.band, file: c.file, line: c.line, tldr: c.summary, details: c.failure_scenario || '', repro_path: '', base_behaves_the_same: false,
+// UNVERIFIED, since no judge read it: PLAUSIBLE is a judge's own reading, and posts.
+const unrun = (c, why) => ({ state: 'UNVERIFIED', band: c.band, file: c.file, line: c.line, tldr: c.summary, details: c.failure_scenario || '', repro_path: '', base_behaves_the_same: false,
   evidence: `not run: ${why}; the check still to run: ${c.verify_by || 'the cited lines'}`, angle: c.angle, index: c.index, finder_summary: c.summary, unrun: true })
 
 const BLIND = A.blind === true || A.blind === 'true'
@@ -800,7 +801,7 @@ ${A.diff_dir ? `- Each of your candidates' files' diff with its enclosing functi
 ${NOTES('verifier') ? `${NOTES('verifier')}\n` : ''}${A.own_pr ? (/^second-judge-/.test(name) ? `- This round is the author's own, and the first judge of this batch writes its patches: write none under ${A.round_dir}/fixes/.\n`
   : /^settle-/.test(name) ? `- This round is the author's own, and your verdict is the row's: the first judge may have left ${A.round_dir}/fixes/${cs[0].index}.patch or ${cs[0].index}.behaviour.patch. Where you read CONFIRMED, replace them with your own per fixes.md in your skill's folder; on any other state, delete both.\n`
   : '- This round is the author\'s own: write the patch per fixes.md in your skill\'s folder.\n') : ''}${/^settle-/.test(name) ? `- Your artifacts go under ${A.round_dir}/tests/${name}-<slug>.<ext>: the first judge's tests/judge-${cs[0].index}-* is its evidence, which you may copy and run but never write over.\n` : ''}${PROOF} ${BUILD} Run named tests, never a module sweep.
-${DISK('every candidate PLAUSIBLE, how read, where head only, with that line as its tried', retry)}
+${DISK('every candidate UNVERIFIED, how read, where head only, with that line as its tried', retry)}
 ${cs.map(item).join('\n\n')}
 Return one verdict per candidate, carrying its number, and under other_bugs every other real bug you met, with its line and the check that shows it, an empty list where none. Keep another path through the same property with its current verdict. Return a separate unresolved correctness question under questions when it matters to the reviewed change and you can cite the code that raised it. Give the current candidate number, the source file and line, the question, and the smallest concrete defensive check that would settle it. Leave check empty if more source tracing is needed. Another agent will judge the discovery. Follow the disclosure rules for any protected details.`
 }
@@ -862,6 +863,7 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
     const c = cs.find(c => c.index === v.index)
     if (v.disclosure === true) DISCLOSED.push({ file: c ? c.file : v.file, line: c ? c.line : v.line, by: label })
     if (!c) return null
+    if (diskLow(said)) return unrun(c, `the judge found the disk under the ${DISK_MB} MB floor, ${String(said).trim()}`)
     const bare = v.state === 'REFUTED' && !String(v.refuted_by || '').trim() && !String(v.head || '').trim()
     if (bare) log(`${label}: REFUTED #${c.index} quotes no check output and no disproving line, so it ships UNVERIFIED`)
     return { ...v, ...(bare ? { state: 'UNVERIFIED' } : {}), evidence: evidenceOf(v), file: c.file, line: c.line, angle: c.angle, index: c.index, finder_summary: c.summary, by: (FINDERS.find(f => f.job === c.finder) || {}).label || String(c.finder || c.angle) }

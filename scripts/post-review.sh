@@ -285,6 +285,10 @@ for ((i = 0; i < ${#HDR[@]}; i++)); do
   if [ "$anchor" = Body ] && [ $skip = 0 ]; then
     # The Body posts whole, so a SKIP bullet inside it would go out.
     ! grep -qE '^[-*] SKIP' <<<"$text" || die "line $ln: a Body bullet opens on SKIP and would post; move it to its own '## SKIP <path>:<line>' section"
+    # A security fix's Nits fold is the Nit band's, so a --band leaving Nit out holds it back with the Nit sections.
+    if [ -n "$BANDS" ] && ! in_list Nit "$BANDS"; then
+      text=$(perl -0pe 's/\n*<details><summary>Nits \(\d+\)<\/summary>.*?<\/details>[ \t]*//s' <<<"$text")
+    fi
     BODY_SECTION=$text; continue
   fi
   [[ $anchor =~ ^(.+):([0-9]+)(-([0-9]+))?$ ]] \

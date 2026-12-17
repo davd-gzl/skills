@@ -33,6 +33,12 @@ VERDICT_SENTENCES = 2    # the verdict word, then one sentence: the line the use
 ANCHOR = re.compile(r'^(SKIP )?\S+:\d')          # ## <path>:<line>, SKIP or not
 
 
+def unfold(raw):
+    """Folds hold evidence and repros, never read as prose; a security fix's Nits fold is Body prose, so only its tags go."""
+    raw = re.sub(r'<details><summary>Nits \(\d+\)</summary>(.*?)</details>', r'\1', raw, flags=re.S)
+    return re.sub(r'<details>.*?</details>', '', raw, flags=re.S)
+
+
 def is_verb(words, i):
     """A verb the list knows, or a third-person verb after a sentence opening on a code span,
     `CELERY_ENABLED` defaults. A span later in the sentence sits in a clause, not the subject."""
@@ -106,7 +112,7 @@ def findings(path):
 
     raw = re.sub(r'```.*?```', '', raw, flags=re.S)
     raw = re.sub(r'<!--.*?-->', '', raw, flags=re.S)
-    raw = re.sub(r'<details>.*?</details>', '', raw, flags=re.S)
+    raw = unfold(raw)
 
     lines, sections, per_section = [], 0, []
     for section in raw.split('\n## ')[1:]:
@@ -366,7 +372,7 @@ def check_one(path):
     checks = CHECKS if is_comment else [c for c in CHECKS if c[0] in MECHANICAL]
     if is_comment:
         raw = re.sub(r'```.*?```', '', open(path).read(), flags=re.S)
-        raw = re.sub(r'<details>.*?</details>', '', raw, flags=re.S)
+        raw = unfold(raw)
         for problem in counts(per_section, raw):
             row(problem)
         for line in [l for l in raw.split('\n') if l.strip() and not l.startswith(('#', '<', '```', '>'))]:

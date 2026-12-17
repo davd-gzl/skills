@@ -279,6 +279,13 @@ class WeakClaims(unittest.TestCase):
         sections = self.folded('Warning · PLAUSIBLE: Opus 5.5') + "\n## a.go:40 [gh](https://x) · Nit\nMaybe.\n"
         out = bare(sections, "### 2 · Warning · PLAUSIBLE · `a.go:1`\n\n### 3 · Nit · PLAUSIBLE · `a.go:40`\n", ('--band', 'Warning'))
         self.assertEqual(out.returncode, 0, out.stderr)
+    def test_a_band_leaving_nit_out_holds_back_the_nits_fold(self):
+        body = "## Body\n\nOne point.\n\n<details><summary>Nits (1)</summary>\n\n- `a.go:9` names it oddly.\n\n</details>\n\n"
+        sections = body + "## a.go:1 [gh](https://x) · Warning\nThe line is wrong.\n"
+        held, kept = bare(sections, args=('--band', 'Warning')), bare(sections, args=('--band', 'Warning,Nit'))
+        self.assertEqual((held.returncode, kept.returncode), (0, 0), held.stderr + kept.stderr)
+        self.assertNotIn('Nits (1)', held.stdout + held.stderr)
+        self.assertIn('Nits (1)', kept.stdout + kept.stderr)
     def test_a_plausible_finding_named_in_the_body_posts(self):
         out = bare("## Body\n\nOne point.\n\n- `a.go:40` re-reads the slice; a run with an empty slice would settle it.\n\n" + self.INLINE, self.CLAIMS)
         self.assertEqual(out.returncode, 0, out.stderr)

@@ -466,6 +466,20 @@ class Packing(unittest.TestCase):
             self.assertIn('| verifier | opencode/judge | opencode | high |', r.stdout)
             self.assertEqual('| cross-family verifier | other-large | vibe | high |' in r.stdout, second)
 
+        (ws / 'models.json').write_text('invalid')
+        (ws / 'review.json').write_text(json.dumps({
+            'profiles': {'main': {'model': 'claude-example'}, 'twin': {'model': 'other-large', 'harness': 'vibe'},
+                         'extra': {'model': 'other-judge', 'harness': 'codex'}},
+            'tasks': {'orchestrator': {'try': ['main']}, 'review_second_judge': {'try': ['extra']},
+                      'review_cross_family': {'try': ['twin'], 'roles': ['finder']}},
+        }))
+        r = subprocess.run([str(ROOT / 'scripts' / 'review-plan.py'), '--material', str(m), '--risk', str(risk),
+                            '--critical-path', '--model', 'claude-example'], cwd=ROOT, capture_output=True,
+                           text=True, env={**os.environ, 'WORKSPACE_ROOT': str(ws)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('twin on other-large', r.stdout)
+        self.assertIn('| cross-family verifier | other-judge | codex |', r.stdout)
+
     def test_the_judges_are_the_batches_the_runner_cuts_split_by_the_line_budget_the_cross_family_candidates_included(self):
         # 24 code files of 13 lines, one bundle: the runner's batches() packs files whole up to verifier.budget_lines.
         m = pathlib.Path(self.tmp.name) / 'material.json'; m.write_text(json.dumps(MAT))
@@ -576,6 +590,9 @@ class Stages(unittest.TestCase):
         fo = lambda e: b['finder_out_high'] if e in ('high', 'medium') else b['finder_out']
         first = jo / 2 + jo / 2 * fo(v.get('effort_critical') or v['effort']) / fo(v['effort'])
         self.assertEqual(crit[2] - plain[2], round(first + jo / 2) - jo, 'the critical half at effort_critical, then read again')
+        cfg['second_judge'] = {'model': 'extra', 'effort': 'xhigh'}
+        extra = rp.project(cfg, 20, None, MAT, 0, 2, bundles=3, critical=(1, 1))
+        self.assertEqual(extra[2] - plain[2], round(first + jo / 2 * fo('xhigh') / fo(v['effort'])) - jo)
 
     def test_write_refuses_the_skills_repository_s_own_config(self):
         r = plan('--set', 'finder.max_per_bundle=5', '--write')

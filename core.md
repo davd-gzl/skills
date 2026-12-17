@@ -207,10 +207,10 @@ the workspace's own files.
     workspace `AGENTS.md`. A path
     the user named for deletion, or a command that names
     one, `try down` or `prune`, is that word.
-11. **A rule, a script or a workflow that sends a step to a model names a
-    task of the consumer's `models.json`, never the model, and only the user
-    changes that file.** A step with no task, or a consumer with no such
-    file, runs on the session's model; how a task picks one
+11. **A rule, script or workflow names a task in the consumer's config.
+    Only the user changes `models.json`.** Reviews take their tasks from
+    `review.json` when present. All other tasks use `models.json`.
+    A step without a task runs on the session's model. The selection rule
     is `skills/models.md`. A model named as evidence, a price row, an example
     of how a name is written or a record under `skills/archive/` picks nothing
     and stays.
@@ -250,7 +250,7 @@ the workspace's own files.
     consumer's config, never hardcoded in the skill or in the consumer's
     `AGENTS.md`.** Each such value, the repositories a switch turns the
     skill on for, a list, a threshold or a path naming that workspace, is a
-    key the skill names in `workspace.json`, a model's task in `models.json`
+    key the skill names in `workspace.json`, a model's task in the file
     per Invariant 11. A row of *Standing words* and an item of
     *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
     the consumer's own naming one of its repositories stay in that file.

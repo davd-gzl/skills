@@ -84,6 +84,48 @@ printf '%s\n' "$@" > "$WORKSPACE_ROOT/runner.argv"
 echo '{"stopped":"fixture"}'
 ''')
 
+    def test_resume_drafting_with_pinned_roles(self):
+        config = self.root / "review.json"
+        config.write_text(json.dumps({
+            "profiles": {"main": {"model": "claude-main"}, "other": {"model": "other", "harness": "codex"}},
+            "tasks": {"orchestrator": {"try": ["main"]},
+                      "review_cross_family": {"try": ["other"], "roles": ["finder"]}},
+        }))
+        args = ["--assign", "drafter=other", "--assign", "second-judge=main"]
+        self.stub("node", f"""echo '{{"sha":"{HEAD}"}}'""")
+        self.stub("review-orchestrator.sh", """
+cat >/dev/null
+echo "$*" >> "$WORKSPACE_ROOT/drafts"
+test -z "${STOP:-}"
+echo report
+""")
+        failed = self.launch(*args, configured=True, env={"STOP": "1"})
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(":: drafting", failed.stdout, failed.stderr)
+        rd = self.root / failed.stdout.split(":: drafting ")[1].splitlines()[0]
+        status = subprocess.check_output([self.scripts / "review-start.sh", "--status", rd], cwd=self.root, text=True)
+        self.assertIn(f"example/repo#7 {HEAD} drafting", status)
+        stages = json.loads((rd / "review-profile.json").read_text())["stages"]
+        self.assertEqual(stages["cross_family"]["roles"], ["finder"])
+        self.assertEqual(stages["second_judge"]["model"], "claude-main")
+        config.unlink()
+        self.stub("node", "exit 77")
+        self.stub("review-setup.sh", "exit 78")
+        for mode in ("--resume", "--resume", "--redraft"):
+            run = self.launch(mode, *args, configured=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+        drafts = (self.root / "drafts").read_text().splitlines()
+        self.assertEqual(len(drafts), 3)
+        self.assertTrue(all("--model other --harness codex" in line for line in drafts))
+        plan = rd / "plan.json"
+        plan.write_text(json.dumps({"design": "doubtful", "why": "fixture"}))
+        self.assertEqual(self.launch("--resume", *args, configured=True).returncode, 5)
+        plan.unlink()
+        gh = self.scripts / "gh"
+        gh.write_text(gh.read_text().replace(HEAD, "c" * 40))
+        self.assertNotEqual(self.launch("--redraft", *args, configured=True).returncode, 0)
+        self.assertEqual((self.root / "drafts").read_text().splitlines(), drafts)
+
     def stub(self, name, body):
         script = self.scripts / name
         script.write_text("#!/bin/sh\nset -eu\n" + body)

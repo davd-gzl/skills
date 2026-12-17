@@ -6,9 +6,11 @@
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.
 #
-#   ./scripts/review-start.sh [--profile <name> | --model <model>] [--harness <harness>] [--guarantees <json>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh [--resume | --redraft] [--assign role=profile] [--profile <name> | --model <model>] [--harness <harness>] [--guarantees <json>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh --status <round-directory>
 #
-# With no --model, use the consumer's orchestrator task in models.json for the orchestrator and pricing reference.
+# New reviews read review.json when present, otherwise models.json. --assign overrides one role.
+# Repeat the selection with --resume to finish interrupted work or --redraft for drafting alone.
 # --profile selects a named review_profiles entry for this invocation. Previews use the same assignments without
 # writing the live round. Explicit --model keeps the legacy invocation. --harness overrides the runner fallback
 # when no profile is named.
@@ -43,13 +45,27 @@ case "${1:-}" in -h|--help) sed -n '3,/^set -euo pipefail$/p' "$0" | sed '$d; s/
 # each failed step exits 1, naming its line and where its output went.
 trap 'rc=$?; echo "review-start: the step at line $LINENO exited $rc${S:+; its output, where it wrote one: $S/setup.txt, $S/runner.log}" >&2; exit 1' ERR
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
+if [ "${1:-}" = --status ]; then
+  [ "$#" = 2 ] || { echo 'usage: --status <round directory>' >&2; exit 2; }
+  jq -er 'select(.phase) | [.target,.head,.phase] | join(" ")' "$2/launch.json"
+  exit 0
+fi
 ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found" >&2; exit 2; }
 cd "$ROOT"
 # The command, its script by absolute path, kept in the round's launch.json so a later session reruns it from the record alone.
 LAUNCH_ARGV=("$HERE/review-start.sh" "$@")
 PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES="" EXPECT_HEAD="" PIN_BASE="" OUTPUT_ROOT=""
+RECOVER="" ASSIGN=()
+CONFIG=$ROOT/models.json
+if [ -e "$ROOT/review.json" ]; then CONFIG=$ROOT/review.json; fi
 while :; do
   case "${1:-}" in
+    --resume|--redraft)
+      [ -z "$RECOVER" ] || { echo "choose one recovery mode" >&2; exit 1; }
+      RECOVER=$1; shift;;
+    --assign)
+      [[ ${2:-} =~ ^[a-z-]+=[a-zA-Z0-9._-]+$ ]] || { echo "expected --assign role=profile" >&2; exit 1; }
+      ASSIGN+=(--assign "$2"); shift 2;;
     --past-ceiling) PAST=1; shift;;
     --design-heard) HEARD=1; shift;;
     --profile|--model|--harness|--guarantees|--expect-head|--base|--output-root)
@@ -69,7 +85,7 @@ while :; do
 done
 if [ -n "$PROFILE" ]; then
   [[ $PROFILE =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]] || { echo "review-start: invalid profile name '$PROFILE'" >&2; exit 2; }
-  [ -z "$MODEL" ] && [ ${#HARNESS[@]} -eq 0 ] || { echo "review-start: --profile takes its model and harness from models.json" >&2; exit 2; }
+  [ -z "$MODEL" ] && [ ${#HARNESS[@]} -eq 0 ] || { echo "review-start: --profile takes its model and harness from the review configuration" >&2; exit 2; }
 fi
 [ $# -ge 1 ] || { echo "review-start: no target" >&2; exit 2; }
 TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; SOURCE_ONLY=""; CRITICAL_PATH=""; X=()
@@ -81,6 +97,11 @@ for w in "${@:1:$#-1}"; do
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done
+if [ -n "$RECOVER" ] && [ -n "$PLAN$MODEL$SCOPE$PRESET$EFFORT$GUARANTEES$CRITICAL_PATH${X[*]-}${HARNESS[*]-}" ]; then
+  echo 'review-start: recovery uses saved settings, specify only the original profile and assignments' >&2
+  exit 1
+fi
+if [ -n "$MODEL" ] && [ "${#ASSIGN[@]}" -gt 0 ]; then echo '--assign needs a configured review' >&2; exit 1; fi
 if [ -n "$SOURCE_ONLY" ] && { [ "$SCOPE" = full ] || [ -z "$PROFILE" ]; }; then
   echo "review-start: source-only requires a named profile and lean or normal scope" >&2
   exit 2
@@ -144,9 +165,17 @@ if [ -n "$PLAN" ]; then
 elif [ -n "$PROFILE" ]; then
   S=$TARGET_S/profiles/$PROFILE/$HEAD_SHA
 fi
+if [ "${#ASSIGN[@]}" -gt 0 ]; then
+  key=$(printf '%s\n' "${ASSIGN[@]}" | LC_ALL=C sort | sha256sum)
+  S=$S/assign-${key%% *}
+fi
 mkdir -p "$S" "$LOCKS"
 exec {scratch_lock}>"$S/.review.lock"
-flock "$scratch_lock"
+if [ -n "$RECOVER" ]; then
+  flock -n "$scratch_lock" || { echo 'review-start: this review is running' >&2; exit 1; }
+else
+  flock "$scratch_lock"
+fi
 exec {selection_lock}>"$LOCKS/${OWNER,,}-${REPO,,}-$N.lock"
 flock "$selection_lock"
 
@@ -167,12 +196,14 @@ if [ -z "$SLUG" ]; then
 fi
 [ -z "$SOURCE_ONLY" ] || SLUG+=-source-only
 [ -z "$OUTPUT_ROOT" ] || SLUG="$OUTPUT_ROOT/${OWNER}-${REPO}-${N}-source-only"
-PROFILE_ARGS=()
+PROFILE_ARGS=("${ASSIGN[@]}")
 if [ -n "$PROFILE" ]; then PROFILE_ARGS+=(--name "$PROFILE"); fi
 if [ -n "$PLAN" ]; then PROFILE_ARGS+=(--preview); fi
 if [ -n "$MODEL" ]; then PROFILE_ARGS+=(--legacy); fi
-if [ -n "$SOURCE_ONLY" ]; then PROFILE_ARGS+=(--new-round); fi
-selected=$(python3 "$HERE/review_profile.py" "$ROOT/models.json" "$HERE/workflows/review-pipeline.json" "$SLUG" "$HEAD_SHA" "$S" \
+if [ -n "$RECOVER" ]; then
+  PROFILE_ARGS+=(--existing)
+elif [ -n "$SOURCE_ONLY" ]; then PROFILE_ARGS+=(--new-round); fi
+selected=$(python3 "$HERE/review_profile.py" "$CONFIG" "$HERE/workflows/review-pipeline.json" "$SLUG" "$HEAD_SHA" "$S" \
   "${PROFILE_ARGS[@]}" "${HARNESS[@]}" ${EFFORT:+--effort "$EFFORT"})
 exec {selection_lock}>&-
 RD=$(jq -r .round_dir <<< "$selected")
@@ -205,6 +236,32 @@ if [ -z "$PLAN$SOURCE_ONLY" ] && [ ! -f "$P/reviews/README.md" ]; then
   printf '# Reviews\n\nReview rounds on [%s](https://github.com/%s).\n' "$OWNER/$REPO" "$OWNER/$REPO" > "$P/reviews/README.md"
 fi
 
+launch=$RD/launch.json
+phase() {
+  jq --arg phase "$1" '.phase = $phase' "$launch" > "$launch.new"
+  mv "$launch.new" "$launch"
+  printf ':: %s %s\n' "$1" "$RD"
+}
+prior_phase=""
+if [ -n "$RECOVER" ]; then
+  [ "$HEAD_OID" = "$HEAD_SHA" ] && [ -f "$launch" ] && [ ! -L "$launch" ] &&
+    jq -e --arg target "$OWNER/$REPO#$N" --arg head "$HEAD_SHA" --arg base "$MB" --arg root "$ROOT" \
+      --arg result "$RD_ABS/result.json" --slurpfile pin "$PROFILE_FILE" --slurpfile args "$S/round/args.json" '
+        .root == $root and .target == $target and .head == $head and .base == $base
+        and .profile == $pin[0] and .args == $args[0] and .args.result_file == $result
+      ' "$launch" >/dev/null || { echo 'review-start: saved inputs missing or changed' >&2; exit 1; }
+  WORDS=$(jq -r .args.user_words "$launch")
+  prior_phase=$(jq -r .phase "$launch")
+  if [ -s "$RD/disclosure.json" ] || [ "$prior_phase" = held ]; then echo 'review-start: review held' >&2; exit 1; fi
+  if [ "$prior_phase" = workers ]; then
+    [ "$RECOVER" = --resume ] || { echo 'review-start: workers have not completed' >&2; exit 1; }
+  else
+    [[ $prior_phase = drafting || $prior_phase = ready ]] &&
+      jq -e --arg head "$HEAD_SHA" '.sha == $head and (.stopped | not)' "$RD/result.json" >/dev/null ||
+      { echo 'review-start: no completed result' >&2; exit 1; }
+  fi
+fi
+
 # The worktrees, reused where they exist.
 for pair in "head $HEAD_SHA" "base $MB"; do
   set -- $pair
@@ -220,7 +277,7 @@ done
 # which runs no orchestrator, makes none.
 F=$S/forge; mkdir -p "$F"
 PROJECT_AGENTS=""; [ ! -f "$P/AGENTS.md" ] || PROJECT_AGENTS=$ROOT/$P/AGENTS.md
-if [ -z "$PLAN$SOURCE_ONLY" ]; then
+if [ -z "$PLAN$SOURCE_ONLY$RECOVER" ]; then
   gh pr view "$N" -R "$OWNER/$REPO" --json title,body,labels,closingIssuesReferences > "$F/pr.json"
   { jq -r '"# " + .title + "\n\n" + .body' "$F/pr.json"
     for i in $(jq -r '.closingIssuesReferences[].number' "$F/pr.json"); do
@@ -266,7 +323,7 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
     break
   done
 fi
-if [ -z "$PLAN$SOURCE_ONLY" ] && [ -z "$PRIOR_REVIEW" ]; then
+if [ -z "$PLAN$SOURCE_ONLY" ] && [ -z "$PRIOR_REVIEW$RECOVER" ]; then
   OUTSIDE=""; case "$ASSOC" in NONE|FIRST_TIME_CONTRIBUTOR) OUTSIDE=1;; esac
   if ! valid_plan "$RD/plan.json" || ! grep -q '^Cost: ' "$RD/plan.md" 2>/dev/null; then
     mkdir -p "$S/round"
@@ -312,6 +369,14 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   exec {design_lock}>&-
 fi
 
+if [ "$RECOVER" = --resume ] && [ "$prior_phase" = ready ]; then
+  output=$RD/report.md
+  if [ -n "$SOURCE_ONLY" ]; then output=$RD/comment.md; fi
+  [ -s "$output" ] || { echo 'review-start: missing draft output, use --redraft' >&2; exit 1; }
+  echo ":: ready $RD"
+  exit 0
+fi
+
 # The planning run's sizing, per Sizing and Cost in skills/review.md, read from the change's first round: critical_path,
 # and the preset and scope where the user's words name none.
 PJ=$(ls "$SLUG"/[0-9]*-*/plan.json 2>/dev/null | head -1) || true
@@ -331,49 +396,69 @@ fi
 if [ -n "$GUARANTEES" ]; then X+=(--guarantees "$GUARANTEES"); fi
 if [ -n "$SOURCE_ONLY" ]; then X+=(--source-only); fi
 CAT=""; [ -f "$P/catalog.md" ] && CAT=$P/catalog.md
-"$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
-  --model "$MODEL" "${HARNESS[@]}" ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
-  --notes "The user's words: $WORDS" {scratch_lock}>&- > "$S/setup.txt" 2>&1
-grep -E '^\||^Focus width:|^Review mode:|^Projected' "$S/setup.txt"
-! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
-printf ':: review plan ready\n'
-[ -z "$PLAN" ] || exit 0
-# Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
-projection=$S/round/projection.json
-cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$projection" 2>/dev/null) || cost=""
-why="about \$$cost, past the \$50 ceiling"
-if [ -z "$cost" ]; then
-  why="no dollar figure, so the \$50 ceiling cannot hold it"
-  unpriced=$(jq -r '.unpriced_models | arrays | map(strings | select(length > 0 and (test("[[:cntrl:]]") | not))) | join(", ")' "$projection" 2>/dev/null) || unpriced=""
-  if [ -n "$unpriced" ]; then why="no dollar figure because rates are missing or invalid for $unpriced"; fi
+if [ -z "$RECOVER" ]; then
+  "$HERE/review-setup.sh" "$S/head" "$S/base" "$S/round" --repo "$OWNER/$REPO" --target "$OWNER/$REPO#$N" --round-dir "$RD" \
+    --model "$MODEL" "${HARNESS[@]}" ${PROFILE_FILE:+--review-profile-file "$PROFILE_FILE"} ${PLAN:+--plan-only} --scope "$SCOPE" --preset "$PRESET" --own-pr no ${EFFORT:+--effort "$EFFORT"} ${CAT:+--catalog "$CAT"} ${CRIT:+--critical-path} "${X[@]}" \
+    --notes "The user's words: $WORDS" {scratch_lock}>&- > "$S/setup.txt" 2>&1
+  grep -E '^\||^Focus width:|^Review mode:|^Projected' "$S/setup.txt"
+  ! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
+  printf ':: review plan ready\n'
+  [ -z "$PLAN" ] || exit 0
 fi
-[ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le 50 ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
-
-# A run again after a stop on the disk floor raises args.disk_retry by one, per The run's return in skills/review.md:
-# under --cache an unchanged prompt replays the judge's cached disk answer.
-DRF=$S/disk-retry-${HEAD_SHA:0:9}; DR=$(cat "$DRF" 2>/dev/null || echo 0)
-if [ -s "$RD/result.json" ] && jq -e '.stopped | strings | startswith("disk")' "$RD/result.json" > /dev/null; then DR=$((DR + 1)); echo "$DR" > "$DRF"; fi
-jq --arg w "$WORDS" --arg d "$S/description.md" --arg f "$F" --arg a "$PROJECT_AGENTS" --arg result "$RD_ABS/result.json" --argjson r "$DR" \
-  '.user_words = $w | .description_file = $d | .forge_dir = $f | .project_agents = $a | .result_file = $result | if $r > 0 then .disk_retry = $r else . end' "$S/round/args.json" > "$S/round/args.json.new"
-mv "$S/round/args.json.new" "$S/round/args.json"
-# Everything the run reads beside the pinned review-profile.json, as data in the round, so a run cut short resumes from
-# the round alone once its scratch is gone: the same paths give the same prompts, so --cache replays. A --guarantees file
-# is copied in, and the saved command names the copy.
-for i in "${!LAUNCH_ARGV[@]}"; do
-  if [ "${LAUNCH_ARGV[$i]}" = --guarantees ] && [ -n "$GUARANTEES" ]; then
-    [ "$(realpath -- "$GUARANTEES")" = "$RD_ABS/guarantees.json" ] || cp -- "$GUARANTEES" "$RD/guarantees.json"
-    LAUNCH_ARGV[$((i + 1))]=$RD_ABS/guarantees.json
-    break
+if [ -z "$RECOVER" ] || [ "$prior_phase" = workers ]; then
+  # Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
+  projection=$S/round/projection.json
+  cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$projection" 2>/dev/null) || cost=""
+  why="about \$$cost, past the \$50 ceiling"
+  if [ -z "$cost" ]; then
+    why="no dollar figure, so the \$50 ceiling cannot hold it"
+    unpriced=$(jq -r '.unpriced_models | arrays | map(strings | select(length > 0 and (test("[[:cntrl:]]") | not))) | join(", ")' "$projection" 2>/dev/null) || unpriced=""
+    if [ -n "$unpriced" ]; then why="no dollar figure because rates are missing or invalid for $unpriced"; fi
   fi
-done
-jq -n --arg root "$ROOT" --slurpfile args "$S/round/args.json" '{argv: $ARGS.positional, root: $root, args: $args[0]}' \
-  --args -- "${LAUNCH_ARGV[@]}" > "$RD/launch.json.new"
-mv "$RD/launch.json.new" "$RD/launch.json"
-PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
-if [ -n "$SOURCE_ONLY" ]; then PRIOR=""; fi
-WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json" 2> "$S/runner.log"
-# A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
-if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
+  [ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le 50 ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
+
+  # A run again after a stop on the disk floor raises args.disk_retry by one, per The run's return in skills/review.md:
+  # under --cache an unchanged prompt replays the judge's cached disk answer.
+  DRF=$S/disk-retry-${HEAD_SHA:0:9}; DR=$(cat "$DRF" 2>/dev/null || echo 0)
+  if [ -s "$RD/result.json" ] && jq -e '.stopped | strings | startswith("disk")' "$RD/result.json" > /dev/null; then DR=$((DR + 1)); echo "$DR" > "$DRF"; fi
+  jq --arg w "$WORDS" --arg d "$S/description.md" --arg f "$F" --arg a "$PROJECT_AGENTS" --arg result "$RD_ABS/result.json" --argjson r "$DR" \
+    '.user_words = $w | .description_file = $d | .forge_dir = $f | .project_agents = $a | .result_file = $result | if $r > 0 then .disk_retry = $r else . end' "$S/round/args.json" > "$S/round/args.json.new"
+  mv "$S/round/args.json.new" "$S/round/args.json"
+  if [ -z "$RECOVER" ]; then
+    # Everything the run reads beside the pinned review-profile.json, as data in the round, so a run cut short resumes from
+    # the round alone once its scratch is gone: the same paths give the same prompts, so --cache replays. A --guarantees file
+    # is copied in, and the saved command names the copy.
+    for i in "${!LAUNCH_ARGV[@]}"; do
+      if [ "${LAUNCH_ARGV[$i]}" = --guarantees ] && [ -n "$GUARANTEES" ]; then
+        [ "$(realpath -- "$GUARANTEES")" = "$RD_ABS/guarantees.json" ] || cp -- "$GUARANTEES" "$RD/guarantees.json"
+        LAUNCH_ARGV[$((i + 1))]=$RD_ABS/guarantees.json
+        break
+      fi
+    done
+    jq -n --arg root "$ROOT" --arg head "$HEAD_SHA" --arg base "$MB" --arg target "$OWNER/$REPO#$N" \
+      --slurpfile args "$S/round/args.json" --slurpfile profile "${PROFILE_FILE:-/dev/null}" \
+      '{argv: $ARGS.positional, root: $root, args: $args[0], profile: $profile[0],
+        target: $target, head: $head, base: $base, phase: "workers"}' \
+      --args -- "${LAUNCH_ARGV[@]}" > "$launch.new"
+  else
+    jq --slurpfile args "$S/round/args.json" '.args = $args[0]' "$launch" > "$launch.new"
+  fi
+  mv "$launch.new" "$launch"
+  echo ":: workers $RD"
+  PRIOR=$(grep -oE 'pass [^ ]+=[^ ]+( [^ ]+=[^ ]+)* to run-local' "$S/setup.txt" | sed -E 's/^pass //; s/ to run-local$//') || true
+  if [ -n "$SOURCE_ONLY" ]; then PRIOR=""; fi
+  WORKSPACE_ROOT=$ROOT node "$HERE/workflows/run-local.mjs" "$S/round/args.json" $PRIOR --cache --model "$MODEL" "${HARNESS[@]}" {scratch_lock}>&- > "$RD/result.json.new" 2> "$S/runner.log"
+  mv "$RD/result.json.new" "$RD/result.json"
+  # A disclosure stop is the orchestrator's, which writes disclosure.json and puts the finding alone atop its report.
+  if jq -e '.stopped and .stopped != "disclosure"' "$RD/result.json" > /dev/null; then echo "review-start: the run stopped: $(jq -c .stopped "$RD/result.json"); free what it names and run again" >&2; exit 3; fi
+fi
+if jq -e '.stopped == "disclosure"' "$RD/result.json" >/dev/null; then
+  phase held
+else
+  jq -e --arg head "$HEAD_SHA" '.sha == $head' "$RD/result.json" >/dev/null ||
+    { echo "review-start: result is not a completed result for $HEAD_SHA" >&2; exit 1; }
+  phase drafting
+fi
 
 THIN=""
 if ! jq -e '.stopped == "disclosure"' "$RD/result.json" > /dev/null; then
@@ -396,6 +481,7 @@ if [ -n "$SOURCE_ONLY" ]; then
     [ "$rc" = 1 ] && [ -s "$RD/rows.json" ] || exit "$rc"
   }
   python3 -I "$HERE/review-source-draft.py" "$RD" "$OWNER/$REPO" "$N" "$HEAD_SHA"
+  phase ready
   printf '%s\n' "$RD_ABS/comment.md"
   exit 0
 fi
@@ -404,13 +490,17 @@ fi
 gh api --paginate "repos/$OWNER/$REPO/commits/$HEAD_SHA/check-runs" --jq '.check_runs[] | {name, conclusion}' > "$F/checks.json"
 { gh pr view "$N" -R "$OWNER/$REPO" --json state,isDraft,headRefOid,mergeable,mergeStateStatus,headRepositoryOwner
   gh pr checks "$N" -R "$OWNER/$REPO" --required --json name,bucket 2>/dev/null || echo '[]'; } > "$F/handover.json"
-"$HERE/review-orchestrator.sh" "$S/round/args.json" "${drafting_args[@]}" --metrics-file "$ROOT/$RD/draft.metrics.json" {scratch_lock}>&- > "$RD/report.md" <<EOF
+"$HERE/review-orchestrator.sh" "$S/round/args.json" "${drafting_args[@]}" --metrics-file "$ROOT/$RD/draft.metrics.json" {scratch_lock}>&- > "$RD/report.md.new" <<EOF
 The user's words: $WORDS
 Target: $OWNER/$REPO#$N, head $HEAD_SHA. Round directory: $RD; the run's return: $RD/result.json; the GitHub reads made
 for you: $F, the description at $S/description.md. Run your round per review/orchestrator.md.
 $THIN
 EOF
+[ -s "$RD/report.md.new" ] || { echo 'review-start: empty report' >&2; exit 1; }
+mv "$RD/report.md.new" "$RD/report.md"
 [ -z "$CAT" ] || "$HERE/catalog-sources.py" record "$CAT" "$RD/result.json" "$RD" > /dev/null
+if [ -s "$RD/disclosure.json" ]; then phase held
+elif ! jq -e '.stopped == "disclosure"' "$RD/result.json" >/dev/null; then phase ready; fi
 cat "$RD/report.md"
 if [ -s "$RD/draft.metrics.json" ]; then
   byline=$(python3 -I "$HERE/review-byline.py" "$RD")

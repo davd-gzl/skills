@@ -320,12 +320,15 @@ def main():
         if review_profile_file:
             from review_profile import apply_profile
             apply_profile(cfg, review_profile_file)
-            for kv in sets:
-                key, value = kv.split('=', 1)
-                stage, key = key.split('.', 1)
-                cfg[stage][key] = parse(value)
+        elif root:
+            from review_profile import apply_defaults
+            apply_defaults(cfg, root)
         else:
-            models.review_models(cfg, models.load(os.path.join(root, 'models.json')) if root else {'profiles': {}, 'tasks': {}})
+            models.review_models(cfg, {'profiles': {}, 'tasks': {}})
+        for kv in sets:
+            key, value = kv.split('=', 1)
+            stage, key = key.split('.', 1)
+            cfg[stage][key] = parse(value)
         if harness is not None and harness not in models.REVIEW_HARNESSES and harness not in cfg.get('review_adapters', {}):
             raise ValueError(f'unknown review harness {harness!r}')
         if root:
@@ -416,6 +419,8 @@ def main():
     print('| --- | --- | --- | --- | --- | --- | --- |')
     for name, model, effort, knob, reads, count in rows:
         stage = 'cross_family' if name.startswith('cross-family ') else name.split()[0]
+        if name == 'cross-family verifier' and cfg.get('second_judge'):
+            stage = 'second_judge'
         cli = (next(p['launch']['harness'] for p in packing if content_job(p)) if stage == 'content_finder'
                else targets[stage]['harness']) or 'resolved at launch'
         print(f'| {name} | {model} | {cli} | {effort} | {knob} | {reads} | {count} |')
@@ -469,14 +474,15 @@ def main():
         crit = sum(1 for p in bundles.values() if p['critical'])
         xf = (cfg.get('cross_family') or {}).get('model')
         nxf = len(xfs)
-        sj = xf and any(p.get('second_judge') for p in packing)
+        sj = (cfg.get('second_judge') or {}).get('model') or xf
+        sj = sj if any(p.get('second_judge') for p in packing) else None
         cut = ', '.join(f'{s} on bundle {b}' for b, p in bundles.items() for s in p.get('cut') or [])
         cap = bundle_cap(cfg.get('finder', {}))
         reported_size = max(max(p.get('line_limit') or cap, p['lines']) for p in bundles.values())
         print(f'\nBundles: {len(bundles)} of at most {reported_size} lines of code, {crit} hot, '
               f'{nxf} cross-family finder{"" if nxf == 1 else "s"}. A hot bundle\'s finder also takes the bound angle'
               + (f', each finder over a bundle has a twin on {xf}' if nxf else '')
-              + (f', {xf} judges each hot batch a second time' if sj else '')
+              + (f', {sj} judges each hot batch a second time' if sj else '')
               + (', so the round launches under run-local.mjs' if nxf or sj else '') + '.')
         if cut:
             print(f'Cut: finder.max_per_bundle cuts {cut}.')
@@ -541,7 +547,7 @@ async function main() {
   const plan = await run(A, none, none, none, () => {}, () => {}, none);
   const { resolveTarget } = await import(pathToFileURL(process.argv[2]));
   plan.targets = {};
-  for (const stage of ["finder", "verifier", "cross_family"]) {
+  for (const stage of ["finder", "verifier", "cross_family", "second_judge"]) {
     plan.targets[stage] = resolveTarget(A.stages[stage] || {}, A.model, A.harness);
   }
   for (const finder of plan.finders) {
@@ -710,6 +716,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     reflector = targets.get('reflector') or reflector
     primary = targets.get('verifier', {}).get('model') or run_on(cfg['verifier'])
     cross_family = targets.get('cross_family', {}).get('model') or (cfg.get('cross_family') or {}).get('model')
+    second_stage = cfg.get('second_judge') or {}
+    second_model = second_stage.get('model') or cross_family
     finds_on = targets.get('finder', {}).get('model') or run_on(cfg['finder'])
     content_finders = [p for p in packing or [] if content_job(p)]
     twins = [p for p in packing or [] if is_xf(p)]
@@ -799,8 +807,9 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     rows.append(('verifier', primary, v_effort, judge_knob,
                  'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest',
                  judges - second_count + (0 if reflector else 1)))
+    second_effort = second_stage.get('effort') or v['effort']
     if second_count:
-        rows.append(('cross-family verifier', cross_family, v['effort'], 'a second judge on each selected batch',
+        rows.append(('cross-family verifier', second_model, second_effort, 'a second judge on each selected batch',
                      'skills/review-judge/SKILL.md and the same candidates as the first judge', second_count))
     # Low and no-effort calls inherit the high/medium baseline until measured.
     fo = lambda e: b.get('finder_out_high', 40000) if e in ('high', 'medium', 'low', 'none') else b.get('finder_out', 70000)
@@ -808,11 +817,10 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # than the earlier baseline's on 740 lines. The one judge is priced as a measured judge agent per
     # run-shaped candidate and a measured read agent per read one: an upper bound until a one-judge round is measured.
     # A critical batch's judge runs at verifier.effort_critical, its output scaled as a finder's is between the same two
-    # efforts until a judge at that effort is measured; its second judge, at verifier.effort on the cross-family model,
-    # reads those critical candidates once more.
+    # efforts until a judge at that effort is measured. Scale the second judge's reread by its own effort.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
     first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
-    second = jo * reread
+    second = jo * reread * fo(second_effort) / fo(v['effort'])
     agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.
@@ -863,7 +871,7 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     if j1:
         add('Verifier', primary, j1, first, max(1, runs) * verify_ctx)
     if second_count:
-        add('Cross-family verifier', cross_family, second_count, second, max(1, runs) * reread * verify_ctx)
+        add('Cross-family verifier', second_model, second_count, second, max(1, runs) * reread * verify_ctx)
     write_share = b.get('cache_write_share', 0.035)
     estimates = [WorkerEstimate(stage, model, count, out, read, read * write_share)
                  for (stage, model), (count, out, read) in work.items()]

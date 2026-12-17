@@ -1068,6 +1068,18 @@ const critical = (second, settle) => (p, o) => {
   return echo('CONFIRMED')(p)
 }
 
+test('an independent second judge keeps the original finder twin', async () => {
+  const stages = XFS()
+  stages.cross_family.roles = ['finder']
+  stages.second_judge = { model: 'another-judge', harness: 'codex' }
+  const r = await go(nargs({ stages, ...HOT }), critical('CONFIRMED'))
+  assert.ok(finds(r).some(c => c.opts.model === stages.cross_family.model))
+  const second = r.calls.find(c => nameOf(c.opts).endsWith(':second'))
+  assert.equal(second.opts.model, 'another-judge')
+  assert.equal(second.opts.harness, 'codex')
+  assert.equal(r.result.second_judges.agreed, 1)
+})
+
 test('where setup keeps the cross-family model each critical batch takes a second judge on it, its first judge at verifier.effort_critical; without it none', async () => {
   const r = await go(nargs({ stages: XFS(), ...HOT }), critical('CONFIRMED'))
   const js = r.calls.filter(c => /^judge/.test(c.opts.label))

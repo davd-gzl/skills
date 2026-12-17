@@ -883,7 +883,12 @@ const GROUP_SIZES = []
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const SECOND_ON = critical => !!XF && XF_ROLES.includes('judge') && !NO_CODE && (!!critical || A.preset === 'critical')
+const extraJudge = A.stages?.second_judge
+const secondRoute = extraJudge
+  ? { model: extraJudge.model, harness: extraJudge.harness, variants: extraJudge.variants,
+      ...(extraJudge.effort ? { effort: extraJudge.effort } : {}) }
+  : XF_ROLES.includes('judge') ? XF_OPTS : null
+const SECOND_ON = critical => !!secondRoute?.model && !NO_CODE && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The other judge’s verdict is withheld.'
@@ -904,7 +909,7 @@ async function judgeGroup(cs, tag) {
   const own = cs.critical && VCFG.effort_critical ? { effort: VCFG.effort_critical } : {}
   // The second judge and each settling judge run after the first, one at a time: under run-local.mjs a batch holds one
   // of --slots, and a second CLI started inside it would run past that bound.
-  const second = SECOND_ON(cs.critical) ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN) : null
+  const second = SECOND_ON(cs.critical) ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), secondRoute, UNSEEN) : null
   const got = await judgeOnce(cs, `judge-${tag}`, label, own)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   for (let k = 1; left.length && !DISK_LOW && !SOURCE_ONLY; k++) {
@@ -920,7 +925,7 @@ async function judgeGroup(cs, tag) {
   // result names it.
   if (second && !DISK_LOW) for (const c of cs.filter(c => !seconds.some(s => s.index === c.index))) {
     SECOND_JUDGES.unjudged.push({ index: c.index, file: c.file, line: c.line })
-    log(`${label}: #${c.index} has no verdict from the second judge on ${XF}, so one judge settled it`)
+    log(`${label}: #${c.index} has no verdict from the second judge on ${secondRoute.model}, so one judge settled it`)
   }
   for (const s of seconds) {
     const v = got.find(g => g.index === s.index)
@@ -958,7 +963,7 @@ async function judgeGroup(cs, tag) {
     // and refuted_critical read what claims.md's table does.
     got[got.indexOf(v)] = settled ? r : { ...v, state: 'PLAUSIBLE' }
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
-    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
+    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${secondRoute.model}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? diskWhy(DISK_LOW) : 'the judge returned no verdict for it')))
 }

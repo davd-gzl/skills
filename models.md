@@ -5,15 +5,26 @@ description: Which model runs a step, read from the consumer's models.json. Use 
 
 # Models
 
-The consumer's `models.json`, at the root this repository is mounted in, holds
-every model choice, per Invariant 11 in `skills/core.md`; the user alone
-changes it. `skills/scripts/models.py pick <task>` prints the first available
-profile of a task's `try` list, with its model, harness and effort.
+The consumer sets model choices in `models.json` at the workspace root.
+Only the user changes that file. `skills/scripts/models.py pick <task>`
+prints the first available profile with its model, harness and effort.
+
+For reviews, a standalone `review.json` at the same root replaces that file.
+It uses the same format. Set the `orchestrator` task for the default and
+add only the stages that differ. For example, this runs two finders on
+each code bundle. Add `--assign second-judge=main` to select a second
+judge on hot batches for one review.
 
 ```json
 {
-  "profiles": {"main": {"model": "claude-opus-5-5"}},
-  "tasks": {"judge": {"try": ["main"], "effort": "medium", "why": "one line read off the model notes"}}
+  "profiles": {
+    "main": {"model": "claude-opus-5-5"},
+    "other": {"model": "example-model", "harness": "codex"}
+  },
+  "tasks": {
+    "orchestrator": {"try": ["main"]},
+    "review_cross_family": {"try": ["other"], "roles": ["finder"]}
+  }
 }
 ```
 
@@ -29,7 +40,7 @@ profile of a task's `try` list, with its model, harness and effort.
   of each finder and the second judge of each hot batch, `review_cross_family`.
 - A named set of review assignments under `review_profiles` overrides
   the matching tasks for one review. Select it with `--profile <name>`.
-  Its `review_cross_family` task may carry `roles`, `finder`, `judge` or
+  The default in `review.json` or the named profile’s `review_cross_family` task may carry `roles`, `finder`, `judge` or
   both, which runs that model in those roles with no `mistral` word; the
   word still runs both.
   `review_planner` and `review_drafter` fall back to `orchestrator`.

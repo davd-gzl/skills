@@ -479,7 +479,7 @@ if own:
                 sibling = read(sibling_path)
             except (OSError, ValueError):
                 return False
-            return sibling['head'] == head and sibling['name'] != selected['name']
+            return sibling['head'] == head and (sibling['name'], sibling.get('assign')) != (selected['name'], selected.get('assign'))
         resume = all(separate_profile(r) for r in later)
     valid = re.fullmatch(r'\d+-[0-9a-f]{7,40}', name)
     if not valid or (num(name) != top + 1 and not resume and not os.environ['PLAN_ONLY']):
@@ -597,8 +597,7 @@ topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
 groups = rest[1:1 + int(rest[0])]
 cfg = json.load(open(os.environ['CONFIG']))
 cfg.pop('_doc', None); cfg.get('presets', {}).pop('_doc', None)
-# Each stage's model comes from models.json, the one file a model is set in, per Invariant 11: the workspace's, never
-# the one models.py finds beside the real skills checkout, which a consumer linking skills/ from elsewhere does not hold.
+# Resolve review defaults in the consumer's workspace.
 sys.path.insert(0, os.environ['HERE'])
 import models
 profile = None
@@ -609,7 +608,8 @@ try:
         if profile['head'] != head:
             raise ValueError('the review profile was pinned at a different head')
     else:
-        models.review_models(cfg, models.load(path=os.path.join(os.environ['ROOT'], 'models.json')))
+        from review_profile import apply_defaults
+        apply_defaults(cfg, os.environ['ROOT'])
     models.review_workspace(cfg, os.environ['ROOT'])
 except ValueError as e:
     sys.exit(f'review-setup: {e}')

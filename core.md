@@ -242,7 +242,7 @@ the workspace's own files.
     runs, runs every step that needs a credential, a GitHub read included,
     before the launch or after the return. A deny list on an agent's tools narrows what it asks
     for, never what its process reaches, and stands in for none of this.
-    The `script-reviewer` agent and the judge it launches stay outside it on
+    The `script-reviewer` agent and the copies it launches stay outside it on
     the user's word: they read only a script and public pages.
 15. **A value a generic skill reads to fit one workspace lives in the
     consumer's config, never hardcoded in the skill or in the consumer's

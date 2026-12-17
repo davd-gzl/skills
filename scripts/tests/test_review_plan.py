@@ -355,6 +355,8 @@ class Packing(unittest.TestCase):
         self.assertEqual(judges(on(5, effort=3, shares='harness'), budget_score=10), judges(on(5, effort=3, shares='harness'), budget_score=10, budget_candidates_target=1), 'the score replaces the count target')
         two = [{'index': 0, 'file': 'pkg/conn/a.go', 'line': 1, 'effort': 3}] + [{'index': i, 'file': 'pkg/conn/b.go', 'line': i, 'effort': 3, 'shares': 'h'} for i in (1, 2, 3)]
         self.assertEqual(judges(two, budget_score=10), 1, 'a file whose own shared setup fits, 3 + 3+2+2, joins the batch')
+        self.assertEqual(judges(on(10, effort=1), model='judge-a', budget_score={'default': 5, 'judge-a': 10}), 1, 'the judge model reads its own score')
+        self.assertEqual(judges(on(10, effort=1), model='judge-b', budget_score={'default': 5, 'judge-a': 10}), 2, 'another model reads the default')
 
     def test_conn_gives_two_finders_at_deep_and_one_at_light_and_none_for_the_tests_alone(self):
         m, risk = self.shape_conn()

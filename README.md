@@ -8,7 +8,8 @@ hooks that fire whatever tool or model made the commit, and a Rust crate
 holding the lint over the rules and the steps a program does better than a
 model.
 
-The corpus is written for Claude Code and mounted as a `skills/` submodule in a
+The corpus was written for Claude Code, and a skill written now depends on no
+one harness, per `authoring.md`. It is mounted as a `skills/` submodule in a
 workspace. The workspace holds the consent rules and one rules file per
 repository, so the skills run there and nowhere bare. The review's scripts and
 its workflow live here, under [`scripts/`](scripts/), and the workspace links

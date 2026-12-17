@@ -242,6 +242,10 @@ the workspace's own files.
     runs, runs every step that needs a credential, a GitHub read included,
     before the launch or after the return. A deny list on an agent's tools narrows what it asks
     for, never what its process reaches, and stands in for none of this.
+    The `script-reviewer` agent, the copies it launches and a second AI the
+    session runs as its finder, in that agent's most limited mode, stay
+    outside it on the user's word: they read a script and public pages and
+    write only their findings.
 15. **A value a generic skill reads to fit one workspace lives in the
     consumer's config, never hardcoded in the skill or in the consumer's
     `AGENTS.md`.** Each such value, the repositories a switch turns the

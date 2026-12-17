@@ -144,6 +144,10 @@ one pass.
 - A file the harness loads as a skill keeps at most its head after a
   compaction, and an older one can be dropped, so the steps its task needs on
   every turn sit in that head, ahead of the sections read once.
+- **A skill depends on no one harness.** It names what it needs, a web
+  search, a sub-agent, a shell, and gives a mechanism only one harness has,
+  a tool name, a header key, a hook, only as that harness's way, beside what
+  the skill does where the mechanism is missing.
 - One term per thing, across the file and the files it links: a second word for
   the same thing is read as a second thing.
 - One worked example before the rules it governs, at the head of the file and

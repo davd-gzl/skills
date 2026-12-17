@@ -34,7 +34,7 @@ Overview: [overview](../overview.md)
 Open the code: <github.dev and vscode.dev links at the head repository and the reviewed sha>
 Round: <n>. <the round note, re-review rounds only>
 
-<Finder and judge tables for a round that used them.>
+<### Finders and judges, per *Finder and judge summary*, for a round that used them.>
 
 ## Body
 <The summary, per *Body rules*, then one-sentence bullets for unanchored findings only.>
@@ -58,11 +58,15 @@ Round: <n>. <the round note, re-review rounds only>
 
 ### Finder and judge summary
 
-A round that ran finders and judges carries two tables between the header
-and `## Body`, from the round's saved records, in the draft and never in the
-post: `### Finders`, a row per finder with its assignment, its angles and its
-candidate count linked to its report, and `### Judge`, a row per judge with
-the scope it checked and its result linked to its verdicts.
+A round that ran finders and judges carries `### Finders and judges` between
+the header and `## Body`, from the round's saved records, one part per round
+opening `**Round <n>, at <sha>**`: a finder table, a row per finder with its
+assignment, its angles and its candidate count linked to its report; a topic
+table numbering each scope a judge checked, `| # | Topic |`; and a judge
+table, `| # | Judge | Result |`, a row per judge run under its topic's
+number, its result linked to its verdicts. Each judge is named by its model,
+as the comment folds name it. `post ai` folds this section under the marker,
+per *Posting*, each link into the round's files keeping its text alone.
 
 ### Body rules
 
@@ -173,7 +177,7 @@ after it.
 - **Before rewriting anything already posted, a review, a comment or a pull request body, read the live text back and merge the draft over it**: `gh api repos/<repo>/pulls/<n> --jq .body`, `pulls/comments/<id>` or `pulls/<n>/reviews/<id>`. Bring the draft's own tree to its remote first, `git fetch` and `git rev-list --count HEAD..origin/main` reading 0: the posting session wrote the `Posted:` line and the `[posted]` anchors back there.
 - `./scripts/post-review.sh <draft>` posts it as one pull request review, never a plain issue comment: it validates every anchor against the current diff, folds the comments into a pending review the user already has on the target, reacts to each `Already raised:` duplicate, and writes `Posted: <review-url>` under the title and `[posted](<comment-url>)` on each anchor. Run `--dry-run` first when anything about the draft is uncertain.
 - **One posted review per head.** A pass finished after the post goes as replies in the threads it touches, or waits for the head to move. A finding the first pass missed and no thread carries goes as one reply on the review's own thread, never a new review.
-- **`post ai` sends the draft with `> AI review, <model> · <effort> effort, reviewed at [<sha>](<pull request>/commits/<sha>), [skills](https://github.com/<skills_repo>) · [overview](<url>) · [claims](<url>) · Status: <verdict>` as the Body's first line and `COMMENT` as the event**, whatever the verdict. A reply carrying the marker opens on the same line. `--as-ai` builds that string, the skills link from the `skills_repo` key of the consumer's config, the commit from the draft's `Commit:` line, and refuses a draft whose line carries no sha: it reads the visibility of the repository holding `overview.md` and the round's `claims.md`, carries each link at that repository's default branch when it is public and omits it when it is private. **Nothing is composed beside the marker**, and words the user typed for it go on its line behind a second `·`, verbatim; the Body's summary follows in its own paragraph. The command covers the one post it was typed for, and it is the only one that puts an AI marker in a posted string, a standing word in *Standing words* of the workspace `AGENTS.md` and the `> AI issue` line of `skills/consent.md` aside. It posts every section the draft does not mark `SKIP`, every band included, unless the user names bands or anchors, per the subset bullet below.
+- **`post ai` sends the draft with `> AI review, <model> · <effort> effort, reviewed at [<sha>](<pull request>/commits/<sha>), [skills](https://github.com/<skills_repo>) · [overview](<url>) · [claims](<url>) · Status: <verdict>` as the Body's first line and `COMMENT` as the event**, whatever the verdict. Where the draft carries *Finder and judge summary*, that line is the summary of a blockquoted fold holding it, `> <details><summary>AI review, …</summary>`, its links written as HTML, which is all GitHub renders there. A reply carrying the marker opens on the same line. `--as-ai` builds that string, the skills link from the `skills_repo` key of the consumer's config, the commit from the draft's `Commit:` line, and refuses a draft whose line carries no sha: it reads the visibility of the repository holding `overview.md` and the round's `claims.md`, carries each link at that repository's default branch when it is public and omits it when it is private. **Nothing is composed beside the marker**, and words the user typed for it go on its line behind a second `·`, verbatim; the Body's summary follows in its own paragraph. The command covers the one post it was typed for, and it is the only one that puts an AI marker in a posted string, a standing word in *Standing words* of the workspace `AGENTS.md` and the `> AI issue` line of `skills/consent.md` aside. It posts every section the draft does not mark `SKIP`, every band included, unless the user names bands or anchors, per the subset bullet below.
 - A reply sent under `fix ai` opens on `> AI reply, <model>`, then the reply per *Answering a finding on your own pull request*. Nothing in the reply speaks for the user.
 - To post replies in review threads, write one `<comment-id>.md` per thread into `<scratch>/replies-<pr>/`, `@SHA@` and `@SHORT@` where the pushed commit goes, and send them all in one command after the push: `./scripts/post-replies <owner/repo> <pr> <scratch>/replies-<pr> --head <sha>`. A `gh api` write per reply asks the user once per reply, and a loop of them hides from the open-thread gate which threads it answers, so the gate refuses the run. On the user's own pull request the script then re-requests the review of each thread's author still requesting changes by their last review other than a comment, and `--no-rerequest`, passed where the user says so, skips it for those threads on every later run. The reply offering `post` names whoever will be asked on its word line, from the same command run with `--dry-run`.
 - A `gh` write refused 403 `Resource not accessible by personal access token` is a missing scope: never retry or work around. Do everything the scope allows first. The script records the refused command in the draft's `Status:` line; end the reply with `post <github url of the artifact>` on its own line, and for a refusal larger than one post name the repo, the branch, both shas, the steps in order, and which token was refused where.

@@ -341,6 +341,21 @@ class Packing(unittest.TestCase):
         risk = {'files': [{'path': f, 'kind': k, 'added': n, 'deleted': 0, 'tier': (tiers or {}).get(f, 'warm')} for f, k, n in files]}
         return dict(MAT, files=4, test_files=2, added_lines=1040), risk
 
+    def test_a_score_budget_batches_judges_on_the_verify_work_their_candidates_carry(self):
+        m, risk = self.shape_conn()
+        def judges(cands, **verifier):
+            cfg = self.cfg('heavy'); cfg['verifier'].update(verifier)
+            return rp.runner_plan(cfg, m, risk=risk, candidates=cands)[1]
+        on = lambda n, **k: [{'index': i, 'file': 'pkg/conn/a.go', 'line': i + 1, **k} for i in range(n)]
+        self.assertEqual(judges(on(6), budget_candidates=3), 2, 'no score budget: the count cap of three, as before')
+        self.assertEqual(judges(on(6), budget_candidates=3, budget_score=6), 2, 'unscored candidates weigh two, so six to a judge is three')
+        self.assertEqual(judges(on(10, effort=1), budget_candidates=3, budget_score=10), 1, 'ten trivial checks fit one judge past the count cap')
+        self.assertEqual(judges(on(4, effort=3), budget_score=10), 2, 'three builds fill a judge, the fourth takes another')
+        self.assertEqual(judges(on(5, effort=3, shares='harness'), budget_score=10), 2, 'a shared setup counts one less after the first: 3+2+2+2, then 2')
+        self.assertEqual(judges(on(5, effort=3, shares='harness'), budget_score=10), judges(on(5, effort=3, shares='harness'), budget_score=10, budget_candidates_target=1), 'the score replaces the count target')
+        two = [{'index': 0, 'file': 'pkg/conn/a.go', 'line': 1, 'effort': 3}] + [{'index': i, 'file': 'pkg/conn/b.go', 'line': i, 'effort': 3, 'shares': 'h'} for i in (1, 2, 3)]
+        self.assertEqual(judges(two, budget_score=10), 1, 'a file whose own shared setup fits, 3 + 3+2+2, joins the batch')
+
     def test_conn_gives_two_finders_at_deep_and_one_at_light_and_none_for_the_tests_alone(self):
         m, risk = self.shape_conn()
         deep = rp.finders(self.cfg('heavy'), m, risk=risk)

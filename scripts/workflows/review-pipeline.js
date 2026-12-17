@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'A review round the master skills/review.md runs.',
   phases: [
     { title: 'Find', detail: 'each bundle\'s finder on skills/review-finder/SKILL.md, framings A then B and the catalog, craft on the full scope; bound finders on the critical preset; claims and page each in its own, on the full scope or where the user names +claims' },
-    { title: 'Verify', detail: 'once every finder returns, the reflector groups the candidates naming one defect and writes the groups, then turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; judges on skills/review-judge/SKILL.md take the grouped candidates once the reflector has written its groups, and the reflector\'s in a second wave beside them, one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates, a batch closing before a file that would take it past verifier.budget_candidates_target where set; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
+    { title: 'Verify', detail: 'once every finder returns, the reflector groups the candidates naming one defect and writes the groups, then turns leads into candidates and answers the completeness question, the catalog lines no candidate covers included; judges on skills/review-judge/SKILL.md take the grouped candidates once the reflector has written its groups, and the reflector\'s in a second wave beside them, one bundle a judge, a group judged once, its candidates in file order, split where their files pass verifier.budget_lines or they pass verifier.budget_candidates, a batch closing before a file that would take it past verifier.budget_candidates_target where set, or, where verifier.budget_score is set, closing on the effort its candidates carry; each candidate with a run and a verdict of its own, a drop only on a quoted line' },
   ],
 }
 
@@ -470,6 +470,8 @@ const ROW = f => `${f.label}, ${f.kind}: ${f.kind === 'bound' ? `group ${f.group
 const reportedBundleSize = Math.max(...BUNDLES.map(b => Math.max(b.line_limit, b.code_lines)))
 log(`${SHAPE_NAME}: ${FINDERS.length} finder${FINDERS.length === 1 ? '' : 's'} over ${BUNDLES.length} bundle${BUNDLES.length === 1 ? '' : 's'} of at most ${reportedBundleSize} lines of code:\n${FINDERS.map(ROW).join('\n')}`)
 
+// Finders rate each candidate's verify work only where a score budget batches the judges on it.
+const SCORED = () => { const v = (A.stages && A.stages.verifier) || {}; return !!(v.budget_score || v.budget_score_critical) }
 const CANDIDATE = {
   type: 'object',
   properties: {
@@ -488,8 +490,10 @@ const CANDIDATE = {
     repro_path: { type: 'string', description: 'the artifact under the round directory, tests/find-<job>-<slug>.<ext>; empty when none' },
     disclosure: { type: 'boolean', description: 'exploitable in merged or deployed code: unless the prompt says disclosures post in review, no mechanism, trigger or repro steps; keep walking your bundle' },
     catalog_line: { type: 'string', description: 'the catalog line that raised it, word for word; empty when none did' },
+    effort: { type: 'integer', enum: [1, 2, 3], description: 'the work verify_by takes: 1 a code read or a one-line test, 2 a targeted test, 3 a build, an integration repro or a trace across files' },
+    shares: { type: 'string', description: 'a short key shared by candidates whose checks stand on the same setup, harness, state or repro; empty when none' },
   },
-  required: ['file', 'line', 'angle', 'summary', 'quote', 'mechanism', 'trigger', 'verify_by', 'band'],
+  required: ['file', 'line', 'angle', 'summary', 'quote', 'mechanism', 'trigger', 'verify_by', 'band', ...(SCORED() ? ['effort'] : [])],
 }
 // unfinished: each part of the finder's work it did not finish, an angle over its files or a bound, which the round
 // note names for the next round.
@@ -624,7 +628,7 @@ ${sourceReviewContext([...files, ...checks.flatMap(g => g.files)])}`
   return `${common('finder', { who: `find-${f.job}`, words })}
 You are finder ${f.job} of this round.${others ? ` ${others === 1 ? 'Another finder reads' : `${others} other finders read`} these files: walk them whole on your own framing.` : ''} What you are handed:
 ${handed}
-Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
+Return Criticals and Warnings${CRIT_ONLY() ? ' alone, likeliest first' : ', likeliest first, then each Nit your walk met without hunting for it'}: each with its line quoted as the copy you read shows it, the mechanism, the input that triggers it, and under verify_by the check that would falsify it${SCORED() ? ', then its effort and shares as the schema describes them' : ''}. ${runs ? `Your scratch worktree for a run: git -C ${A.head_worktree} worktree add --detach ${A.scratch}/find-${f.job} ${A.sha}, removed at the end. ${BUILD}` : 'Run no test and build no repro: a judge runs the check you name, so a shorter report is a faster round.'}
 ${APPLIED(files.length ? files : null)}
 A property of the change itself that only a run settles never goes under dropped, even where your read finds it holding: output unchanged from the old code, a size or complexity claim such as linear in the input or under N bytes, a value it computes from input. Return it as a Warning whose verify_by is the run that settles it, a differential test against the old code or timings at doubling sizes. List every new bound you verify under bounds, even if it was absent from the plan or also appears under dropped. Give its file, line, exact property in guards, and the evidence in settled_by. Follow the disclosure rules for protected details.
 Under leads, return each place your walk met about code the change does not compute itself that needs a question of its own, its file, line and question: the reflector and the round note take them up. A question about what the change itself does is a candidate, never a lead. Under walked, list every file of yours you read: a code file of yours missing from it goes to the reflector as unread.
@@ -657,6 +661,9 @@ function absorb(prev, c) {
   if (c.disclosure === true) prev.disclosure = true
   if (!prev.catalog_line && c.catalog_line) prev.catalog_line = c.catalog_line
   if (!prev.run && c.run) Object.assign(prev, { run: true, evidence: c.evidence, repro_path: c.repro_path })
+  // The group's judge runs the heaviest member's check, so the group weighs that member's effort.
+  if (Number(c.effort) > Number(prev.effort || 0)) prev.effort = c.effort
+  if (!prev.shares && c.shares) prev.shares = c.shares
 }
 function merge(c) {
   const k = exactKey(c), prev = seen.get(k)
@@ -976,9 +983,16 @@ const JUDGE_LINES = Number(VCFG.budget_lines) || BASE_LINES
 const capOf = x => { const n = Number(x && typeof x === 'object' ? (x[RUNS_ON('verifier')] ?? x.default) : x); return n > 0 ? Math.max(1, Math.floor(n)) : null }
 const JUDGE_CANDS = capOf(VCFG.budget_candidates) || Infinity
 const JUDGE_TARGET = capOf(VCFG.budget_candidates_target) || Infinity
+// verifier.budget_score, where set, closes a batch on the verify work its candidates carry rather than on their count,
+// and replaces budget_candidates and its target: each candidate counts the effort its finder gave it, 1 to 3, 2 where it
+// gave none, one less, never under one, where it shares a setup key with a candidate already in the batch.
+// budget_score_critical holds a critical bundle's, following budget_score while null.
+const JUDGE_SCORE = capOf(VCFG.budget_score)
+const JUDGE_SCORE_CRIT = capOf(VCFG.budget_score_critical) || JUDGE_SCORE
+const effortOf = c => { const e = Math.round(Number(c.effort)); return e >= 1 && e <= 3 ? e : 2 }
 const budgetOf = u => u && u.critical
-  ? { maxLines: Number(VCFG.budget_lines_critical) || JUDGE_LINES, maxCands: capOf(VCFG.budget_candidates_critical) || JUDGE_CANDS }
-  : { maxLines: JUDGE_LINES, maxCands: JUDGE_CANDS }
+  ? { maxLines: Number(VCFG.budget_lines_critical) || JUDGE_LINES, maxCands: capOf(VCFG.budget_candidates_critical) || JUDGE_CANDS, maxScore: JUDGE_SCORE_CRIT }
+  : { maxLines: JUDGE_LINES, maxCands: JUDGE_CANDS, maxScore: JUDGE_SCORE }
 const nearness = (file, u) => Math.max(-1, ...u.code.map(c => sharedDepth(isTest(file) ? testedDir(file) : dirOf(file), dirOf(c))))
 const homeOf = file => BUNDLES.find(u => u.files.includes(file)) ||
   BUNDLES.reduce((best, u) => nearness(file, u) > nearness(file, best) ? u : best, BUNDLES[0])
@@ -991,16 +1005,22 @@ const batches = cs => {
   }
   const out = []
   for (const [u, group] of byBundle) {
-    const { maxLines, maxCands } = budgetOf(u), fill = Math.min(JUDGE_TARGET, maxCands)
-    let cur = [], lines = 0
+    const { maxLines, maxCands, maxScore } = budgetOf(u), fill = Math.min(JUDGE_TARGET, maxCands)
+    let cur = [], lines = 0, score = 0, keys = new Set()
     // Each batch knows whether its bundle is critical, which sets its judges' effort and its second judge.
-    const close = () => { if (cur.length) out.push(Object.assign(cur, { critical: !!(u && u.critical) })); cur = []; lines = 0 }
+    const close = () => { if (cur.length) out.push(Object.assign(cur, { critical: !!(u && u.critical) })); cur = []; lines = 0; score = 0; keys = new Set() }
+    // The count caps are the score with every candidate weighing one: a file joins the batch where it fits under the
+    // target, else the batch closes first, and a file past the cap splits in line order.
+    const weigh = (c, ks) => maxScore ? Math.max(1, effortOf(c) - (c.shares && ks.has(String(c.shares)) ? 1 : 0)) : 1
+    const take = (c, ks) => { const w = weigh(c, ks); if (c.shares) ks.add(String(c.shares)); return w }
+    const cap = maxScore || maxCands, aim = maxScore || fill
     for (const file of [...new Set(group.map(c => String(c.file)))]) {
       const here = group.filter(c => String(c.file) === file), n = isCode(file) ? linesOfFile(file) : 0
-      if (cur.length && (lines + n > maxLines || cur.length + here.length > fill)) close()
-      for (let i = 0; i < here.length; i += maxCands) {
-        if (i) close()
-        cur.push(...here.slice(i, i + maxCands))
+      const ks = new Set(keys), need = here.reduce((s, c) => s + take(c, ks), 0)
+      if (cur.length && (lines + n > maxLines || score + need > aim)) close()
+      for (const c of here) {
+        if (cur.length && score + weigh(c, keys) > cap) close()
+        score += take(c, keys); cur.push(c)
       }
       lines += n
     }
@@ -1022,7 +1042,8 @@ const PACKING = () => ({ bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, 
 // stages.cross_family names a model; a third judge per disagreement is not counted, its rate unmeasured.
 if (A.plan_only === true) {
   const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
-  const cut = batches(ceiling(BUNDLES.flatMap(u => u.code)))
+  // args.plan_candidates, where given, are batched in place of the ceiling: a round's saved candidates, re-cut.
+  const cut = batches(Array.isArray(A.plan_candidates) ? A.plan_candidates : ceiling(BUNDLES.flatMap(u => u.code)))
   // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length

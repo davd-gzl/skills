@@ -19,8 +19,14 @@ A candidate, filled:
  "mechanism": "Set stores expiry 0 for a 0 TTL, and Get evicts only when now > expiry, false for every now",
  "trigger": "Set(key, v, 0), then Get(key) after any wait",
  "verify_by": "go test ./pkg/store -run TestTTL with a 0 TTL case: expect eviction, observe none",
- "band": "Warning", "fix_kind": "code"}
+ "band": "Warning", "fix_kind": "code", "effort": 2, "shares": "store-ttl-test"}
 ```
+
+`effort` is the work `verify_by` takes: 1 a code read or a one-line test, 2 a
+targeted test, 3 a build, an integration repro or a trace across files.
+`shares` is a short key you give every candidate whose check stands on the
+same setup, the same harness, state or repro, so a judge holding several weighs them as one build;
+leave it out where a candidate shares none.
 
 ## Never
 

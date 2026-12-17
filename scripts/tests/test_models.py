@@ -98,6 +98,11 @@ class Models(unittest.TestCase):
         verifier = models.review_workspace({'verifier': {'budget_candidates_critical': 2}}, self.tmp)['verifier']
         self.assertEqual((verifier['budget_candidates_critical'], verifier['budget_candidates_target']), (5, 3))
 
+    def test_workspace_json_sets_the_judges_score_budget(self):
+        (self.tmp / 'workspace.json').write_text(json.dumps({'review_budget_score': 10, 'review_budget_score_critical': 8}))
+        verifier = models.review_workspace({'verifier': {'budget_score': None}}, self.tmp)['verifier']
+        self.assertEqual((verifier['budget_score'], verifier['budget_score_critical']), (10, 8))
+
     def test_no_models_json_is_every_step_on_the_session_model(self):
         cfg = models.load(path=self.tmp / 'absent.json')
         self.assertEqual((models.first_model('build', cfg), models.review_models({'finder': {}}, cfg)), (None, {'finder': {}}))

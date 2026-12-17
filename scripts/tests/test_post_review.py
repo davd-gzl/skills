@@ -346,11 +346,15 @@ class Disclosure(unittest.TestCase):
         self.assertIn('does not parse', out.stderr)
 
 class DisclosureHeard(unittest.TestCase):
-    """--disclosure-heard posts a round whose flagged findings went to the user, unless the post names one."""
+    """--disclosure-heard posts a round whose flagged findings went to the user, unless what it sends names one."""
     FLAG = {'candidates/f.json': '{"candidates": [{"file": "b/c.go", "line": 9, "disclosure": true}]}',
             'disclosure.json': '{"disclosures": [{"file": "b/c.go", "line": 9, "by": "judge"}]}'}
+    def heard(self, body=None, draft=None, files=None, args=(), **kw):
+        """A dry run with the flag: `body` as the Body's text above the one inline comment, or `draft` whole."""
+        draft = draft if draft is not None else ("## Body\n\n" + body + "\n\n" if body else "") + INLINE
+        return locked(draft, files=self.FLAG if files is None else files, args=('--disclosure-heard', *args), **kw)
     def test_a_draft_naming_none_of_them_posts(self):
-        out = locked(INLINE, files=self.FLAG, args=('--disclosure-heard',))
+        out = self.heard()
         self.assertEqual(out.returncode, 0, out.stderr)
     def test_without_the_flag_it_is_still_refused_and_not_told_the_flag(self):
         out = locked(INLINE, files=self.FLAG)
@@ -358,98 +362,66 @@ class DisclosureHeard(unittest.TestCase):
         self.assertIn("the round's record holds a disclosure", out.stderr)
         self.assertNotIn('--disclosure-heard', out.stderr)
     def test_the_flag_changes_nothing_where_nothing_is_flagged_or_the_repository_takes_disclosures(self):
-        self.assertEqual(locked(INLINE, files={'candidates/f.json': '{"candidates": []}'},
-                                args=('--disclosure-heard',)).returncode, 0)
-        out = locked("## a.go:1 [gh](https://x) · Warning\nThe same check is missing at b/c.go:9.\n", files=self.FLAG,
-                     args=('--disclosure-heard',), workspace='{"disclosure_in_review": ["o/r"]}')
+        self.assertEqual(self.heard(files={'candidates/f.json': '{"candidates": []}'}).returncode, 0)
+        out = self.heard(draft=INLINE + "The same check is missing at b/c.go:9.\n",
+                         workspace='{"disclosure_in_review": ["o/r"]}')
         self.assertEqual(out.returncode, 0, out.stderr)
-    def test_a_record_that_does_not_parse_is_refused_with_the_flag(self):
-        out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1,'}, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('does not parse', out.stderr)
-    def test_each_way_of_naming_the_line_is_refused(self):
+    def test_a_record_that_does_not_parse_or_a_flag_with_no_file_and_line_is_refused(self):
+        for files, why in (({'verdicts/judge.json': '[{"index": 1,'}, 'does not parse'),
+                           ({'verdicts/judge.json': '[{"index": 1, "disclosure": true}]'}, 'no file and line')):
+            out = self.heard(files=files)
+            self.assertEqual(out.returncode, 1, out.stdout)
+            self.assertIn(why, out.stderr)
+    def test_each_way_of_sending_the_line_is_refused(self):
         digest = hashlib.sha256(b'b/c.go').hexdigest()
-        for body in ("- [here](https://github.com/o/r/blob/abc1234/b/c.go?plain=1#L9)",
-                     f"- [here](https://github.com/o/r/pull/1/files#diff-{digest}R11)",
-                     "- the check at `c.go:9` is missing",
-                     "- see [here](https://github.com/o/r/blob/main/b/c.go#L12)",
-                     "```\n## SKIP x\n```\n- see https://github.com/o/r/blob/abc1234/b/c.go#L9"):
-            out = locked("## Body\n\n" + body + "\n\n" + INLINE, files=self.FLAG, args=('--disclosure-heard',))
+        cases = ("- [here](https://github.com/o/r/blob/abc1234/b/c.go?plain=1#L9)",
+                 f"- [here](https://github.com/o/r/pull/1/files#diff-{digest}R11)",
+                 "- the check at `c.go:9` is missing",
+                 "- see [here](https://github.com/o/r/blob/main/b/c.go#L12)",
+                 "- see https://github.com/o/r/blob/abc1234/b/c.go#L5C1-L20C3",
+                 "```\n## SKIP x\n```\n- see https://github.com/o/r/blob/abc1234/b/c.go#L9")
+        for body in cases:
+            out = self.heard(body)
             self.assertEqual(out.returncode, 1, body)
-            self.assertRegex(out.stderr, r'^refused, the draft posts a disclosed finding.*the draft posts b/c\.go:9')
+            self.assertIn('this run sends b/c.go:9', out.stderr)
             self.assertNotIn('--disclosure-heard', out.stderr)
-    def test_a_line_four_off_or_another_file_posts(self):
-        for body in ("- see https://github.com/o/r/blob/abc1234/b/c.go#L13", "- the check at `ab/c.go:9`"):
-            out = locked("## Body\n\n" + body + "\n\n" + INLINE, files=self.FLAG, args=('--disclosure-heard',))
-            self.assertEqual(out.returncode, 0, body + out.stderr)
-    def test_an_acknowledged_line_clears_a_near_finding_never_the_line_itself(self):
-        ack = "<!-- disclosure-heard: b/c.go:9 -->\n"
-        near = "## Body\n\n- see https://github.com/o/r/blob/abc1234/b/c.go#L11\n\n" + INLINE
-        self.assertEqual(locked(near, files=self.FLAG, args=('--disclosure-heard',)).returncode, 1)
-        out = locked(near, header=ack, files=self.FLAG, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 0, out.stderr)
-        at = "## Body\n\n- see https://github.com/o/r/blob/abc1234/b/c.go#L8-L10\n\n" + INLINE
-        out = locked(at, header=ack, files=self.FLAG, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        out = locked(near, header="<!-- disclosure-heard: b/c.go:30 -->\n", files=self.FLAG, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-    def test_a_record_path_with_a_dot_prefix_still_matches(self):
-        files = {'candidates/f.json': '{"candidates": [{"file": "./a.go", "line": 2, "disclosure": true}]}'}
-        out = locked(INLINE, files=files, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('the draft posts ./a.go:2', out.stderr)
-    def test_the_verdict_line_is_checked(self):
-        out = locked(INLINE, header="Verdict: COMMENT. See https://github.com/o/r/blob/abc1234/b/c.go#L9\n",
-                     files=self.FLAG, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-    def test_a_section_only_holds_back_is_not_checked(self):
-        draft = INLINE + "\n## b/c.go:9 [gh](https://x) · Warning\nHeld back.\n"
-        out = locked(draft, files=self.FLAG, args=('--disclosure-heard', '--only', 'a.go:1'))
-        self.assertEqual(out.returncode, 0, out.stderr)
-        out = locked(draft, files=self.FLAG, args=('--disclosure-heard', '--band', 'Warning'))
-        self.assertEqual(out.returncode, 1, out.stdout)
-    def test_inline_text_column_links_and_extensionless_files_are_checked(self):
-        for draft in (INLINE + "The same check is missing at b/c.go:9.\n",
-                      "## Body\n\n- see https://github.com/o/r/blob/abc1234/b/c.go#L5C1-L20C3\n\n" + INLINE):
-            out = locked(draft, files=self.FLAG, args=('--disclosure-heard',))
-            self.assertEqual(out.returncode, 1, draft)
-        out = locked("## Body\n\n- see https://github.com/o/r/blob/abc1234/b/c.go#L8C1-L10C3\n\n" + INLINE,
-                     header="<!-- disclosure-heard: b/c.go:9 -->\n", files=self.FLAG, args=('--disclosure-heard',))
+        out = self.heard(draft=INLINE + "The same check is missing at b/c.go:9.\n")
         self.assertEqual(out.returncode, 1, out.stdout)
         files = {'candidates/f.json': '{"candidates": [{"file": "Makefile", "line": 9, "disclosure": true}]}'}
-        out = locked("## Body\n\n- the rule at `Makefile:9` is wrong\n\n" + INLINE, files=files,
-                     args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-    def test_link_preface_and_words_are_checked(self):
-        for extra in (('--link', 'x=https://github.com/o/r/blob/abc1234/b/c.go#L9'), ('--words', 'see b/c.go:9')):
-            out = locked(INLINE, files=self.FLAG, args=('--disclosure-heard', '--as-ai', *extra))
-            self.assertIn('the draft posts b/c.go:9', out.stderr, extra)
-    def test_an_acknowledgement_inside_a_section_or_by_suffix_clears_nothing(self):
-        near = "## Body\n\n<!-- disclosure-heard: b/c.go:9 -->\n- see https://github.com/o/r/blob/abc1234/b/c.go#L11\n\n" + INLINE
-        self.assertEqual(locked(near, files=self.FLAG, args=('--disclosure-heard',)).returncode, 1)
-        near = "## Body\n\n- see https://github.com/o/r/blob/abc1234/b/c.go#L11\n\n" + INLINE
-        self.assertEqual(locked(near, header="<!-- disclosure-heard: c.go:9 -->\n", files=self.FLAG,
-                                args=('--disclosure-heard',)).returncode, 1)
-    def test_a_section_header_at_the_flagged_line_is_refused(self):
-        out = locked("## b/c.go:8-10 [gh](https://x) · Warning\nThe line is wrong.\n", files=self.FLAG,
-                     args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('the draft posts b/c.go:9', out.stderr)
-    def test_a_body_link_to_the_flagged_line_is_refused(self):
-        body = "## Body\n\n- see [here](https://github.com/o/r/blob/abc1234/b/c.go#L7-L12).\n\n" + INLINE
-        out = locked(body, files=self.FLAG, args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('the draft posts b/c.go:9', out.stderr)
-    def test_a_skip_section_or_another_line_posts(self):
-        draft = ("## Body\n\n- see [here](https://github.com/o/r/blob/abc1234/b/c.go#L30).\n\n" + INLINE
-                 + "\n## SKIP b/c.go:9 [gh](https://x) · Warning\nHeld.\n")
-        out = locked(draft, files=self.FLAG, args=('--disclosure-heard',))
+        self.assertEqual(self.heard("- the rule at `Makefile:9` is wrong", files=files).returncode, 1)
+    def test_an_inline_anchor_near_or_at_the_flagged_line_is_refused(self):
+        for f, n in (('a.go', 1), ('a.go', 3), ('./a.go', 1)):
+            files = {'candidates/f.json': f'{{"candidates": [{{"file": "{f}", "line": {n}, "disclosure": true}}]}}'}
+            out = self.heard(files=files)
+            self.assertEqual(out.returncode, 1, f)
+            self.assertIn(f'this run sends {f}:{n}', out.stderr)
+    def test_a_line_four_off_another_file_or_a_skip_section_posts(self):
+        for body in ("- see https://github.com/o/r/blob/abc1234/b/c.go#L13", "- the check at `ab/c.go:9`"):
+            out = self.heard(body)
+            self.assertEqual(out.returncode, 0, body + out.stderr)
+        out = self.heard(draft=INLINE + "\n## SKIP b/c.go:9 [gh](https://x) · Warning\nHeld.\n")
         self.assertEqual(out.returncode, 0, out.stderr)
-    def test_a_flag_with_no_file_and_line_is_refused(self):
-        out = locked(INLINE, files={'verdicts/judge.json': '[{"index": 1, "disclosure": true}]'},
-                     args=('--disclosure-heard',))
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn('no file and line', out.stderr)
+    def test_an_acknowledged_line_clears_a_near_finding_never_the_line_itself(self):
+        ack, near = "<!-- disclosure-heard: b/c.go:9 -->\n", "- see https://github.com/o/r/blob/abc1234/b/c.go#L11"
+        self.assertEqual(self.heard(near).returncode, 1)
+        out = self.heard(near, header=ack)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for body, header in (("- see https://github.com/o/r/blob/abc1234/b/c.go#L8C1-L10C3", ack),
+                             (near, "<!-- disclosure-heard: b/c.go:30 -->\n"),
+                             (near, "<!-- disclosure-heard: c.go:9 -->\n"),
+                             ("<!-- disclosure-heard: b/c.go:9 -->\n" + near, '')):
+            self.assertEqual(self.heard(body, header=header).returncode, 1, body + header)
+    def test_only_what_the_run_sends_is_checked(self):
+        held = INLINE + "\n## b/c.go:9 [gh](https://x) · Warning\nHeld back, at b/c.go:9.\n"
+        out = self.heard(draft=held, args=('--only', 'a.go:1'))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        link = ('--link', 'x=https://github.com/o/r/blob/abc1234/b/c.go#L9')
+        out = self.heard(args=link)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for extra in (link, ('--words', 'see b/c.go:9')):
+            out = self.heard(args=('--as-ai', *extra), header="Model: m high\nCommit: abc1234\n",
+                             workspace='{"skills_repo": "o/skills"}')
+            self.assertIn('this run sends b/c.go:9', out.stderr, extra)
 
 class HeadCheck(unittest.TestCase):
     """A pull request whose head moved since the round read it posts nothing; the forge's head here is abc1234."""

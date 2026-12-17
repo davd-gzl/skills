@@ -190,6 +190,17 @@ def review_workspace(review, root):
     return review
 
 
+def cross_family_words(review, twins, second_judge):
+    """The review pipeline's config with stages.cross_family kept only on the user's word: twins, the `mistral` word and
+    --cross-family, keeps it for each finder's twin; second_judge, the `second-judge` word and --second-judge, keeps it
+    and sets its second_judge, for a second judge on each critical batch. Without either it goes."""
+    if not (twins or second_judge):
+        review.pop('cross_family', None)
+    elif second_judge and isinstance(review.get('cross_family'), dict):
+        review['cross_family']['second_judge'] = True
+    return review
+
+
 def main(argv):
     if argv[:1] == ['review-default'] and len(argv) == 2:
         try:

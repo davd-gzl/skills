@@ -1,9 +1,9 @@
 ---
-description: One review round on a target; quick is lean wide, lean, normal or full sets the scope, medium, high or xhigh the effort, tight, standard or wide the focus width, mistral adds a twin of each finder over a bundle and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
-argument-hint: "[--profile <name>] [--guarantees <json>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide|light|heavy] [mistral] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
+description: One review round on a target; quick is lean wide, lean, normal or full sets the scope, medium, high or xhigh the effort, tight, standard or wide the focus width, mistral adds a twin of each finder over a bundle, second-judge those twins and a second judge on hot batches, ai posts the draft, and all, plan, branch, public or set change what runs
+argument-hint: "[--profile <name>] [--guarantees <json>] [quick] [lean|normal|full] [medium|high|xhigh] [tight|standard|wide|light|heavy] [mistral|second-judge] [ai] [all|plan|branch|public|set <stage> <key> <value>] <target>"
 disable-model-invocation: true
 ---
-On a pull request, run `./scripts/review-start.sh $ARGUMENTS` in the background, adding `--model <session model>` where the consumer's `models.json` names no `orchestrator` task. At its `:: review plan ready` line, show the stage table, the finder table and the projected cost while the round runs on; on its exit, act per the list below, and answer a question on the round from its `overview.md` and `claims.md`. Its exits:
+On a pull request, run `./scripts/review-start.sh $ARGUMENTS` detached from the session, as `setsid nohup ... > <file> 2>&1 &` per *The orchestrator agent* in `skills/review.md`, adding `--model <session model>` where the consumer's `models.json` names no `orchestrator` task. At its `:: review plan ready` line, show the stage table, the finder table and the projected cost while the round runs on; on its exit, act per the list below, and answer a question on the round from its `overview.md` and `claims.md`. Its exits:
 
 - 0 under `plan`: show what it printed; nothing is left to run.
 - 0 where the round directory holds `disclosure.json`: show the report to the user and commit nothing, per *Disclosures and older defects* in `skills/review.md`.
@@ -21,7 +21,8 @@ A post or a push waits for its word, the post through `./scripts/post-review.sh 
 - `--guarantees <json>`: the guarantees the finders own, per *Sizing* in `skills/review.md`.
 - `quick`: an alias of `lean wide`.
 - `medium`, `high` or `xhigh`: the effort every finder runs at, `high` unless named, passed as `--effort`.
-- `mistral`: a twin of each finder over a bundle and a second judge on every hot batch, on the consumer's `review_cross_family` task, passed as `--second-judge`; without it no stage runs on that task.
+- `mistral`: a twin of each finder over a bundle, on the consumer's `review_cross_family` task, passed as `--cross-family`; without it or `second-judge` no stage runs on that task.
+- `second-judge`: the twins of `mistral` and a second judge on every hot batch, on the same task, passed as `--second-judge`.
 - `tight`, `standard` or `wide`: the focus width, how much code one finder reads, `standard` unless named; `heavy` and `light` select `tight` and `wide`.
 - `ai`: once the round finishes, post its draft as `/ws:post ai` does, pushing nothing, nothing asked on the way, however many turns the user typed since, per `skills/consent.md`; a target the user authored still gets a draft, and a missing catalog runs on its proposed draft. A rule's hold, an unsure read or a disclosure, still holds the post and goes to the user, but a disclosure on a repository the consumer's `disclosure_in_review` lists, which the draft carries per *Disclosures and older defects* in `skills/review.md`.
 - `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.

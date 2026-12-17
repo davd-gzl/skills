@@ -29,8 +29,9 @@ export const meta = {
 //   test_candidates   ./scripts/test-check's candidates over a Go change's own tests, numbered from 8001, judged alike
 //   free_mb, disk_retry, rules_dir, skills
 //   stages          scripts/workflows/review-pipeline.json, the models.json review_<stage> tasks laid over it, review_cross_family
-//                   as stages.cross_family, which setup keeps only on --second-judge: the model of each finder's twin
-//                   and of each critical batch's second judge
+//                   as stages.cross_family, which setup keeps only on --cross-family or --second-judge: the model of
+//                   each finder's twin, and, where --second-judge sets stages.cross_family.second_judge, of each
+//                   critical batch's second judge
 //   plan_only       true: cut the bundles, pack the finders, return them with their table and stop, launching no finder: the
 //                   plan of step 6 of The round in skills/review.md
 //   description_file the pull request's description and its linked issue, written by the master: the judges and the
@@ -808,7 +809,8 @@ const LIVE = Symbol.for('run-local.live')
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
   const why = e => String((e && e.message) || e).slice(0, 120)
   const ask = retry => {
-    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
+    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS,
+      answer_file: `${A.round_dir}/verdicts/${name}.json`, ...stageOpts('verifier'), ...opts }))
     return call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
       .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
   }
@@ -865,13 +867,15 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
-// A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model, which setup keeps
-// only on --second-judge, a second judge on it judges every critical batch of a change with code beside the first, and
-// every batch of a pass under the critical preset, blind to its verdicts. A verdict
+// A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model and sets
+// second_judge, which setup does only on --second-judge, a second judge on it judges every critical batch of a change
+// with code beside the first, and every batch of a pass under the critical preset, blind to its verdicts. A twin finder
+// alone, on --cross-family, brings no second judge. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const SECOND_ON = critical => !!XF && !NO_CODE && (!!critical || A.preset === 'critical')
+const SECOND_ON = critical => !!XF && ((A.stages || {}).cross_family || {}).second_judge === true && !NO_CODE
+  && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The other judge’s verdict is withheld.'

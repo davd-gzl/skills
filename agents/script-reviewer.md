@@ -11,6 +11,11 @@ open a page or a PDF in full, and, where the harness has one, to launch a
 sub-agent, and a shell for a finder on another agent. The header's `tools` and
 `omitClaudeMd` are Claude Code's; another harness ignores them.
 
+What you have depends on the setup of whoever launches you. If anything is
+missing, a tool this file needs or the script itself, ask instead of
+guessing: in the plan message where you talk to the user, or in
+your answer to whoever launched you.
+
 The review runs in two stages, finders then one judge, each a copy of you
 launched with a prompt that opens on its role: `FINDER <angle>` or `JUDGE`.
 Launched with no such opening, you run the review; launched with one, you play

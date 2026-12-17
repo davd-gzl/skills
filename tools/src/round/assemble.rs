@@ -80,6 +80,8 @@ struct Verdict {
     judges: (usize, usize),
     /// Whether it, anything nested in it, or another verdict or candidate on its index discloses.
     disclosure: bool,
+    /// Whether it is the PLAUSIBLE two judges' unsettled split ships, a state no judge wrote.
+    split: bool,
 }
 
 /// One row of the Candidates table, a verdict joined to its candidate or a candidate no
@@ -112,6 +114,8 @@ pub struct Row {
     /// Whether a verdict or a candidate the row joins carries `"disclosure": true`, which the draft
     /// posts only once CONFIRMED.
     pub disclosure: bool,
+    /// Whether its PLAUSIBLE is two judges' unsettled split rather than a judge's own verdict.
+    pub split: bool,
 }
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
@@ -372,6 +376,7 @@ fn raw_verdicts(files: &[(String, Value)]) -> Vec<Verdict> {
                 source: path.clone(),
                 judges: (1, 1),
                 disclosure: discloses(v),
+                split: false,
             };
             if verdict.file.is_empty() {
                 eprintln!("warning: {path}: a verdict names no file, so it is skipped");
@@ -483,6 +488,7 @@ fn latest(raw: Vec<Verdict>) -> Vec<Verdict> {
             .trim_start()
             .to_string(),
             state: "PLAUSIBLE".to_string(),
+            split: true,
             ..first
         };
     }
@@ -671,6 +677,7 @@ fn rows(
             },
             found_by: cand.map(|c| c.found_by.clone()).unwrap_or_default(),
             disclosure: v.disclosure || cand.is_some_and(|c| c.disclosure),
+            split: v.split,
         });
     }
     for (i, c) in cands.iter().enumerate() {
@@ -717,6 +724,7 @@ fn rows(
             downgraded: String::new(),
             found_by: c.found_by.clone(),
             disclosure: c.disclosure,
+            split: false,
         });
     }
     number_rows(&mut out);
@@ -761,6 +769,7 @@ fn orphans(unused: &[Verdict], kept: &[Verdict], cands: &[Candidate], tiers: &Ha
             held: String::new(),
             downgraded: String::new(),
             disclosure: v.disclosure,
+            split: false,
         });
     }
     out
@@ -1016,7 +1025,9 @@ fn block_skips(block: &[&Row]) -> bool {
 fn skip_reason(row: &Row) -> &str {
     if !row.held.is_empty() {
         &row.held
-    } else if matches!(row.state.as_str(), "PLAUSIBLE" | "UNVERIFIED") {
+    } else if row.state == "UNVERIFIED" || (row.state == "PLAUSIBLE" && (row.unrun || row.split)) {
+        // A judge's own PLAUSIBLE posts, its fold naming it, per skills/review-comment.md; one no
+        // judge ran, or two judges split on, carries no judge's reading to post.
         "the check is still needed to settle this finding"
     } else if pending_comparison(row).is_some() {
         "the head and base comparison is incomplete"
@@ -2103,7 +2114,7 @@ mod tests {
             round.join("verdicts/nits-1.json"),
             r#"{"verdicts": [
                 {"index": 2, "state": "REFUTED", "band": "Nit", "file": "pkg/a.go", "line": 30, "tldr": "shadowing", "details": "", "evidence": "grep shows one binding", "repro_path": "", "base_behaves_the_same": true, "refuted_by": "a.go:30 declares ttl once"},
-                {"index": 3, "state": "PLAUSIBLE", "band": "Nit", "file": "pkg/b.go", "line": 60, "tldr": "unchecked error", "details": "", "evidence": "the read could not settle it", "repro_path": "", "base_behaves_the_same": true, "refuted_by": ""}
+                {"index": 3, "state": "UNVERIFIED", "band": "Nit", "file": "pkg/b.go", "line": 60, "tldr": "unchecked error", "details": "", "evidence": "the read could not settle it", "repro_path": "", "base_behaves_the_same": true, "refuted_by": ""}
               ]}"#,
         )
         .unwrap();
@@ -2271,6 +2282,8 @@ mod tests {
     #[test]
     fn an_own_pull_request_with_a_plausible_row_exits_one() {
         let (round, _) = fixture("own-pr");
+        let nits = round.join("verdicts/nits-1.json");
+        fs::write(&nits, fs::read_to_string(&nits).unwrap().replace(r#""state": "UNVERIFIED""#, r#""state": "PLAUSIBLE""#)).unwrap();
         let (code, _, _) = run_on(&round, &[]);
         assert_eq!(code, 0);
         let (code, claims, _) = run_on(&round, &["--own-pr", "yes"]);
@@ -2317,7 +2330,7 @@ mod tests {
             claims.contains("| [`a.go:12`](https://forge/o/r/blob/012345678/pkg/a.go#L12) | 1 | Warning | CONFIRMED | differs | [posted](https://forge/c/1) |\n"),
             "{claims}"
         );
-        assert!(claims.contains("| 3 | Nit | PLAUSIBLE | same | SKIP |\n"), "{claims}");
+        assert!(claims.contains("| 3 | Nit | UNVERIFIED | same | SKIP |\n"), "{claims}");
         assert!(claims.contains("| Nit | UNVERIFIED |  | not in the draft |\n"), "a row the draft lacks is named: {claims}");
         assert!(claims.contains("### 1 · Warning · CONFIRMED · `pkg/a.go:12`\n\nA zero TTL never expires\n"), "{claims}");
         assert!(!claims.contains("old.go:1") && !claims.contains("## Candidates"), "the old table is replaced: {claims}");
@@ -2340,7 +2353,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plausible_nit_ships_skip_and_the_moved_line_stays_the_verdicts() {
+    fn an_unverified_nit_ships_skip_and_a_judges_plausible_one_posts() {
         let (round, _) = fixture("skip");
         let (_, _, findings) = run_on(&round, &["--url", "https://x/blob/abc"]);
         assert!(
@@ -2351,6 +2364,11 @@ mod tests {
             findings.contains("3 findings under 3 anchors, of which 1 to post, 2 SKIP; 1 refuted kept out"),
             "{findings}"
         );
+        let nits = round.join("verdicts/nits-1.json");
+        fs::write(&nits, fs::read_to_string(&nits).unwrap().replace(r#""state": "UNVERIFIED""#, r#""state": "PLAUSIBLE""#)).unwrap();
+        let (_, _, findings) = run_on(&round, &["--url", "https://x/blob/abc"]);
+        assert!(findings.contains("\n## pkg/b.go:60 [gh](https://x/blob/abc/pkg/b.go#L60) · Nit\nState: PLAUSIBLE"), "{findings}");
+        assert!(findings.contains("of which 2 to post, 1 SKIP"), "{findings}");
     }
 
     #[test]
@@ -2871,6 +2889,7 @@ mod tests {
             downgraded: String::new(),
             found_by: String::new(),
             disclosure: false,
+            split: false,
         };
         let nit = row(1, "Nit", "pkg/a.go", "CONFIRMED", Some(false));
         let refuted = row(2, "Warning", "pkg/a.go", "REFUTED", Some(false));

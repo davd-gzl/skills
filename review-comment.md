@@ -93,7 +93,7 @@ as the comment folds name it. `post ai` folds this section under the marker.
 
 ### General rules
 
-- A PLAUSIBLE finding stays `SKIP` with its pending check.
+- A judge's own PLAUSIBLE finding posts marked as one; one no judge ran, or two judges split on, stays `SKIP`, as `round assemble` writes it. Its inline comment's fold carries `PLAUSIBLE: <model>`, and the line of each judge that left it so says what its read showed, the check that would settle it and why that check did not run here: `- Opus 5.5: the guard skips the owner check on this path; not run, since it needs Docker as root`. A Body bullet on one names that check and what it would settle, per *Body rules*, never why it did not run. `scripts/post-review.sh` refuses an inline comment on a PLAUSIBLE row whose fold carries no `PLAUSIBLE:`.
 - Where a PLAUSIBLE finding matters to the conclusion, the summary states what its check would establish.
 - Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
 - `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.

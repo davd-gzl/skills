@@ -11,7 +11,7 @@ here: a finding that changes what the author does and lives only in `claims.md`
 has not been reported. Where the two disagree on wording, the comment wins and
 `claims.md` follows it.
 
-Draft in the round directory beside `claims.md`. Visible prose follows *Posted comments* in `skills/writing-style.md`. A `## SKIP <path>:<line>` header marks a finding that never goes out, whatever the round decides; never delete a dropped comment, since the marker survives regeneration. Which of the rest go out this time is chosen at posting, by band or by anchor, per *Posting*, so a round posting the Warnings alone writes no marker for what it holds.
+Draft in the round directory beside `claims.md`. `round assemble` writes the mechanical lines from the round's records, the `Status:` line, *Finder and judge summary*, each finding's fold and a security fix's Nits fold, on a skeleton where no draft exists, and rewrites them on every run, keeping every other line; the drafter writes the sentences. Visible prose follows *Posted comments* in `skills/writing-style.md`. A `## SKIP <path>:<line>` header marks a finding that never goes out, whatever the round decides; never delete a dropped comment, since the marker survives regeneration. Which of the rest go out this time is chosen at posting, by band or by anchor, per *Posting*, so a round posting the Warnings alone writes no marker for what it holds.
 
 A target with no PR, a branch or a repository-level failure, gets a GitHub issue draft in the same filename: `Target:` and `Event: ISSUE` in place of the PR header, then `## Title`, `## Body`, and the anchored `## <path>:<line>` sections posting as plain headers inside the body. Each section still runs 1-3 sentences and closes with fixed-on-branch or left-out and why, in place of the `**Proposed fix:**` line. Post with `gh issue create -R <repo> --title ... --body-file ...` once `skills/consent.md` lets it go up.
 
@@ -26,6 +26,7 @@ Format:
 
 ```markdown
 # Review: [#<number>](https://github.com/<repo>/pull/<number>)
+Status: <state>, no review from <login> at <short-sha>
 Event: APPROVE | REQUEST_CHANGES | COMMENT
 Verdict: APPROVE | REQUEST CHANGES | COMMENT | CLOSE, then one sentence naming the open concerns
 Model: <model> · <effort> effort
@@ -40,9 +41,9 @@ Round: <n>. <the round note, re-review rounds only>
 <The summary, per *Body rules*, then one-sentence bullets for unanchored findings only, and on a security fix the Nits fold last.>
 
 ## <path>:<line> · <Band>
-> <details><summary><Band>[ - <origin>] · CONFIRMED: <judge model>, <judge model></summary>
+> <details><summary><Band>[ - <origin>] · CONFIRMED: <judge model> (<how>), <judge model> (<how>)</summary>
 >
-> - <judge model>: <what its run showed, with its number where the run gave one>
+> - <judge model> (<how>): <what its run showed, with its number where the run gave one>
 >
 > </details>
 
@@ -59,13 +60,12 @@ Round: <n>. <the round note, re-review rounds only>
 ### Finder and judge summary
 
 A round that ran finders and judges carries `### Finders and judges` between
-the header and `## Body`, from the round's saved records, one part per round
-opening `**Round <n>, at <sha>**`: a finder table, a row per finder with its
-assignment, its angles and its candidate count linked to its report; a topic
-table numbering each scope a judge checked, `| # | Topic |`; and a judge
-table, `| # | Judge | Result |`, a row per judge run under its topic's
-number, its result linked to its verdicts. Each judge is named by its model,
-as the comment folds name it. `post ai` folds this section under the marker.
+the header and `## Body`, which `round assemble` writes from the round's
+records under `**Round <n>, at <sha>**`: a finder table, a row per finder and
+the reflector with its candidate count linked to its report, and a judge
+table, a row per judge run with its result linked to its verdicts. Each stage
+is named by its model, as the comment folds name it, and one that died says
+so, `none: it exited 1`. `post ai` folds this section under the marker.
 
 ### Body rules
 
@@ -75,7 +75,7 @@ as the comment folds name it. `post ai` folds this section under the marker.
 - Every demonstrative in a finding naming an edit points at its anchor. This timer, this map, this call carrying a link somewhere else is the tell: the sentence wanted a second anchor.
 - **Never pin a line the finding does not want changed.** Anchor a finding naming an edit on the line that gets edited. Where that line sits outside the diff the finding has no anchor at all, and it goes in the Body as a bullet carrying its own links, never on the nearest changed line.
 - The Body gives the author the consequence, the conditions and the evidence needed to act. Keep judge, sandbox and retry logistics in `claims.md` or the retro. If a check could not run and the missing result affects the conclusion, name the missing check and what it would settle.
-- On a security fix, an advisory or an embargoed repository, post inline only what changes behaviour, the fix's coverage or the verdict. **Every CONFIRMED Nit there, and every PLAUSIBLE one written as *General rules* asks, whatever it changes, posts as one bullet in a single `<details><summary>Nits (<n>)</summary>` fold, last in the Body**: one sentence each, opening on `Related:` where the merge base shows it, then on its `path:line` link. Its section stays as `## SKIP`, `Not posted: in the Nits fold.`, so its marker survives regeneration. A CONFIRMED `Test` finding on a test's wording, a comment, a count or a name goes in the fold too; a Nit held as unverified, already raised, split between judges or on the changelog keeps its `SKIP` section alone, and any other finding that changes none of the three ships `SKIP`. A Missing test there counts as coverage only where the mutation it catches reopens the bound the fix closes; one pinning a boundary no deployment reaches, a size its application caps far below, ships `SKIP` too, with the cap and its command on the `Not posted:` line.
+- On a security fix, an advisory or an embargoed repository, post inline only what changes behaviour, the fix's coverage or the verdict. **Every CONFIRMED Nit there, and every PLAUSIBLE one written as *General rules* asks, whatever it changes, posts as one bullet in a single `<details><summary>Nits (<n>)</summary>` fold, last in the Body**: one sentence each, opening on `Related:` where the merge base shows it, then on its `path:line` link. Its section stays as `## SKIP`, `Not posted: in the Nits fold.`, so its marker survives regeneration, and `round assemble` writes the fold from those sections, marking each CONFIRMED Nit so on a round run with `--critical-path`. A CONFIRMED `Test` finding on a test's wording, a comment, a count or a name goes in the fold too; a Nit held as unverified, already raised, split between judges or on the changelog keeps its `SKIP` section alone, and any other finding that changes none of the three ships `SKIP`. A Missing test there counts as coverage only where the mutation it catches reopens the bound the fix closes; one pinning a boundary no deployment reaches, a size its application caps far below, ships `SKIP` too, with the cap and its command on the `Not posted:` line.
 - Post every finding the author should act on, and open with the one that changes what they do next. An action is a fix, a decision or an answer, and severity never gates it: a Nit naming a concrete problem gets its own section, except on a security fix, per the rule above. Never drop a real finding to make the review shorter; shorten the finding instead.
 - **Every finding gets a section here, and the ones that will not go out get `SKIP`.** Draft each skipped finding as `## SKIP <path>:<line>` with the text a posted section would carry, closed by one line, `Not posted: <reason>`, as its own paragraph with a blank line above it, so un-SKIPping is the whole decision. `SKIP` covers what needs no action from the author, a check CI already reports, a cosmetic nit no enabled linter enforces, and a finding about a code comment's own wording. Every finding about the changelog ships `SKIP` too, a missing or misplaced entry included, and never becomes a Body bullet.
 - **A Critical or a Warning whose line sits outside the diff is never skipped as the same defect as one the diff holds.** Post both: the one in the diff anchored there, the one outside it a Body bullet carrying its own link, opening per *Building each inline comment*: `Related` only where the merge base shows the same symptom.
@@ -93,7 +93,7 @@ as the comment folds name it. `post ai` folds this section under the marker.
 
 ### General rules
 
-- PLAUSIBLE is a judge's reading, never a finder's: a finding no judge reached is UNVERIFIED. A judge's own PLAUSIBLE finding posts marked as one; one two judges split on stays `SKIP`, as `round assemble` writes it. Its inline comment's fold carries `PLAUSIBLE: <model>`, and the line of each judge that left it so says what its read showed, the check that would settle it and why that check did not run here: `- Opus 5.5: the guard skips the owner check on this path; not run, since it needs Docker as root`. A Body bullet on one names that check and what it would settle, per *Body rules*, never why it did not run. `scripts/post-review.sh` refuses an inline comment on a PLAUSIBLE row whose fold carries no `PLAUSIBLE:`.
+- PLAUSIBLE is a judge's reading, never a finder's: a finding no judge reached is UNVERIFIED. A judge's own PLAUSIBLE finding posts marked as one; one two judges split on stays `SKIP`, as `round assemble` writes it. Its inline comment's fold carries `PLAUSIBLE: <model>`, and the line of each judge that left it so says what its read showed, the check that would settle it and why that check did not run here: `- Opus 5.5 (read): the guard skips the owner check on this path; not run, since it needs Docker as root`. A Body bullet on one names that check and what it would settle, per *Body rules*, never why it did not run. `scripts/post-review.sh` refuses an inline comment on a PLAUSIBLE row whose fold carries no `PLAUSIBLE:`.
 - Where a PLAUSIBLE finding matters to the conclusion, the summary states what its check would establish.
 - Minimal bold. Every file renders in GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
 - `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. It is a default, not a lock: the user may post a lighter event than the verdict, and then the `Verdict:` line keeps the judgement while `Event:` records what went out. The `Event:` line carries it; the Body states it only in its opening summary.
@@ -108,10 +108,10 @@ as the comment folds name it. `post ai` folds this section under the marker.
 ### Building each inline comment
 
 1. Anchor. One `## <path>:<line>` section per finding, every severity; ranges `## <path>:<start>-<end>`. Line numbers reference the head commit, side RIGHT. Read those exact lines first, and anchor on the shortest run that shows the code the claim is about: GitHub prints the anchor and a few lines above it, so a `func` line shows its doc comment and none of its body, and a whole block pushes the diff off the screen. Pick the switch, the guard or the list the sentence is about, and stop there.
-2. Opener. **An inline comment opens on one folded header, the same shape on every comment, and its first sentence on the defect with no prefix**: `> <details><summary>Warning - Related · CONFIRMED: Opus 5.5, Mistral Large 4</summary>`, then one blockquoted line per judge, `> - <model>: <what its run showed>`, with its number where the run gave one, in the summary's order, then `> </details>`. The fold is the one place a comment names its judges and their results; every other verification pin stays in `claims.md`.
+2. Opener. **An inline comment opens on one folded header, the same shape on every comment, and its first sentence on the defect with no prefix**: `> <details><summary>Warning - Related · CONFIRMED: Opus 5.5 (e2e), Mistral Large 4 (unit test)</summary>`, then one blockquoted line per judge, `> - <model> (<how>): <what its run showed>`, with its number where the run gave one, in the summary's order, then `> </details>`. `<how>` is the check the verdict's `how` names, end-to-end written `e2e`. `round assemble` writes the fold with each judge's own line, which the drafter may reword. The fold is the one place a comment names its judges and their results; every other verification pin stays in `claims.md`.
    - The band comes first, every band shown, a Warning's included: `Critical`, `Warning`, `Suggestion`, `Nit`, `Refactor`, `Missing test`, or `Test` for a finding proposing an edit to test code, since a change confined to tests carries no production risk.
-   - **The origin follows the band after ` - `: `Related` for a finding on code the diff did not introduce, whose symptom the merge base already shows**, and nothing, the ` - ` dropped with it, for a finding the branch introduced: `Nit · CONFIRMED: Opus 5.5, Mistral Large 4`. A symptom the merge base lacks is the branch's own, whatever file holds the line to edit, and the first clause says what the branch now does.
-   - The verdicts follow after ` · `: `CONFIRMED: <models>` where the judges agree, and where they differ, each verdict with its models, `CONFIRMED: Opus 5.5 · PLAUSIBLE: Mistral Large 4`, then, where a model settled it, `Settled by <model>: <verdict>`: `Warning - Related · CONFIRMED: Opus 5.5 · REFUTED: Mistral Large 4 · Settled by GPT-6.2 Sol: CONFIRMED`, the settling model's bullet answering the refuting judge's argument. Each name is the model its record names, never the harness that ran it: `GPT-6.2 Sol`, never `Codex`.
+   - **The origin follows the band after ` - `: `Related` for a finding on code the diff did not introduce, whose symptom the merge base already shows**, and nothing, the ` - ` dropped with it, for a finding the branch introduced: `Nit · CONFIRMED: Opus 5.5 (read), Mistral Large 4 (read)`. A symptom the merge base lacks is the branch's own, whatever file holds the line to edit, and the first clause says what the branch now does.
+   - The verdicts follow after ` · `: `CONFIRMED: <models>` where the judges agree, and where they differ, each verdict with its models, `CONFIRMED: Opus 5.5 (e2e) · PLAUSIBLE: Mistral Large 4 (read)`, then, where a model settled it, `Settled by <model> (<how>): <verdict>`: `Warning - Related · CONFIRMED: Opus 5.5 (e2e) · REFUTED: Mistral Large 4 (unit test) · Settled by GPT-6.2 Sol (e2e): CONFIRMED`, the settling model's bullet answering the refuting judge's argument. Each name is the model its record names, never the harness that ran it: `GPT-6.2 Sol`, never `Codex`.
    - A bullet in a security fix's Nits fold opens as *Body rules* says there. Any other Body bullet carries no fold and opens on its band and origin as words: `Critical:`, `Nit:`, `Suggestion:`, `Refactor:` or `Missing test:`, a Warning with none, `Related:` in front for a finding the merge base shows, `Related critical:` or `Related suggestion:` with a band, and `Test:` for an edit to test code.
    - **The first clause names what the highlighted line does**, the `true` argument, the `init()`, the parameter, before any function the line does not show. A missing-test finding's first clause names the uncovered scenario. No bracketed priority tags.
 3. Sentences. One visible sentence, two only when the second carries a fact the first does not; code blocks, `<details>` and the `Proposed fix:` line do not count; no headers, and no bold but the `Proposed fix:` label. Order: gap and stake, evidence, then the `Proposed fix:` line where one goes. Over one: cut evidence, never the gap. What ships is the defect, the anchor and the repro: the reasoning, the prototyping cost and the verification pins stay in `claims.md`.
@@ -151,11 +151,7 @@ after it.
 
 ### Rounds & regeneration
 
-- Before offering a draft to the user, measure its target and offer the live ones alone. Merged, closed, or already carrying a review from this reviewer means the draft is a record rather than a pending action. Write the answer into the draft's `Status:` line in the same turn.
-  ```bash
-  gh api repos/<repo>/pulls/<n> --jq '"\(.state) \(.merged)"'
-  gh api --paginate repos/<repo>/pulls/<n>/reviews --jq '.[]|select(.user.login=="<login>")|.state'
-  ```
+- Before offering a draft to the user, measure its target and offer the live ones alone. Merged, closed, or already carrying a review from this reviewer means the draft is a record rather than a pending action. `round assemble --pr <owner/repo>#<n>` writes the answer into the draft's `Status:` line.
 - Open every full re-review round with a `Round:` line in the draft's header: `Round <n>.`, how the head moved, what changed, which prior findings and `SKIP` sections were resolved or carried.
 - **A second pass over a head whose review is already posted writes its own draft**, `comment_<model>-take2.md` beside the first, and the posted file goes back byte-for-byte to what went out.
 - Port carried findings verbatim; change only shas, repro URLs, and stale anchors. No round-relative phrasing.

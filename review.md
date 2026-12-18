@@ -303,7 +303,8 @@ when no runner is active.
 
 Run the `round assemble` command the run returned, which carries
 `--evidence yes`, and `--combined yes` where `args.combined` is set. It writes
-`claims.md`, its `Verdict:` line and `findings.md`.
+`claims.md`, its `Verdict:` line, `findings.md` and the mechanical lines of
+`comment_<model>.md`, per *The draft*.
 
 | Exit | Action |
 | --- | --- |
@@ -320,8 +321,10 @@ Run the `round assemble` command the run returned, which carries
 
 ## The draft
 
-The master writes the draft from `findings.md`, per `skills/review-comment.md`
-and `skills/writing-style.md`, each read whole before its first line.
+`round assemble` writes the draft's skeleton, or rewrites the mechanical lines
+of the draft already there; the master writes its sentences from `findings.md`,
+per `skills/review-comment.md` and `skills/writing-style.md`, each read whole
+before its first line.
 
 - Read `args.project_rules.master` first where setup wrote it: the project's own draft notes.
 - Each finding carries its evidence in one line, from its `Observed:` line in `claims.md`, and findings rank by that evidence within each band, so a reader sees `confirmed by an end-to-end run` apart from `confirmed by a unit test`.

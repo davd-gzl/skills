@@ -56,7 +56,7 @@ targets wrap this per *Several targets* in `review/modes.md`.
 12. Write the draft and `overview.md`, per *The draft*.
 13. Run the *Final check* of `skills/review-comment.md`, then the `skills/writing-style.md` Pass over `overview.md` and the draft, again after any later edit to either, per *The draft*.
 14. Read the finished round back as its critic before the commit: every section of the draft, `SKIP` ones included, against its row in `claims.md` and the tree it names; the findings ranked against one another by their measured cost, so no held section outweighs a posted one; every `Not posted:` reason against the project's delta and the scope rules the judge bands by; every fact naming a revision, read at that revision. Fix what the read finds, re-running where a claim changes, before the handover.
-15. One commit covering everything, to the repository holding the round directory, plus the workspace commit recording its gitlink where that repository is a submodule, pushed as *Standing words* in the workspace `AGENTS.md` says for that repository. Under the orchestrator, the session makes them once it returns, after steps 16 and 17, per *The orchestrator agent*.
+15. One commit covering everything, to the repository holding the round directory, plus the workspace commit recording its gitlink where that repository is a submodule, pushed while the `push` switch is on. Under the orchestrator, the session makes them once it returns, after steps 16 and 17, per *The orchestrator agent*.
 16. Retro, per *Retro*.
 17. Hand over, per *Handover*.
 
@@ -267,7 +267,7 @@ answers it. The round step 10 of *Fix* in `skills/change.md` runs, on
 - Answer from the description, its linked issue, the diff and the merge-base reproduction of step 3, and run the check that settles each doubt: the alternative tried where one run shows it.
 - A sound design gets one line in the reply, `Design: sound`, then why in one clause, and the round runs as configured.
 - **A doubtful or wrong design turns the review that way and holds that target's launch, and every step the word names after it, for a talk with the user, whatever word started the round.** The reply ending the request's turn carries that review: the problem measured, what the design gets wrong, the alternative and what each costs, every claim beside the command that settled it; nothing is drafted for the author and nothing is posted. Other targets launch as configured. For the held target this overrides the same-turn launch of *Cost*, every unattended word under `skills/commands/ws/` and the turn-ending cases of `skills/consent.md`.
-- The user's answer to the talk ends the post a `review ai` carried, per `skills/consent.md`; the round then runs as their word sets it, a design objection they uphold reaching the stages through `--notes`.
+- The user's answer to the talk ends the post a `review ai` carried; the round then runs as their word sets it, a design objection they uphold reaching the stages through `--notes`.
 
 ## The run's return
 

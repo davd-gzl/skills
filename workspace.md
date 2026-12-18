@@ -154,9 +154,8 @@ workspace's repository. The search runs `todo find` and, one word at a time,
 `gh issue list -R <skills repo> --search '<word>'`, and the issue opens with
 `gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
 for a finding an open issue names, put off or fixed in the turn, the reply
-names that issue and offers `close` for it, unless a `Fixes` line of the
-fixing pull request closes it on merge, or the Automatic list of
-`skills/consent.md` closes it unasked.
+names that issue and its close on the `issue` switch, unless a `Fixes` line of the
+fixing pull request closes it on merge.
 
 Before a pull request body on the workspace's own repository or on the skills
 repository goes up, first or revised, file each workflow finding it
@@ -188,9 +187,8 @@ word. The hotfix is a session the user can open, which this session starts and
 names in its reply, one a bug, and never this session's own work nor a
 subagent's: it cuts a branch from the default branch of the repository the
 fix lands in and ends in a pull request, whatever a consumer rule says of
-landing there without one. Its push and its pull request go up as that
-repository's standing word allows, else wait for `push` and `post`, and the
-session reports the link back. None starts in a turn answering a request for
+landing there without one. Its push and its pull request go up while their
+switches are on, and the session reports the link back. None starts in a turn answering a request for
 ideas, nor for a fix that waits on a run or a capability not yet there. A gap
 in a guard, the publish gate, a scrub or a git hook, one that lets through
 what it should stop, goes to the user instead.

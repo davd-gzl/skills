@@ -8,7 +8,7 @@ permalink: /
 The instruction sets my coding agents load before they write anything on my
 projects, and the tools that hold the agents to them. A skill is one Markdown
 file per kind of artifact: a review, a pull request body, an issue, a commit, a
-reply to me. The tools are a gate that refuses a publish I did not type, git
+reply to me. The tools are a hook that refuses a publish whose switch I left off, git
 hooks that fire whatever tool or model made the commit, and a Rust crate
 holding the lint over the rules and the steps a program does better than a
 model.
@@ -63,11 +63,11 @@ workspace imports for every agent, since they bind whoever acts:
   this session, never from memory.
 - Read the artifact back after editing it, before reporting it done.
 
-Nothing reaches anyone without my word, `/ws:post`, `/ws:push` or
-`/ws:merge`, typed in the turn or given ahead for one repository and one kind
-of action. `go`, `ok` and `yes` authorise nothing, and every draft is shown
-before it goes. Those rules sit in `consent.md`; the words given ahead sit in
-the workspace's `AGENTS.md`. Each
+Nothing reaches anyone while its switch is off. I set five, `push`, `pr`,
+`comment`, `issue` and `merge`, with a button or `ws-grant <switch> on|off`,
+and a hook refuses a publish whose switch is off. No word I type grants one,
+`go`, `ok` and `yes` included, and every draft is shown before it goes. Those
+rules sit in `core.md`. Each
 command is one file under [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.
 
@@ -116,7 +116,7 @@ what it displaces.
 | [`short-form.md`](https://github.com/davd-gzl/skills/blob/main/short-form.md) | every chat reply | the register: clipped, read once, left to right |
 | [`claims.md`](https://github.com/davd-gzl/skills/blob/main/claims.md) | every agent, subagents included | what a claim must rest on: a command run this session |
 | [`reply.md`](https://github.com/davd-gzl/skills/blob/main/reply.md) | a reply finishes a piece of work | what it opens with, its closing block, its links |
-| [`shortcuts.md`](https://github.com/davd-gzl/skills/blob/main/shortcuts.md) | every session | every action a slash command, a publish only as one, and the words that shape a reply |
+| [`shortcuts.md`](https://github.com/davd-gzl/skills/blob/main/shortcuts.md) | every session | every action a slash command, and the words that shape a reply |
 | [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) | I type a slash command | what it starts and the rule it follows, one file each |
 | [`agents/`](https://github.com/davd-gzl/skills/blob/main/agents) | an agent with its own account runs its job, [the merger](https://github.com/davd-gzl/skills/blob/main/agents/merger/SKILL.md) for one | one folder per agent: its skill, the prompts it hands out and its scripts |
 | [`thinking.md`](https://github.com/davd-gzl/skills/blob/main/thinking.md) | every reply, on a model whose thinking depth no setting controls | how the thinking before the reply is written |

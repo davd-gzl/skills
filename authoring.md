@@ -26,7 +26,7 @@ Every rule, script, hook, tool, workflow and template that names nothing
 private lives in `skills/`, whichever tree it was first written in: one the
 Invariant 4 read of `skills/core.md` clears is one another workspace could use
 as it stands. Of those kinds, the consumer's tree keeps only what names it,
-its repositories, accounts, models, machines, people and standing words, and
+its repositories, accounts, models, machines and people, and
 each value a generic file reads through a config key that file names, per
 Invariant 15 of `skills/core.md`. A
 record is none of those kinds and stays where its row below puts it: a
@@ -37,7 +37,7 @@ never moves.
 | --- | --- |
 | A guard binding every task on an action that cannot be taken back, a publish, a push, a delete, a rewrite | The Invariants section of `skills/core.md`, naming no repository; the repository a guard names goes in the workspace `AGENTS.md` |
 | The model a step runs on | A key in the consumer's config, which the rule names, per the Invariants of `skills/core.md` |
-| What waits for a word, whatever the task, and which repo a push may reach | `skills/consent.md` for the rule; each repository's standing word in the workspace `AGENTS.md` |
+| What waits for the user, whatever the task | `skills/consent.md` |
 | One task, whatever the repository: reviewing, drafting a body, filing an issue, a guard on a step only that task takes included, a wait for a word aside | The matching `skills/<task>.md` |
 | Visible prose of any kind | `skills/writing-style.md`, which every other skill defers to |
 | What the user types and what it starts | `skills/shortcuts.md`, and each command's file under `skills/commands/` |
@@ -280,8 +280,7 @@ Precedence, when a conflict survives a rewrite:
 
 1. The user's instruction in the current turn.
 2. The Invariants and Principles of `skills/core.md`.
-3. The workspace `AGENTS.md`, whose standing words reach only as far as the
-   Invariants let them, and whose narrowing of `skills/consent.md` wins.
+3. The workspace `AGENTS.md`, whose narrowing of `skills/consent.md` wins.
 4. `skills/consent.md`.
 5. `projects/<repo>/AGENTS.md`, the delta for the repository being worked in.
 6. The task skill in `skills/`.
@@ -355,7 +354,7 @@ from it is measured here before it is trusted.
   folder skill naming a file outside its folder, per Invariant 13.
 
 Before committing a rule or a script or hook it names, use the first matching
-row. Keep the change uncommitted until review ends, even on a standing word.
+row. Keep the change uncommitted until review ends.
 Name the pending review if the Stop hook asks for a commit.
 
 | Change | Review |

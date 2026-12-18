@@ -1,17 +1,15 @@
 ---
 name: core
-description: The Principles and the Invariants, which bind every agent in every workspace mounting these skills. Imported by the workspace's harness adapter on every turn, beside claims.md and consent.md; the workspace AGENTS.md adds the standing words and every rule naming one of its repositories.
+description: The Principles and the Invariants, which bind every agent in every workspace mounting these skills. Imported by the workspace's harness adapter on every turn, beside claims.md and consent.md; the workspace AGENTS.md adds every rule naming one of its repositories.
 ---
 
 # Core
 
-A standing word is a row of *Standing words* in the workspace `AGENTS.md`: it
-covers exactly what its row names. Where an Invariant below exempts named
-repositories, it names the section of the workspace `AGENTS.md` that lists
-them, a closed list, and no other row. That file and the workspace's own
-`workspace.md` hold every rule naming one of its repositories, and its config
-the values Invariant 15 names. What waits for
-a word is `skills/consent.md`, and how the workspace runs is
+Where an Invariant below exempts named repositories, it names the section of
+the workspace `AGENTS.md` that lists them, a closed list, and no other row.
+That file and the workspace's own `workspace.md` hold every rule naming one of
+its repositories, and its config the values Invariant 15 names. What waits for
+the user is `skills/consent.md`, and how the workspace runs is
 `skills/workspace.md`.
 
 ## Principles
@@ -27,13 +25,12 @@ Five rules that outrank every skill and come before every task.
   `skills/workspace.md` sends it, and the task carries
   on; a subagent files none, and names it in its report for the session that
   dispatched it; the user's own call, now or later, overrides either. The fix goes on the
-  branch already open for that work, else a new one in a worktree, and as far as `skills/consent.md` lets it: opened
-  as a pull request where a standing word covers that, left for `push` or
-  `post` where none does. This rule widens no publish.
+  branch already open for that work, else a new one in a worktree, and goes up
+  only as far as its switches let it, per Invariant 1.
 
   A bug that Invariant 6 makes a disclosure goes to the user before any line of
-  its fix is written, every other action an Invariant keeps still waits for its
-  word, and a finding in a review of someone else's pull request stays a review
+  its fix is written, every other action an Invariant keeps still waits, and a
+  finding in a review of someone else's pull request stays a review
   comment. Apply Invariant 16 to open design decisions, including those
   found while reviewing the user's own pull request.
 
@@ -56,12 +53,12 @@ Five rules that outrank every skill and come before every task.
   payload trimmed of fields its receiver already ignores, is offered, never
   written. What the task leaves out goes in one sentence of the handover. A
   `## Not fixed` item that step 5 of *Fix* in `skills/change.md` allows is
-  written, on the user's standing word. A request for ideas is answered from
+  written, on the user's standing instruction. A request for ideas is answered from
   reads and read-only commands alone: no subagent, no test run, no edit and no
   commit, until the user names the work or types a command under
   `skills/commands/`. A vague affirmative after one carries on no work, per
   Invariant 2, since none is in flight. This outranks every rule in
-  `skills/`, the workspace's own `workspace.md` and either Automatic list asking for a fix, a run, a write or a check in the same turn.
+  `skills/`, the workspace's own `workspace.md` and the Automatic list asking for a fix, a run, a write or a check in the same turn.
 - **Read the rule before writing the artifact, and in doubt read one more.**
   Every artifact has a skill, named under *Skills* in `skills/workspace.md`, in context
   whole before its first line, with the repository's `projects/<repo>/AGENTS.md`:
@@ -88,58 +85,28 @@ last leaves every choice to the user. They outrank
 every skill file and
 the workspace's own files.
 
-1. **Publishing waits for its own word, given in the current turn.** Each issue,
-   pull request, comment, review, merge, branch delete or ready-marking is asked
-   for in its own reply and answered in that turn. No word carries to a second
-   action, a second artifact in the same turn, or a later turn, and a list of
-   pending targets named earlier never widens it, but for a `merge` typed with
-   no target and a `post all`, each covering what its file under
-   `skills/commands/ws/` names. Two possible readings means
-   publish nothing and name the choice: a submitted review cannot be deleted.
-   While the consumer's `workspace.json` sets `merges` to anything but `true`,
-   the gate refuses every pull request merge no `merge` or `push merge` of the
-   turn asks for, a `fix quick` merge and every `--auto` merge included; the
-   repository's own rules decide who can merge. No agent merges
-   on its own initiative but the merger agent of
-   `skills/agents/merger/SKILL.md`, which runs outside the gate and merges,
-   labels and comments on the pull requests it handles under its own account,
-   and an agent on a repository whose merges an item of the Invariant 1 list
-   in *Invariant exceptions* in the workspace `AGENTS.md` gives it.
-   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
-   retraction of anything posted is drafted, shown and waits, even when it
-   repairs the agent's own mistake. A `post` given for an edit the reply before
-   it named covers that edit whole: draft it, send it and show the sent text in
-   the same turn, never a second request for the word.
-   The other exceptions are the ones `skills/consent.md` names, and each item
-   of the Invariant 1 list in *Invariant exceptions* in the workspace
-   `AGENTS.md`, which takes its standing word.
-2. **`go`, `ok`, `yes`, `continue` and `sure` authorise nothing.** The user types
-   the slash command `skills/shortcuts.md` names for the action, `/ws:push` or
-   `/ws:post` for one, and what it covers beside its own action is what its
-   file under `skills/commands/ws/` names.
-   Every other rule and every reply names a command without its prefix, per
-   that file, and `push` typed without its slash stays prose. A vague affirmative
-   means "carry on with the local work", never the publish.
-3. **Every upstream the user does not own stays untouched without consent in the
-   current turn, and the token is not the guard.** No push, branch, issue, pull
-   request, comment or review, but the revised body, title and class label of
-   the user's own open pull request and the re-request a reply on it carries,
-   per `skills/consent.md`, and each item of the Invariant 3 list in
-   *Invariant exceptions* in the workspace `AGENTS.md`; a fork the user owns
-   is free, a push to it waiting as `skills/consent.md` says. A classic `ghp_`
-   token carrying `repo` opens issues and cross-fork pull requests on a
-   repository whose own API answers `"push": false`, so a permission check
-   saying the write cannot land is not evidence that it cannot.
+1. **A publish runs only while its switch is on.** The user sets the five,
+   `push`, `pr`, `comment`, `issue` and `merge`, with a button or
+   `ws-grant <switch> on|off`; the agent never does, and a hook refuses a
+   publish whose switch is off. A review takes `comment`; a close, a label or
+   a ready-marking takes the switch of what it acts on. With a switch off,
+   finish the local work and name in one line the switch the next step needs.
+2. **No message authorises a publish, `go`, `ok` and `yes` included.** It
+   carries on the local work; a publish's command asks for that publish now,
+   its switch still deciding.
+3. **A token's reach is not permission; the switches are the only one, on
+   every repository.** A classic `ghp_` token carrying `repo` opens issues and
+   cross-fork pull requests where the API answers `"push": false`. Undoing a
+   publish, an edit, a deletion or a dismissal, needs the switch the publish
+   took.
 4. **A publish to a public repo gets the whole diff read as an adversary.** Print
    every added line and read it, and watch every frame of an image or clip. A
    keyword search clears text that names nothing and still discloses: a count
    implying private activity and its volume, the existence of a private
    consumer, a fact whose only source is an embargoed target. Unsure means not
-   publishable. Before every push to a public repo, the user's own dotfiles, per
-   *Invariant exceptions* in the workspace `AGENTS.md`, and every
-   repo with a standing word included, run
-   `(cd <repo> && SCRUB_NAMES=<workspace>/workspace.json <workspace>/skills/scripts/scrub.sh)`
-   beside that read; a hit holds the push and goes to the user, and a clean run
+   publishable. Every push to a public repo goes through the consumer's
+   `ws-push`, which runs `skills/scripts/scrub.sh` beside that read; a hit
+   holds the push and goes to the user, and a clean run
    clears nothing the read has not. A private value met on the way joins
    `private_names` in `workspace.json`.
 5. **Knowledge moves private to public only through that read.** Public to
@@ -184,7 +151,7 @@ the workspace's own files.
     were not looking at is named as such. One named file or one named line is not a
     class and needs no list. The tell is an edit made by pattern rather than by
     reading: a regex takes the sentence around its match, and a sweep edits files
-    nobody opened. In a worktree whose edits stay uncommitted until `push`, the
+    nobody opened. In a worktree whose edits stay uncommitted until pushed, the
     user's request is the answer: read each hit, edit it, and list every changed
     line in the same reply, since the diff is reviewed before anything leaves.
     **Deleting a file, a directory, an uncommitted change or a Docker volume,
@@ -199,7 +166,7 @@ the workspace's own files.
     running inside it. A skill that keeps something wins: a pull request's
     worktree until it merges, per step 12 of *Fix* in `skills/change.md`, and a
     tried stack, per `skills/try.md`. A workflow's own scratch, and what the
-    user's standing word lets go without a list, are *Workflow scratch* in the
+    user lets go without a list, are *Workflow scratch* in the
     workspace `AGENTS.md`. A path
     the user named for deletion, or a command that names
     one, `try down` or `prune`, is that word.
@@ -251,9 +218,9 @@ the workspace's own files.
     `AGENTS.md`.** Each such value, the repositories a switch turns the
     skill on for, a list, a threshold or a path naming that workspace, is a
     key the skill names in `workspace.json`, a model's task in `models.json`
-    per Invariant 11. A row of *Standing words* and an item of
-    *Invariant exceptions*, both in the workspace `AGENTS.md`, and a rule of
-    the consumer's own naming one of its repositories stay in that file.
+    per Invariant 11. An item of *Invariant exceptions* in the workspace
+    `AGENTS.md` and a rule of the consumer's own naming one of its
+    repositories stay in that file.
 16. **The user decides the outcome.** Within the agreed scope, choose local,
     reversible implementation details such as a private helper name or a
     test fixture. Ask before settling an open question about scope, visible

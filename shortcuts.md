@@ -12,12 +12,11 @@ command sent while a turn's work still runs, reaches the agent as text: read
 `skills/commands/ws/<name>.md` when a line of the message opens with
 `/ws:<name>`. A message from another session relaying `/ws:autopilot` from the
 user's own `/ws:autopilot all` is the user's word for that command and no
-other: read its file and run it. A publish, a push, a post, a pull request's
-merge, a close, a delete or a ready-marking, is given by its command alone: typed prose publishes
-nothing, a bare word included, and the local work that prose asks for goes
-ahead. Each leading argument the command's file lists adds its word, and the
-first other word ends them: `/ws:push delete`
-pushes and deletes, `/ws:review ai <target>` posts the round's draft.
+other: read its file and run it. A publish runs only while its switch is on,
+per Invariant 1 of `skills/core.md`: its command asks for it now, typed prose
+asks for none, and the local work that prose asks for goes ahead. Each leading
+argument the command's file lists adds its word, and the first other word ends
+them: `/ws:review ai <target>` posts the round's draft.
 
 A command's arguments may end on a condition after its target,
 `/ws:merge 79 if the review is clean`: the words from `if` or `when` on are
@@ -39,8 +38,8 @@ the harness reads it without this convention.
 A reply may coin a letter for a next step outside the request that publishes
 nothing, defined beside it, `s`: run the simplify pass; it holds for the next
 message only and never takes a command's name. On a pull request the user did
-not author, the next step offered for a fix is its comment draft, sent on
-`post`.
+not author, the next step offered for a fix is its comment draft, sent while
+the `comment` switch is on.
 
 These words shape the reply and start no action:
 
@@ -53,6 +52,6 @@ These words shape the reply and start no action:
 | `links <target>` | three markdown hyperlinks on one line, each to its page on the remote hosting it: the pull request, its latest round's `overview.md`, and that round's `comment_<model>.md` |
 | a pull request number alone | what the session changed on that pull request's branch, read from its diff, and the comment or finding each change answers |
 | `continue` | the local work resumed, dead agents re-dispatched first; nothing published |
-| `pause`, `I have <n> min` | what stops when the laptop closes, that the worktree keeps every edit, what restarts on return, and `push` offered for what is finished |
+| `pause`, `I have <n> min` | what stops when the laptop closes, that the worktree keeps every edit, what restarts on return, and what is finished with the switch its push needs |
 | `retro` | each fault the session met, as an issue that upgrades the skills, per *The closing block* in `skills/reply.md` |
 | `go`, `ok`, `yes`, `sure` | local work only, never a publish, per Invariant 2 |

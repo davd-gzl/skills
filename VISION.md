@@ -10,7 +10,7 @@ Where the files and tools differ, they change to follow it.
 ## TL;DR
 
 Agents do the reading, the measuring and the drafting. Nothing they make
-reaches anyone without my word. A run is sized by the risk of the code, never
+reaches anyone while I leave its switch off. A run is sized by the risk of the code, never
 by its length, and numbers decide the shape of every run: a script computes
 them the same way each time, and a config trained on past runs maps them to
 agents. Every run ends on metrics anyone can reproduce. Every agent owns a
@@ -19,12 +19,11 @@ simple and fast to follow.
 
 ## Agents draft, I publish
 
-- Every push, comment, review, merge and issue waits for a command I type in
-  the turn, or for a standing word I gave ahead for one repository and one
-  kind of action. `ok` and `yes` authorise nothing. The rules are in
-  [consent.md](consent.md) and [core.md](core.md).
+- Every push, pull request, comment, issue and merge runs only while I have
+  its switch on, and no word I type grants one, `ok` and `yes` included. The
+  rules are in [core.md](core.md).
 - Secure by design beats restraining. A rule an agent may skip closes no gap,
-  so the guard is a tool: a gate that refuses a publish I did not type, hooks
+  so the guard is a tool: a hook that refuses a publish whose switch is off, git hooks
   that fire whatever made the commit, and agents that read untrusted code
   holding no credential and no privilege. Only the session I talk to acts.
 - Each agent gets the tools its step needs and nothing more. A tool it never

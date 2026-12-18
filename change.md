@@ -169,9 +169,8 @@ step 8's passes, step 9's cleanup, step 10's round and the `/simplify` run of
 *Editing this corpus* in `skills/authoring.md`, and it is the closing pass. Each finding
 this session confirms is applied with its guard mutated, and the fix is
 presented once they are. Permission changes still take the review required
-by *Editing this corpus* in `skills/authoring.md`. A hotfix goes up on
-`push`, or on a standing word, and merges on the user's own `merge`: `fix quick`
-lands it only after step 10's round, which its conditions read. A step this
+by *Editing this corpus* in `skills/authoring.md`. A hotfix goes up and
+merges while its switches are on: `fix quick` lands it only after step 10's round, which its conditions read. A step this
 form folds runs in full when the user asks for it.
 
 Steps 1 to 3 run in this session, on its model, which the `plan` task in the
@@ -470,7 +469,7 @@ proposing a pull request carries
 `https://github.com/<upstream>/compare/<base>...<fork-owner>:<repo>:<branch>`
 as a hyperlink, with the file and line counts in the sentence.
 
-On `post`, the pull request opens on upstream, as a draft on a repo the user
+The pull request opens on upstream, as a draft on a repo the user
 does not own, which `./scripts/post-fix.sh` passes, and ready on their own
 repos; the user marks a draft ready after revising it. A fork pull request
 opens only when the user asks for one, and closes when the upstream one opens,
@@ -481,8 +480,8 @@ closed head against the replacement, `git diff <replacement head> <closed head> 
 then the hunks, and name in the reply proposing the close every user-visible
 feature the replacement drops: each is carried over, or named as dropped.
 
-On `post`, run `./scripts/post-fix.sh <review-dir> <change-dir>`: it
-reads `issue.md` and `pr-body.md`, creates what is missing, links the pull
+Open them through `ws-issue <change dir>` and `ws-pr <change dir>`, which
+run `./scripts/post-fix.sh`: it reads `issue.md` and `pr-body.md`, creates what is missing, links the pull
 request to the issue, and writes both URLs into the drafts' `Target:` lines. A
 `Target:` holding a real URL counts as open, so a re-run finishes a partial
 failure. Use `--dry-run` when anything about the drafts is uncertain, and
@@ -497,9 +496,12 @@ where they differ. A claim then reads the body, the diff and the threads at
 the pushed sha and says so.
 
 After a push to an open pull request the user authored, move their inline
-notes to the new head on `post`, in the command after that push, per
-`skills/consent.md`. Move the code links of the overview in the turn
-of the push, no word asked, per the same list, `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
+notes to the new head in the command after that push:
+`./scripts/renote <owner/repo> <pr> --worktree <path>` reposts each on the
+lines it described and deletes the outdated copy, keeping one that carries a
+reply; a note it names as waiting goes up on a re-run with `--at`, and
+`--body` where the push renamed what it names. Move the code links of the
+overview in the turn of the push, `./scripts/repin-links.py <file> <worktree> <old head> <new head>`, per
 `skills/review/overview.md`: it carries the diff links and the blob
 links, and each range it names is read and set by hand before the overview goes
 up; the body's links name no commit, per *Links* in `skills/pr-body.md`. Then

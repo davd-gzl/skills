@@ -5,9 +5,8 @@ description: Use when a turn will commit, push, sync a checkout, check out a bra
 
 # Git in this workspace
 
-When a push may happen at all is `skills/consent.md` and the standing words of
-the workspace `AGENTS.md`; this file assumes
-the word is given.
+When a push may happen at all is the `push` switch, per Invariant 1 of
+`skills/core.md`; this file assumes it is on.
 
 ## Commit identity
 
@@ -111,7 +110,7 @@ destination before it is a missing permission.
    branch, no feature branch, no `gh pr create`; `skills/`, below, and any
    change the consumer's `AGENTS.md` sends to a pull request excepted.
 2. Refused, or not the user's repo: push a branch, and open the pull request
-   on `post` or the standing word its repository's row gives.
+   through `ws-pr <change dir>`.
 3. Creation refused: give the `compare/...?expand=1` URL.
 4. The canonical remote refuses: push to the fork, open across forks.
 
@@ -200,7 +199,7 @@ entries both sides added to one list.
   merge once they pass, unless `skills/consent.md` or the workspace `AGENTS.md` holds that commit for
   a word. A defect the merged result shows reaches the user as that defect,
   and so does code rewritten beyond the conflict hunks to fit the base.
-- The user's `merge`, or `push merge`, on their own pull request whose head
+- The user's `merge` on their own pull request whose head
   repository is theirs, also resolves on its own the conflicts between it and
   the base: merge the base into a worktree at the pull request's head, keep
   what each side meant, rewriting the pull request's code to fit the base where

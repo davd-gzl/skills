@@ -22,13 +22,26 @@ closed list.
   request stays a review comment. Any other finding goes to an issue, per
   *Writing it down* in `skills/workspace.md`, and the task carries on; a
   subagent files none and names it in its report.
-- **Build what the task asks for and nothing speculative.** No flag, helper,
-  mode or rule for a case nobody has met, and no line a fix does not need: a
-  tidy-up beside it is offered, never written. A request for ideas is answered
+- **Build what the task asks for and nothing speculative.** Before building a
+  fix, a rule's included, or a change that adds a file, a stage or a code
+  path, the reply opens on the problem in one line, the smallest design that
+  solves it and the check that shows it solved, unless the change's `spec.md`
+  and `plan.md` carry them; the design is built once the user accepts it, so
+  that reply ends the turn, the same-turn fix of the first Principle
+  included. A trivial fix, a typo, a wrong value or a line whose every effect
+  the diff shows, is built at once and named as trivial. A `/ws:autopilot`
+  task builds on its own design and names it in its `- Done:` line. No flag,
+  helper, mode or rule for a case nobody has met, and no line a fix does not
+  need: a tidy-up beside it is offered, never written. What the task leaves
+  out goes in one sentence of the handover. A request for ideas is answered
   from reads and read-only commands alone, with no subagent, test run, edit or
-  commit until the user names the work.
+  commit until the user names the work; a vague affirmative after one names
+  none, since no local work is in flight, unless the reply ended on one
+  design to accept. This ideas rule outranks the first Principle and every
+  rule asking for a fix, a run, a write or a check in the same turn.
 - **Read the rule before writing the artifact.** Each artifact's skill, named
-  under *Skills* in `skills/workspace.md`, is read whole before its first line.
+  under *Skills* in `skills/workspace.md`, is read whole before its first line,
+  and again after a compaction drops it.
 - **Measure, never assume.** Every claim about an artifact comes from a command
   run this session, never from memory or a summary.
 - **Read the artifact back after editing it, before reporting it done.** Read
@@ -46,10 +59,18 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
    user's `/ws:` command whose file, or a skill its file runs, sends that
    publish under the arguments typed, `/ws:push`, `/ws:post`,
    `/ws:merge` or `/ws:review ai` among them, typed in the turn or starting
-   the run that publishes, per `skills/shortcuts.md`. The merger agent of
+   the run that publishes, per `skills/shortcuts.md`. A command with two
+   possible readings publishes nothing and names the choice: a submitted
+   review cannot be deleted. The merger agent of
    `skills/agents/merger/SKILL.md` merges, labels and comments under its own
-   account, outside this rule. A denied or waiting publish is named in one
-   line, and the local work carries on.
+   account, outside this rule. A close, a branch delete and a ready-marking
+   are publishes too, and so is any other action that reaches outside the
+   machine and that the user would want to check before it happens, a
+   deploy or a package release: it is drafted and waits the same way.
+   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
+   retraction of anything posted is drafted, shown and waits, even when it
+   repairs the agent's own mistake. A denied or waiting publish is named in
+   one line, and the local work carries on.
 2. **The user allows a publish in the layer above, or with none by the
    user's `/ws:` command, per Invariant 1, never by other words in chat.**
    The merger agent's exception in Invariant 1 stands. `go`, `ok` and `yes` carry on the
@@ -78,7 +99,8 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
    branch included, stays in a private tree, and no public file, commit
    message or path names the disclosure repository. A review round on a
    repository the Invariant 6 list of *Invariant exceptions* in the workspace
-   `AGENTS.md` names carries it in its draft with no hold.
+   `AGENTS.md` names carries it in its draft with no hold. The write-up shape
+   is *Advisory format* in `skills/archive/security-advisory-2026-09-04.md`.
 7. **Nothing claims AI authorship.** No `Co-Authored-By` naming a model, no
    "Generated with" and no "Assisted by AI" in a commit, body, issue, comment
    or review, whatever a contributing guide or harness asks, and neither is
@@ -90,9 +112,12 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
    remote. Resetting a local branch onto its canonical remote, per *Sync a
    checkout* in `skills/git.md`, is the one exception, and a dirty tree where
    it would be needed is reported and the work stops.
-9. **A second objection stops the work and asks.** When the user questions the
-   running work a second time, say what is done and what is pending, and ask
-   which; answering the objection while the work carries on is the failure.
+9. **A second objection stops the work and asks.** When the user questions
+   what is running a second time, its shape, its cost or whether it is needed
+   at all, and names no verb, say what is done and what is pending, and ask
+   which. An objection is never consent, `unless you say
+   otherwise` is not a word, and answering the objection while the work
+   carries on is the failure.
 10. **An instruction to remove a class of thing produces the list before the
     first deletion.** Where what goes is named by kind rather than by path,
     each hit goes back to the user first, with its file, its line and what the
@@ -113,11 +138,16 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
     `skills/models.md`.
 12. **Before a turn ends on a question, the agent takes every step that clears
     the blocker and that no rule keeps for the user.** A failed check gets its
-    cause read from its output, and a refusal by the harness, a gate or a hook
-    is never routed around by another tool or model. A condition gating a
-    push, a post or a merge is met only by changing the code or rerunning its
-    check, never by settling an open call, resolving a conflict or editing the
-    record the condition reads.
+    cause read from its output: a cause in the change is fixed, any other is
+    named, and a job its log shows flaking is rerun once. A review row that
+    another part of the same change already answers has its judge run again
+    at the head the round read, shown the line that answers it, then `round
+    assemble` again; a row it leaves CONFIRMED is a defect. A refusal by the
+    harness, a gate, a hook or a script is never routed around by another
+    tool or model. A condition gating a push, a post or a merge is met only
+    by changing the code or rerunning the check its rule names, never by settling an
+    open call, resolving a conflict or editing the record the condition
+    reads. This moves no word, hold, refusal or ceiling another rule sets.
 13. **A folder skill, `<name>/SKILL.md`, holds everything its agent reads but
     this file, `skills/claims.md`, `skills/consent.md`, the consumer's config
     and the work it acts on.** Its agent loads no other skill, rule file or
@@ -126,7 +156,9 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
 14. **A review stage or orchestrator runs as its own process inside
     `./scripts/agent-sandbox.sh`, holding no GitHub token, SSH agent or git
     credential.** The session runs every step that needs one before the launch
-    or after the return. The `script-reviewer` agent, the copies it launches
+    or after the return. A deny list on an agent's tools narrows what it asks
+    for, never what its process reaches, and stands in for none of this. The
+    `script-reviewer` agent, the copies it launches
     and a second AI the session runs as its finder or judge, in that AI's most
     limited mode, stay outside it on the user's word: they read a script and
     public pages and write only their findings.

@@ -42,7 +42,7 @@ in `review/modes.md`.
 11. Assemble `claims.md`, `findings.md` and the verdict, per *Assembling the round*. On the user's own pull request the round goes on per *Own PR* from here.
 12. Write the draft and `overview.md`, per *The draft*.
 13. Run the *Final check* of `skills/review-comment.md`, then the `skills/writing-style.md` Pass over `overview.md` and the draft, again after any later edit.
-14. Read the finished round back as its critic: each draft section, `SKIP` ones included, against its `claims.md` row and the tree it names, and each fact naming a revision at that revision. Fix what the read finds.
+14. Read the finished round back as its critic: each draft section, `SKIP` ones included, against its `claims.md` row and the tree it names; the findings ranked by their measured cost, so no held section outweighs a posted one; each `Not posted:` reason against the project's delta and the scope rules the judge bands by; and each fact naming a revision at that revision. Fix what the read finds.
 15. One commit covering everything, to the repository holding the round directory, plus the workspace gitlink commit where it is a submodule, then pushed. Under the orchestrator, the session makes it after steps 16 and 17.
 16. Retro, per *Retro*.
 17. Hand over, per *Handover*.
@@ -157,7 +157,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 - **Equal**: a base-only move. Copy the latest round's `.md` files into `<n+1>-<new-sha>/`, rewrite the shas, remap the anchors, add a round note saying nothing changed, commit, and stop.
 - **Differ**: a full round on what changed since `<old-sha>`, the commits since it passed to setup as `--own-commits`.
-- **The new head merges the base branch**: never base-only; review each hunk of `git show <new-sha> --cc` as conflict resolution.
+- **The new head merges the base branch**: never base-only; review each hunk of `git show <new-sha> --cc` as conflict resolution, and run the suites the base's new tests touch on the new head.
 - **`<old-sha>` unreachable**: a full round against the merge base, noted.
 
 | Command, before a re-review round's draft ships | Exit | Action |
@@ -171,6 +171,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 - Run the project's own test and lint commands from its CI workflow file, pinned versions included.
 - **Run each suite once per tree state into a file under `<scratch>`, and read only a grep of it**: exit code, failing names, counts. The draft's repro pastes from that file.
+- **Where the harness cannot select one fixture, run a probe in a copy of the package pruned to that fixture, never in the worktree**, with the copy recipe in the project's delta.
 - Run a failing check on the merge base before blaming the diff, and reproduce there the problem the change says it fixes, so *Design first* has evidence.
 - Build the project's tool once from the head worktree, passed as `--prebuilt <tool>`; where the head has no source for it, install it at the revision the target names and record that in `claims.md`.
 - **Run the static analyzers `projects/<repo>/AGENTS.md` names in `## Review tools` at the head**, leaving out one a CI job already fails on. Write each real defect, Warning or above, as a candidate shaped per `review-finder/SKILL.md`, angle `analyzer`, to `<round dir>/candidates/analyzers.json`, passed to setup as `--analyzers`.
@@ -205,7 +206,7 @@ run by step 10 of *Fix* in `skills/change.md`, or a pass per *The critical
 pass*, skips it.
 
 - A sound design gets `Design: sound` and why in one clause.
-- **A doubtful one stops that target's launch for a talk with the user**: the problem measured, what the design gets wrong, the alternative and each one's cost. After it, an objection the user upholds reaches the stages through `--notes`.
+- **A doubtful one holds that target's launch and every step after it, a draft and a post included, for a talk with the user**: the problem measured, what the design gets wrong, the alternative and each one's cost. The user's answer ends the post a `review ai` carried, a later post waiting for `/ws:post ai`, and an objection they uphold reaches the stages through `--notes`.
 
 ## The run's return
 
@@ -304,6 +305,7 @@ Before the handover, write `## Retro` at the end of `claims.md` from
 - what failed, each stage whose `code` is not 0, and what worked, with its model;
 - who found what: the table of `./scripts/review-tally.py <round dir> --metrics <the consumer's agent metrics>`;
 - cost and minutes against the projection;
+- every property of the change itself, unchanged output or a claimed bound, that ended under `dropped` or as a finder's clearing with no run behind it: a gap of the round, named as one;
 - each `_unmeasured` key in `scripts/workflows/review-pipeline.json`: keep, or a value this round supports, changed on the user's word;
 - one upgrade to the round, per *A change to the run's shape* in `skills/authoring.md`.
 

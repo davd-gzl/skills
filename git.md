@@ -67,7 +67,8 @@ Before checking out a branch other than a default one, by `git worktree add`,
 lists each worktree in any clone that holds the branch. On exit 1, check out
 nothing: ask the user which copy to work in, or, in a subagent, return the
 list. When `here` is the only line besides `pinned` ones, work there. Never
-stash, clean or revert the edits in a listed copy.
+stash, clean or revert the edits in a listed copy. On exit 2, fix the call it
+names and run it again.
 
 ## Where a push goes
 
@@ -142,13 +143,18 @@ A conflict is mechanical unless one side's behaviour cannot survive the other:
 the base removed what the branch is built on, or two edits set one value
 differently. Resolve a mechanical one keeping what each side meant, run the
 checks the branches ran, and commit once they pass, unless
-`skills/consent.md` holds project code uncommitted until its push. On `/ws:merge` of the
-user's own pull request, do this in a worktree at its head, push the merge
-commit, and merge through `ws-merge` once checks pass on it.
+`skills/consent.md` holds project code uncommitted until its push. A defect
+the merged result shows reaches the user as that defect, and so does code
+rewritten beyond the conflict hunks to fit the base. On `/ws:merge` of the
+user's own pull request whose head repository is theirs, do this in a worktree
+at its head, push the merge commit, and merge through `ws-merge` once checks
+pass on it. Where a check still fails, nothing is pushed: the merge commit
+stays in the worktree and the reply names the failing check.
 
 For a conflict that needs a design decision, stop and report the files: what
 each side wants, why they differ, and what each resolution costs. No
-`git checkout --ours` or `--theirs`. Apply and commit the user's pick.
+`git checkout --ours` or `--theirs`. Apply and commit the user's pick; nothing
+is pushed or merged on `/ws:merge` until the user types `/ws:merge` again.
 
 ## A stale branch
 

@@ -60,8 +60,9 @@ workspace imports for every agent, since they bind whoever acts:
 
 Nothing reaches anyone without my Allow. In the agent sandbox a publish goes
 through a broker outside it, which shows me each push, pull request, comment,
-issue and merge to allow or deny. No word I type grants one, `go`, `ok` and
-`yes` included, and every draft is shown before it goes. Those
+issue and merge to allow or deny; with no broker, only the `/ws:` command I
+type for it grants one. Nothing else I type does, `go`, `ok` and `yes`
+included, and every draft is shown before it goes. Those
 rules sit in `core.md`. Each
 command is one file under [`commands/ws/`](commands/ws/), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.

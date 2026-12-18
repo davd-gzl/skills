@@ -72,10 +72,12 @@ each push, read `git diff --stat <base>...HEAD` against the title: a file
 outside its area moves to that area's branch. Work asked for on an open pull
 request lands on its branch.
 
-Before replying to a reviewer, read every review body, thread and comment on
-the pull request, uncut, and list each point with one disposition: applied at
-a sha, a numbered open call, or a separate change the user agreed to. A point
-marked out of scope goes back to the user as a question. Tell a reviewer their
+Before replying to a reviewer, or reporting their comments as handled, read
+every review body, thread and comment on the pull request, uncut, and list
+each point with one disposition: applied at a sha, a numbered open call, or a
+separate change the user agreed to. A point marked report-only, out of scope
+or left out goes back to the user as a question, never into the report as
+handled. Tell a reviewer their
 review is handled only once every point reads applied.
 
 ### Numbered open calls
@@ -123,7 +125,9 @@ A fix the user calls a hotfix runs short: no builder agent, a few lines of the
 change's `README.md` for a plan, one branch and pull request whatever its
 areas, step 6 without its fresh agent, and one fresh agent reading the whole
 diff in place of steps 8 to 10, its read covering step 9's cleanup; `fix
-quick` lands it only after step 10's round, which its conditions read.
+quick` lands it only after step 10's round, which its conditions read. Each
+finding of that fresh agent this session confirms is applied with its guard
+mutated, and the hotfix is presented once they are.
 
 Steps 1 to 3 run in this session, on its model: the plan settles the fix's
 shape, where its guard sits and the limits it claims. Steps 4 to 7 go to one
@@ -213,7 +217,11 @@ session confirmed.
    behaviours is mutated toward each. Each test the diff adds names the guard
    it pins and goes red under its mutation on every run; one that stays green
    is rewritten or dropped. A later pass mutates only the guards its own fix
-   changed. Once green, run the issue's repro from step 2 again.
+   changed. A check whose reach the diff changes, a linter now walking new
+   files or a suppression that moved, is proved by breaking what it covers,
+   watching it fire, and restoring it. For a behaviour-preserving refactor of
+   a pure function, ship an equivalence proof over a large input set. Once
+   green, run the issue's repro from step 2 again.
 8. **Loop over the whole diff until a pass returns no Critical or Warning, or
    only ones on lines the pass before it changed.** Read it as a reviewer who
    did not write it, with the checks of `skills/review-finder/verify.md` and
@@ -221,7 +229,9 @@ session confirmed.
    bound the body names and each guard the plan leans on, on every axis that
    reaches it: summed over a loop, two callers at once, state that never
    expires, the largest input the deployed configuration admits, each setting
-   at every value a deployment sets. A fix that caps or adds work per call is
+   at every value a deployment sets. An axis it cannot run goes to the plan as
+   an open call with its measured cost, except the deployed limit, which runs
+   or has its growth curve run. A fix that caps or adds work per call is
    benchmarked against its merge base; a rise is fixed or becomes an open call
    carrying its numbers.
 
@@ -242,8 +252,9 @@ session confirmed.
    changes nor makes reachable, per *Older defects* in
    `skills/review-judge/calibration.md`, becomes its own change, named in the
    handover. What survives unapplied is named as a decision for the user. A
-   change that makes a stated claim false is swept with `git grep` over every
-   tracked file.
+   measurement that moves a claim, or a change that makes one false, is swept
+   with `git grep` on its key words over every tracked file, the command and
+   its hits written into `plan.md`.
 9. **Simplify once per fix before step 10**, reused for an unchanged diff
    unless the user asks again. `git add -N` each new file, save `git diff HEAD
    --binary > <scratch>/pre-simplify.patch` and `git status --porcelain >
@@ -298,12 +309,17 @@ and name every user-visible feature the replacement drops.
 
 Before any claim about an open pull request, run `./scripts/pr-state <change
 dir>`: it prints the pull request's head, the fork branch's tip, the local
-HEAD and the sha the body names, and exits 1 where they differ.
+HEAD and the sha the body names, and exits 1 where they differ. A claim then
+reads the body, the diff and the threads at the pushed sha and says so.
 
-After a push to an open pull request the user authored, in the next command
-run `./scripts/renote <owner/repo> <pr> --worktree <path>` to move their
-inline notes to the new head, and `./scripts/repin-links.py <file> <worktree>
-<old head> <new head>` for the overview's code links, per
+After a push to an open pull request the user authored, their inline notes
+move to the new head on the `/ws:post` after that push, `./scripts/renote
+<owner/repo> <pr> --worktree <path>`. In the next command run
+`./scripts/repin-links.py <file> <worktree> <old head> <new head>` for the
+overview's code links, per
 `skills/review/overview.md`. Before the turn ends, read what the bots posted,
-`gh api repos/<owner>/<repo>/pulls/<n>/comments` and `gh pr checks <n>`, and
-report what landed. Replying to a bot follows `projects/<repo>/AGENTS.md`.
+`gh api repos/<owner>/<repo>/pulls/<n>/comments`, `gh api
+repos/<owner>/<repo>/issues/<n>/comments --jq '.[] | select(.user.type ==
+"Bot")'` for a quality gate's findings, each finding it links followed, and
+`gh pr checks <n>`, and report what landed, or that nothing has yet.
+Replying to a bot follows `projects/<repo>/AGENTS.md`.

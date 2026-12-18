@@ -148,7 +148,8 @@ fork, and no other remote is ever pushed to. Create the fork when it is
 missing:
 
 ```bash
-gh repo fork <owner>/<repo> --remote-only --remote-name fork
+gh repo fork <owner>/<repo> --clone=false --default-branch-only
+git -C <checkout> remote add fork https://github.com/<login>/<repo>.git
 ```
 
 ## Fix

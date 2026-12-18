@@ -9,7 +9,8 @@ AGENTS = {'a': {'by_model': {'other-large': collections.Counter({'out': 1000, 'r
 
 class Cost(unittest.TestCase):
     def test_no_workspace_names_the_variable_to_set(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {}, clear=False):
+        # GIT_DIR naming no repository: this checkout as a clone no workspace mounts, as CI has it, never a submodule's worktree.
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'GIT_DIR': d}, clear=False):
             os.environ.pop('WORKSPACE_ROOT', None)
             cwd = os.getcwd(); os.chdir(d)
             try: line = rr.cost_line(AGENTS, 'claude-x')

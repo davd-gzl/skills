@@ -58,8 +58,8 @@ workspace imports for every agent, since they bind whoever acts:
   this session, never from memory.
 - Read the artifact back after editing it, before reporting it done.
 
-Nothing reaches anyone without my word, `/ws:post`, `/ws:push` or
-`/ws:merge`, typed in the turn or given ahead for one repository and one kind
+Nothing reaches anyone without my word, `post it`, `push` or `merge 247` typed
+in the turn, or its slash command, or given ahead for one repository and one kind
 of action. `go`, `ok` and `yes` authorise nothing, and every draft is shown
 before it goes. Those rules sit in `consent.md`; the words given ahead sit in
 the workspace's `AGENTS.md`. Each
@@ -111,7 +111,7 @@ what it displaces.
 | [`short-form.md`](short-form.md) | every chat reply | the register: clipped, read once, left to right |
 | [`claims.md`](claims.md) | every agent, subagents included | what a claim must rest on: a command run this session |
 | [`reply.md`](reply.md) | a reply finishes a piece of work | what it opens with, its closing block, its links |
-| [`shortcuts.md`](shortcuts.md) | every session | every action a slash command, a publish only as one, and the words that shape a reply |
+| [`shortcuts.md`](shortcuts.md) | every session | every action a slash command, a push, a post or a merge also in plain words, and the words that shape a reply |
 | [`commands/ws/`](commands/ws/) | I type a slash command | what it starts and the rule it follows, one file each |
 | [`agents/`](agents/) | an agent with its own account runs its job, [the merger](agents/merger/SKILL.md) for one | one folder per agent: its skill, the prompts it hands out and its scripts |
 | [`thinking.md`](thinking.md) | every reply, on a model whose thinking depth no setting controls | how the thinking before the reply is written |
@@ -259,7 +259,7 @@ on the corpus's own argument until the outcome table measures it.
 ### The publish gate
 
 [`scripts/skill-gate.py`](scripts/skill-gate.py) refuses the few commands that
-cannot be taken back without my command typed in the turn: a publish, a sync
+cannot be taken back without my word typed in the turn: a publish, a sync
 that resets a remote branch, an AI-authorship marker in a message, a commit
 identity set by hand. Reading a skill before its artifact is a rule the gate
 does not check.

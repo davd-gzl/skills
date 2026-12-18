@@ -489,7 +489,8 @@ def main():
     print(f'\nProjected round: {agents} agents, ~{out // 1000}k output tokens, ~{eq // 1000}k opus-equivalent, ~{cr // 1000000}M cache read, ~{cw / 1e6:.1f}M cache write, {clock(minutes)} min wall clock.')
     turns, ctx = b.get('stage_turns', {}).get('finder', 30), b.get('stage_ctx', {}).get('finder', 100000)
     print(f'Each finder is priced at {turns} turns of ~{ctx // 1000}k context whatever its bundle\'s code lines: the baseline measured one round, '
-          'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, unmeasured too.')
+          'and how a finder\'s turns grow with its lines is unmeasured. The clock scales with the added lines against 700, '
+          'down to the 0.65 the measured rounds under 300 lines took.')
     show_worker_cost(estimates, root, projection_out)
     if not m:
         # A figure with no diff behind it prices the preset, not a target: quoted for a pull request, it is wrong.
@@ -814,16 +815,16 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
     second = jo * reread
     agents = sum(r[5] for r in rows)
-    # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
-    # spends opening its context and reading its rules, about two fifths of the measured minute.
+    # The stage minutes were measured on rounds of 700 added lines or more; a shorter diff is a shorter stage, down to
+    # the floor the measured rounds under 300 lines show, 0.65 of the measured minute.
     added = (mat or {}).get('added_lines', 700) if mat else 700
-    scale = min(1.0, max(0.4, added / 700)); wscale = min(1.0, max(0.4, n / 40))
+    scale = min(1.0, max(0.65, added / 700)); wscale = min(1.0, max(0.4, n / 40))
     # The chain is the finders with their runs, then the judges, which the runner starts once the reflector has written
     # its groups, the reflector going on beside them and its candidates' judges beside the first ones, so the grouping and
     # then the slowest judge overlap no finder, then the master's draft, none on an own pull request. The grouping is
-    # priced as one more verifier span: an upper bound until a round measures it.
-    minutes = round((b.get('finder_min', 8) + (4 if runs else 0) + 2 * b.get('verifier_min', 15)) * scale
-                    + (0 if cfg.get('_own_pr') else b.get('draft_min', 16)) * wscale)
+    # priced at the reflector's whole measured span, an upper bound for the grouping alone.
+    minutes = round((b.get('finder_min', 15) + (4 if runs else 0) + b.get('reflect_min', 4) + b.get('verifier_min', 23))
+                    * scale + (0 if cfg.get('_own_pr') else b.get('draft_min', 11)) * wscale)
     # The clock's other half is the suite: the first judges run in parallel, each rerunning its batch's checks one after
     # another, and the runner packs a file's candidates into one judge, up to verifier.budget_candidates, so the slowest
     # judge can hold that many run-shaped ones; a critical batch's second judge reruns the same checks after its first,

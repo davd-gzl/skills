@@ -160,10 +160,11 @@ a measurement backs the setting.
 [review-plan.py](../review-plan.py) projects a round from per-agent output
 tokens and minutes measured in an earlier round, as identified in
 `_baseline.measured_on`. The measured round's merged candidate count is
-`candidates`, from `finders` finders at candidate `cap`. `verifier_min`
-records the slowest verifier. It and `verifier_out` were measured before the
-tool-call budget. Scaling them by the configured tools relative to the
-baseline's tool count remains an estimate until a budgeted round measures it.
+`candidates`, from `finders` finders at candidate `cap`. `finder_min`,
+`reflect_min`, `verifier_min` and `draft_min` come from the later rounds
+`measured_on` names. `verifier_out` was measured before the tool-call budget.
+Scaling it by the configured tools relative to the baseline's tool count
+remains an estimate until a budgeted round measures it.
 
 The `*_out` values come from [review-retro.py](../review-retro.py) over that
 round's workflow directory. From the same transcripts, `stage_turns` records API calls per agent,

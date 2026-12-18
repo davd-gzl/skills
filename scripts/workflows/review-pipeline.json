@@ -71,7 +71,7 @@
   "budget_score_critical": null
  },
  "_baseline": {
-  "measured_on": "a deep round of this runner, 2026-12-06, on a 308-line diff: a finder at xhigh, 66k output at 129k context per turn over 38 turns, the five finders alike whatever the diff size; the planner over nine plan-only runs, 13 turns at 94k and 20k output, medians; a judge, 23 turns at 57k, since no batch judge has been measured under the bundle shape; the rest per agent as the keys below carry them",
+  "measured_on": "a deep round of this runner, 2026-12-06, on a 308-line diff: a finder at xhigh, 66k output at 129k context per turn over 38 turns, the five finders alike whatever the diff size; the planner over nine plan-only runs, 13 turns at 94k and 20k output, medians; a judge, 23 turns at 57k, since no batch judge has been measured under the bundle shape; the rest per agent as the keys below carry them; the stage minutes are the medians of this runner's measured rounds at 700 added lines or more, 2026-12, each stage's elapsed_ms in models.json, the reflector's whole span standing for its grouping, and draft_min the median of the drafts measured",
   "finder_out": 66000,
   "finder_out_high": 24285,
   "judge_run_out": 25000,
@@ -80,8 +80,9 @@
   "finder_run_out": 15000,
   "finder_run_ctx": 1000000,
   "verifier_out": 25307,
-  "finder_min": 9.5,
-  "verifier_min": 42,
+  "finder_min": 15,
+  "reflect_min": 4,
+  "verifier_min": 23,
   "candidates": 19,
   "cap": 3,
   "price": {
@@ -93,7 +94,7 @@
   "finders": 7,
   "tools": 30,
   "planner_out": 20000,
-  "draft_min": 16,
+  "draft_min": 11,
   "stage_turns": {
    "planner": 13,
    "finder": 38,

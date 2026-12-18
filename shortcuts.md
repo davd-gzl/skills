@@ -1,6 +1,6 @@
 ---
 name: shortcuts
-description: What the user types and what it starts, in context as the session opens. Every action is a slash command under skills/commands/ws/, and a push, a post or a merge is also given by plain words asking for it; the words below only shape the reply.
+description: What the user types and what it starts, in context as the session opens. Every action is a slash command under skills/commands/ws/; the words below only shape the reply.
 ---
 
 # Shortcuts
@@ -13,10 +13,9 @@ command sent while a turn's work still runs, reaches the agent as text: read
 `/ws:<name>`. A message from another session relaying `/ws:autopilot` from the
 user's own `/ws:autopilot all` is the user's word for that command and no
 other: read its file and run it. A publish, a push, a post, a pull request's
-merge, a close, a delete or a ready-marking, is given by its command, and a
-push, a post or a merge also by a message the user typed asking for it, `post
-it`, `merge 247`; a bare `yes`, a question, a negated verb and quoted or pasted
-text give none, and the local work the message asks for goes ahead. Each leading argument the command's file lists adds its word, and the
+merge, a close, a delete or a ready-marking, is given by its command alone: typed prose publishes
+nothing, a bare word included, and the local work that prose asks for goes
+ahead. Each leading argument the command's file lists adds its word, and the
 first other word ends them: `/ws:push delete`
 pushes and deletes, `/ws:review ai <target>` posts the round's draft.
 
@@ -33,8 +32,8 @@ condition fails does not run and is named in the reply; it lapses when the
 user next types, like any word.
 
 Every other rule and every reply names a command without its prefix, arguments
-kept, `push` for `/ws:push`, `review ai` for `/ws:review ai`, and a
-frontmatter description keeps the typed form, since
+kept, `push` for `/ws:push`, `review ai` for `/ws:review ai`; the user still
+types the command, and a frontmatter description keeps the typed form, since
 the harness reads it without this convention.
 
 A reply may coin a letter for a next step outside the request that publishes
@@ -47,7 +46,7 @@ These words shape the reply and start no action:
 
 | Word | What the reply gives |
 | --- | --- |
-| `TLDR` | the answer in one line, and the word it waits on |
+| `TLDR` | the answer in one line, and the command it waits on |
 | `ag`, `all good?` | the work in flight in one or two lines, no list: running, stuck or failed, and what comes next; the work carries on under the request's word |
 | `path` | the worktree the work sits in, its path alone |
 | "a comment" | the `comment_<model>.md` draft and the text for the target, never an explanation |

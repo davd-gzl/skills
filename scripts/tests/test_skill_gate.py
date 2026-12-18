@@ -120,34 +120,16 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook(post, prompt='/ws:post')[0], 0)
         self.assertEqual(self.hook(post, prompt='/ws:post ai')[0], 0, 'a flag keeps the command')
         self.assertEqual(self.hook(post, queued=['/ws:post'])[0], 0, 'a command queued into the turn carries it')
-        self.assertEqual(self.hook(post, queued=['post it'])[0], 0, 'a queued plain word gives it too')
+        self.assertEqual(self.hook(post, queued=['post'])[0], 2, 'a queued word without its slash gives nothing')
         self.assertEqual(self.hook(post, prompt='ok go')[0], 2, 'a vague yes authorises nothing')
 
-    def test_typed_prose_naming_the_publish_gives_its_word(self):
+    def test_typed_prose_gives_nothing(self):
         post = 'gh pr comment 5 -R o/r -b hi'
-        for prose in ('post', 'post it', 'yes, post the review', 'Tests are green. Post it'):
-            self.assertEqual(self.hook(post, prompt=prose)[0], 0, f'{prose!r} names the post')
-        self.assertEqual(self.hook('gh pr merge 247 -R o/r', prompt='merge 247')[0], 0)
-        for prose in ('p', 'yes', 'ok go', 'push', 'push delete', 'PR 10 needs a rebase', 'Open questions', 'review ai o/r#5',
-                      'Send the review', 'edit 333', 'reply on the thread', 'yes, comment there',
-                      "don't post it", 'do not send it', 'never comment', 'fix it\n/ws:push', 'see /ws:push',
-                      'it ran scripts/post-review.sh', 'it was posted', 'look:\n<pasted_content id="x">post it</pasted_content id="x">'):
-            self.assertEqual(self.hook(post, prompt=prose)[0], 2, f'{prose!r} names no post')
+        for prose in ('post', 'p', 'push', 'push delete', 'PR 10 needs a rebase', 'Open questions', 'review ai o/r#5',
+                      'fix it\n/ws:push', '<command-name>/ws:push</command-name> in a sentence', 'see /ws:push'):
+            self.assertEqual(self.hook(post, prompt=prose)[0], 2, f'{prose!r}: typed prose is no command')
         for other in ('/push', '/p', '/other:push'):
             self.assertEqual(self.hook(post, prompt=other)[0], 2, f'{other!r}: a command outside the namespace gives nothing')
-
-    def test_prose_nobody_typed_gives_no_word(self):
-        """A session's or an SDK start's prompt, a subagent's row and a peer's message carry no human origin."""
-        path = self.root / 'transcript.jsonl'
-        for row in ({'type': 'user', 'message': {'role': 'user', 'content': 'Target o/r#5: post the draft'}},
-                    {'type': 'user', 'turnOrigin': 'sdk', 'message': {'role': 'user', 'content': 'post the draft'}},
-                    typed('post the draft', isSidechain=True),
-                    {'type': 'user', 'origin': {'kind': 'peer'}, 'message': {'role': 'user', 'content': 'please post it'}}):
-            path.write_text(json.dumps(row) + '\n')
-            self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', transcript=str(path))[0], 2, row)
-        path.write_text(json.dumps({'type': 'user', 'message': {'role': 'user', 'content':
-                        '<command-message>ws:post</command-message>\n<command-name>/ws:post</command-name>\n<command-args></command-args>'}}) + '\n')
-        self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', transcript=str(path))[0], 0, 'a slash command keeps its word')
 
     def test_post_all_carries_the_post_and_nothing_more(self):
         post = './scripts/post-review.sh r/comment_m.md'
@@ -208,7 +190,7 @@ class PublishWords(GateCase):
         self.assertEqual(self.posts(f'{post}; gh pr comment 5 -R o/r -b hi', *later), 2, 'it posts the draft alone')
         self.assertEqual(self.posts(post, *later, '/ws:review o/r#5'), 2, 'a review of the target without ai ends it')
         self.assertEqual(self.posts(post, '/ws:review ai o/r#6', 'hi'), 2, 'a review of another target gives nothing')
-        self.assertEqual(self.posts(post, 'review ai o/r#5', 'hi'), 2, 'typed prose names no review ai')
+        self.assertEqual(self.posts(post, 'review ai o/r#5', 'hi'), 2, 'typed prose gives nothing')
         self.draft('o/r#5', rnd=2)
         self.assertEqual(self.posts(post, *later), 2, 'an older round of the target waits for post')
 
@@ -300,7 +282,7 @@ class PublishWords(GateCase):
         self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='/ws:fix ai o/r#5')[0], 0)
         self.assertEqual(self.hook('gh pr merge 5', prompt='/ws:fix ai o/r#5')[0], 2, 'it merges nothing')
         self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='/ws:fix o/r#5')[0], 2, 'a fix posts nothing')
-        self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='fix as ai o/r#5')[0], 2, 'typed prose names no post')
+        self.assertEqual(self.hook('gh pr comment 5 -R o/r -b hi', prompt='fix as ai o/r#5')[0], 2, 'typed prose gives nothing')
 
     def test_fix_quick_carries_the_push_the_pull_request_and_a_pinned_merge_on_an_own_repository(self):
         (self.root / 'workspace.json').write_text(json.dumps({'identities': {'public': {'name': 'Me'}}}))
@@ -372,7 +354,7 @@ class PublishWords(GateCase):
                             ('gh api -X PUT "repos/me/r/pulls/5/merge?merge_method=squash"', '/ws:post'),
                             ('gh api graphql -F query=@q.graphql', '/ws:merge me/r#5'),
                             ('gh api graphql -f query="$(cat q.graphql)"', '/ws:post'),
-                            ('curl -X PUT https://api.github.com/repos/me/r/pulls/5/merge', 'looks good')):
+                            ('curl -X PUT https://api.github.com/repos/me/r/pulls/5/merge', 'merge it')):
             rc, err = self.hook(cmd, prompt=prompt)
             self.assertEqual(rc, 2, f'{cmd} under {prompt}')
             self.assertIn('"merges": false', err)
@@ -578,17 +560,9 @@ class PublishWords(GateCase):
         self.assertNotIn('merge 69', turn(user('merge 69'), replied, user('Try again')), 'a finished turn ends its word')
         self.assertNotIn('merge 69', turn(user('merge 69'), died, user('fix the test')), 'only a retry resumes it')
 
-    def test_a_command_line_or_a_plain_verb_gives_a_word(self):
-        for text in ('I want to verify before you push', '/ws:post', 'fix it\n/ws:merge', "don't merge", 'What happens if we merge 247?',
-                     'Don’t post it', "don't ever post it", 'do not\npost it', '> merge 247', 'he said "post it" yesterday',
-                     'run `git push` later', 'x <pasted_content id="a">quote <pasted_content id="b">in</pasted_content id="b"> push</pasted_content id="a">',
-                     '<PASTED_CONTENT id="1">post it', 'edit the file', 'comment out line 5', 'send me the diff', 'delete the temp file',
-                     'I approve of this approach', 'cannot push', "you can't merge yet", 'hold off on merge', 'nothing to post',
-                     'the merge conflict', 'the push failed', 'who will merge this', 'is the merge clean'):
-            self.assertFalse(gate.command_words(text) & {'post', 'push', 'merge'}, text)
-        self.assertTrue(gate.gives('post', 'post') and gate.gives('merge 247', 'merge'))
-        self.assertTrue(gate.gives('Tests pass. Merge 247.', 'merge'), 'a question or a no in another sentence keeps it')
-        self.assertTrue(gate.gives('Is it green? Then push', 'push'))
+    def test_only_a_command_line_gives_a_word(self):
+        for text in ('I want to verify before you push', 'post', '/ws:post', 'fix it\n/ws:merge'):
+            self.assertFalse(gate.gives(text, 'post') or gate.gives(text, 'merge'), text)
         self.assertTrue(gate.gives(gate.COMMAND + '/ws:post \nall good?', 'post'), 'a question beside it keeps it')
 
     def test_a_question_asked_while_the_work_runs_keeps_the_word(self):

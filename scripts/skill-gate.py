@@ -138,7 +138,6 @@ NOT_TYPED = ('<task-notification', '<command-', '<local-command-', '<system-remi
              '<ci-monitor-event', 'Background (from the session that started this one)')
 LEADING_REMINDERS = re.compile(r'\s*(?:<system-reminder>.*?</system-reminder>\s*)+', re.S)
 COMMAND = '\x1f'  # opens the line turn_text writes for a typed slash command, a character no keyboard types
-UNTYPED = '\x0e'  # opens a line turn_text keeps from a message nobody typed, whose prose gives no word; no line break
 COMMAND_NAME = re.compile(r'<command-name>(/[\w:-]+)</command-name>')
 COMMAND_ARGS = re.compile(r'<command-args>(.*?)</command-args>', re.S)
 COMMAND_TAGS = re.compile(r'(?:\s*<command-(message|name|args)>.*?</command-\1>)+\s*', re.S)
@@ -176,7 +175,7 @@ def _queued(e):
     """What the user typed while a turn ran, queued at this row, or None."""
     a = e.get('attachment') or {}
     if e.get('type') == 'attachment' and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human':
-        queued = str(a.get('prompt', '')).replace(COMMAND, '').replace(UNTYPED, '')
+        queued = str(a.get('prompt', '')).replace(COMMAND, '')
         return COMMAND + ' '.join(queued.split()) if queued.startswith('/') else queued
     return None
 
@@ -200,10 +199,7 @@ def turn_text(transcript, read=None):
     parts = []
     for n, (start, first) in enumerate(starts[k:], k):
         end = starts[n + 1][0] if n + 1 < len(starts) else len(rows)
-        # Prose gives a word only where the user typed it: a session's prompt, a subagent's, a compaction summary and an
-        # SDK start carry no human origin, so their lines but the slash command ones open on UNTYPED.
-        human = (rows[start].get('origin') or {}).get('kind') == 'human' and not rows[start].get('isSidechain')
-        parts.append(first if human else '\n'.join(x if x.startswith(COMMAND) else UNTYPED + x for x in first.splitlines()))
+        parts.append(first)
         parts += [q for e in rows[start + 1:end] if (q := _queued(e)) is not None]
     return '\n'.join(parts)
 
@@ -428,7 +424,7 @@ def _said(e):
             return ''
         args = COMMAND_ARGS.search(text)
         return COMMAND + name.group(1) + ' ' + ' '.join((args.group(1) if args else '').split())
-    return None if text.lstrip().startswith(NOT_TYPED) else text.replace(COMMAND, '').replace(UNTYPED, '')
+    return None if text.lstrip().startswith(NOT_TYPED) else text.replace(COMMAND, '')
 
 
 def _typed(e):
@@ -442,7 +438,7 @@ def _typed(e):
 
 
 # The slash commands that give the gate's words, per skills/shortcuts.md, each under the NAMESPACE that
-# commands/<namespace>/ gives it; typed prose gives only the PROSE verbs below. Each leading argument that is one of the command's FLAGS,
+# commands/<namespace>/ gives it; typed prose gives none. Each leading argument that is one of the command's FLAGS,
 # the arguments its file lists, gives its words too, and the first other word, a target, ends them:
 # `/ws:push delete` pushes and deletes, `/ws:review ai o/r#5` posts, `/ws:fix merge conflict` merges nothing.
 # `/ws:push` pushes what the closing block named and posts nothing; `/ws:post` pushes what its draft links, then posts.
@@ -497,40 +493,10 @@ def _leading(name, args):
     return _lead(name, args)[0]
 
 
-# Prose the user typed naming a publish gives what its command gives, per Invariant 2 of skills/core.md: `post it`,
-# `push`, `merge 247`. Only these three verbs: `edit the file` or `delete the temp file` names no publish. A bare yes
-# gives nothing, and neither does a verb in a question, after a negation or a `before` in its sentence, after an
-# article (`the merge conflict`), or in what the user quotes: pasted content, a `>` line, a code span or a quoted
-# string. Leaning the other way is the design: a missed word asks again, a wrong one publishes.
-PROSE = {w: COMMANDS[w] for w in ('post', 'push', 'merge')}
-PROSE_VERB = re.compile(r"(?i)(?<![\w'’/.:-])(" + '|'.join(PROSE) + r")(?![\w'’/.-])")
-NOT_ASKED = re.compile(r"(?i)\b(?:don['’]?t|do\s+not|never|not|no|nothing|nor|neither|can['’]?t|cannot|won['’]?t|"
-                       r"shouldn['’]?t|wouldn['’]?t|avoid|hold\s+off|wait|stop|before|until|unless|without|instead)\b")
-NOUN = re.compile(r"(?i)\b(?:the|a|an|this|that|my|your|its|our|their|any|each|every)\s+$")
-QUESTION = re.compile(r"(?i)^\W*(?:who|what|why|how|when|where|which|whether|if|did|does|is|are|was|were|has|have|"
-                      r"should|would|could)\b")
-QUOTED = re.compile(r'<pasted_content\b([^>]*)>.*?(?:</pasted_content\1>|\Z)|^[ \t]*>.*$|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”',
-                    re.S | re.M | re.I)
-SENTENCE = re.compile(r'(?<=[.!?;])\s+|\n\s*\n')
-
-
-def prose_words(text):
-    """The words the user's own prose gives, per PROSE: each verb asked for in a sentence that is no question."""
-    given = set()
-    for sentence in SENTENCE.split(QUOTED.sub(' ', text)):
-        if sentence.rstrip().endswith('?') or QUESTION.match(sentence):
-            continue
-        given.update(*(PROSE[m[1].lower()] for m in PROSE_VERB.finditer(sentence)
-                       if not NOT_ASKED.search(sentence[:m.start()]) and not NOUN.search(sentence[:m.start()])))
-    return given
-
-
 def command_words(text):
-    """The gate's words the turn gives: its slash commands, read from the lines turn_text marks with COMMAND, and the
-    publish verbs its typed prose names."""
-    lines = text.splitlines()
-    given = prose_words('\n'.join(line for line in lines if not line.startswith((COMMAND, UNTYPED))))
-    for line in lines:
+    """The gate's words the turn's slash commands give, read from the lines turn_text marks with COMMAND."""
+    given = set()
+    for line in text.splitlines():
         if line.startswith(COMMAND):
             name, *args = line[len(COMMAND):].lower().split() or ['']
             name = _command(name)
@@ -551,7 +517,7 @@ def gives_force(text):
 
 
 def gives(text, word):
-    """The turn gives the word: one of its slash commands or its prose verbs gives it."""
+    """The turn gives the word: one of its slash commands gives it."""
     return word in command_words(text)
 
 

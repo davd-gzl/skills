@@ -29,9 +29,9 @@ Nothing has been posted.
 - Explain any skipped check, held finding or unfinished work and why it
   matters. Keep `Decided:` for decisions a task requires or a night run
   leaves for review.
-- A choice only the user can make is explained, each option with its cost, then asked once; a publish is asked in plain words in the reply, never through the question tool, whose answer the gate never reads.
+- A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked through the question tool or offered as a reply button, since its word is typed and a button sends prose.
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.
-- Every publish offered is its own line, a plain question naming every destination: `` Push `fix-cache` to acme/app, updating #42? ``.
+- Every word offered is its own line, word first, then an imperative naming every destination: `` `push`: push `fix-cache` to acme/app, updating #42 ``.
 - Name material risks and unchecked assumptions when handing over a change.
 - A table the user asks for gives each row what it takes to understand it without opening anything else. A table of their pull requests lists every draft, one row each, with every link needed to open it, ordered by severity, then by the shorter review.
 - On `retro`, report what worked and what slowed the session. Handle each

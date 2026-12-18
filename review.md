@@ -171,6 +171,7 @@ git diff $(git merge-base <remote>/<base-branch> <new-sha>) <new-sha> | git patc
 
 - Run the project's own test and lint commands from its CI workflow file, pinned versions included.
 - **Run each suite once per tree state into a file under `<scratch>`, and read only a grep of it**: exit code, failing names, counts. The draft's repro pastes from that file.
+- **Where the harness cannot select one fixture, run a probe in a copy of the package pruned to that fixture, never in the worktree**, with the copy recipe in the project's delta.
 - Run a failing check on the merge base before blaming the diff, and reproduce there the problem the change says it fixes, so *Design first* has evidence.
 - Build the project's tool once from the head worktree, passed as `--prebuilt <tool>`; where the head has no source for it, install it at the revision the target names and record that in `claims.md`.
 - **Run the static analyzers `projects/<repo>/AGENTS.md` names in `## Review tools` at the head**, leaving out one a CI job already fails on. Write each real defect, Warning or above, as a candidate shaped per `review-finder/SKILL.md`, angle `analyzer`, to `<round dir>/candidates/analyzers.json`, passed to setup as `--analyzers`.
@@ -205,7 +206,7 @@ run by step 10 of *Fix* in `skills/change.md`, or a pass per *The critical
 pass*, skips it.
 
 - A sound design gets `Design: sound` and why in one clause.
-- **A doubtful one stops that target's launch for a talk with the user**: the problem measured, what the design gets wrong, the alternative and each one's cost. After it, an objection the user upholds reaches the stages through `--notes`.
+- **A doubtful one holds that target's launch and every step after it, a draft and a post included, for a talk with the user**: the problem measured, what the design gets wrong, the alternative and each one's cost. The user's answer ends the post a `review ai` carried, a later post waiting for `/ws:post ai`, and an objection they uphold reaches the stages through `--notes`.
 
 ## The run's return
 

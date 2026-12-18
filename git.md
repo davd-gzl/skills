@@ -143,12 +143,15 @@ the base removed what the branch is built on, or two edits set one value
 differently. Resolve a mechanical one keeping what each side meant, run the
 checks the branches ran, and commit once they pass, unless
 `skills/consent.md` holds project code uncommitted until its push. On `/ws:merge` of the
-user's own pull request, do this in a worktree at its head, push the merge
-commit, and merge through `ws-merge` once checks pass on it.
+user's own pull request whose head repository is theirs, do this in a worktree
+at its head, push the merge commit, and merge through `ws-merge` once checks
+pass on it. Where a check still fails, nothing is pushed: the merge commit
+stays in the worktree and the reply names the failing check.
 
 For a conflict that needs a design decision, stop and report the files: what
 each side wants, why they differ, and what each resolution costs. No
-`git checkout --ours` or `--theirs`. Apply and commit the user's pick.
+`git checkout --ours` or `--theirs`. Apply and commit the user's pick; nothing
+is pushed or merged on `/ws:merge` until the user types `/ws:merge` again.
 
 ## A stale branch
 

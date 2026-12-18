@@ -28,7 +28,7 @@ Nothing has been posted.
 
 - Explain any skipped check, held finding or unfinished work and why it
   matters. Keep `Decided:` for decisions a task requires.
-- A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked in chat, since the layer above asks it, per Invariant 1 of `skills/core.md`.
+- A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked in chat: the layer above asks it, or with none the reply names the `/ws:` command it waits on, per the publish-line bullet below and Invariant 1 of `skills/core.md`.
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.
 - Each publish waiting on the user is its own line, its command first, then the action naming every destination: `` `push`: push `fix-cache` to acme/app, updating #42 ``.
 - Name material risks and unchecked assumptions when handing over a change.

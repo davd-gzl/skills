@@ -41,12 +41,19 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
    The agent-os sandbox holds no GitHub login: a push, a pull request, a
    comment, an issue and a merge go through `ws-push`, `ws-pr`, `ws-comment`,
    `ws-issue` and `ws-merge`, and the broker outside shows each to the user,
-   who allows or denies it. With no layer above, the agent runs the publish
-   its task needs itself. A denied publish is named in one line, and the local
-   work carries on.
-2. **The user allows a publish in the layer above, never in chat.** `go`,
-   `ok` and `yes` carry on the local work. A hold another rule sets, a scrub
-   hit or a disclosure, stops the publish in the box or out of it.
+   who allows or denies it. With no layer above, a publish waits for the
+   user's `/ws:` command whose file, or a skill its file runs, sends that
+   publish under the arguments typed, `/ws:push`, `/ws:post`,
+   `/ws:merge` or `/ws:review ai` among them, typed in the turn or starting
+   the run that publishes, per `skills/shortcuts.md`. The merger agent of
+   `skills/agents/merger/SKILL.md` merges, labels and comments under its own
+   account, outside this rule. A denied or waiting publish is named in one
+   line, and the local work carries on.
+2. **The user allows a publish in the layer above, or with none by the
+   user's `/ws:` command, per Invariant 1, never by other words in chat.**
+   The merger agent's exception in Invariant 1 stands. `go`, `ok` and `yes` carry on the
+   local work. A hold another rule sets, a scrub hit or a disclosure, stops
+   the publish in the box or out of it.
 3. **A token's reach is not permission.** Outside the sandbox, a publish runs
    through the `ws-*` commands or the command a skill names for it, and only
    on the target its task names.

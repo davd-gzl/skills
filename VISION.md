@@ -21,7 +21,8 @@ simple and fast to follow.
 
 - Every push, pull request, comment, issue and merge from the agent sandbox
   goes through a broker outside it, which asks me to allow or deny it, and no
-  word I type grants one, `ok` and `yes` included. The rules are in
+  word I type grants one, `ok` and `yes` included. With no broker, my `/ws:`
+  command for it grants one, beside the merger agent's own merges. The rules are in
   [core.md](core.md).
 - Secure by design beats restraining. A rule an agent may skip closes no gap,
   so the guard is a layer above the agent: the broker holding the login, git hooks

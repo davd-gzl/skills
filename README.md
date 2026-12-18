@@ -262,7 +262,7 @@ No hook inside the agent guards a publish: the agent runs as me, so a hook it
 can read it can route around. The agent-os sandbox holds no GitHub login; its
 `ws-push`, `ws-pr`, `ws-comment`, `ws-issue` and `ws-merge` hand each request
 to a broker outside, which shows it to me and runs it with my login only once
-I allow it. With no such layer, the agent runs what its task needs itself.
+I allow it. With no such layer, a publish waits for my `/ws:` command for it, beside the merger agent's own merges.
 
 ### No prompt stops a run
 

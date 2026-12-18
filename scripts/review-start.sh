@@ -116,6 +116,14 @@ for c in projects/*/checkout; do
 done
 [ -n "$CO" ] || {
   printf 'review-start: no projects/*/checkout has a remote on %s/%s\n' "$OWNER" "$REPO" >&2
+  # A worktree's submodules start empty, and a remote added by hand in the main checkout is not in .gitmodules.
+  MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  for c in projects/*/checkout; do
+    [ -e "$c/.git" ] && continue
+    git -C "$MAIN/$c" remote -v 2>/dev/null | grep -qiE "github[.]com[:/]$OWNER/$REPO([.]git)? " || continue
+    printf 'review-start: %s is empty here: git submodule update --init --reference %s/%s %s, then add its remote on %s/%s\n' \
+      "$c" "$MAIN" "$c" "$c" "$OWNER" "$REPO" >&2
+  done
   printf 'review-start: check .gitmodules before adding a checkout. See Layout in skills/workspace.md.\n' >&2
   printf 'review-start: git submodule add https://github.com/%s/%s.git projects/<project>/checkout\n' "$OWNER" "$REPO" >&2
   exit 2

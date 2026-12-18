@@ -65,6 +65,7 @@ section under the marker.
 ### Body rules
 
 - The Body opens on a summary of one or two sentences, a plain paragraph: whether the change can go in and why, then which comments block it and which are optional, named by subject, never `path:line`: `This keeps a revoked token valid until logout, so it can't go in yet. The expiry comment is the blocker; the naming one is optional.`
+- Where a check whose result would change the conclusion could not run, the summary names it and what it would settle, within its two sentences.
 - Under it, a list per *Posted comments* in `skills/writing-style.md`: cross-cutting synthesis and every finding no single line owns. Past the summary, never mention an anchored finding, re-describe the change or restate thread state.
 - A finding with several cases is one line for the claim, then a nested bullet per case naming its condition and outcome.
 - **Never pin a line the finding does not want changed.** Anchor on the line that gets edited; where it sits outside the diff, the finding is a Body bullet with its own links.
@@ -138,7 +139,7 @@ the pushed sha and stops.
 
 - Every `file:line` reference is a link to a blob at the reviewed sha: `` [`file:line`](https://github.com/<head-owner>/<repo>/blob/<sha>/<path>#L<line>) ``, ranges `#L<a>-L<b>`, the owner from `gh pr view <n> --json headRepositoryOwner`. A rendered file such as `.md` needs `?plain=1` before the anchor. Never a bare backticked `file:line`.
 - A link proves the exact clause it anchors: read the cited lines and confirm the number, symbol or behaviour is there. One claim per anchor.
-- Attribute a behaviour to what guarantees it: a toolchain detail cites the toolchain, never a spec that does not require it.
+- Attribute a behaviour to what guarantees it: a toolchain detail cites the toolchain, never a spec that does not require it. Where the spec guarantees less than what was observed, say so.
 - Prose in `comment_<model>.md` writes the reviewed repo's shas bare. Never strip links from it, a private reviewed repo included.
 
 ### Posting

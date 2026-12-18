@@ -132,9 +132,12 @@ A rule cuts the round, never an agent:
 worktree or finder exists**, nothing executed, where
 `gh api repos/<repo>/pulls/<n> --jq '.author_association'` reads `NONE` or
 `FIRST_TIME_CONTRIBUTOR`, or nobody has reviewed the target on the forge yet,
-whatever its author's association. Step 3 runs no outside code before it. Read the raw diff for build, CI and shell changes,
-code that executes, reaches the network or reads credentials, encoded code
-and Trojan Source characters, and say in the review what it found.
+whatever its author's association. Step 3 runs no outside code before it.
+The pass reads the raw diff for changes to the build and dependency surface,
+CI workflows, lockfile, manifest, container files and shell scripts; for code
+that executes, reaches the network, reads credentials or the environment, or
+writes the filesystem; for encoded or generated code; and for Trojan Source
+characters. The review says what the pass found.
 
 - Read `projects/<repo>/CONTEXT.md` first: a finding class the author asked not to receive ships `SKIP`.
 - Read the description, linked issues, every comment, `gh api --paginate repos/<repo>/issues/<n>/comments` and `.../pulls/<n>/comments`, past reviews, then the diff whole.
@@ -207,9 +210,14 @@ pass*, skips it.
 ## The run's return
 
 After an interruption, check the running process and `result.json` against
-the requested head. A redraft from a complete result runs only the drafting
-path, `scripts/review-source-draft.py` for a source-only round. Resume an
-incomplete run from `argv` in `launch.json` only when no runner is active.
+the requested head. Resume an incomplete run from `argv` in `launch.json` only
+when no runner is active.
+
+A redraft from a complete run first runs step 10's disclosure check again,
+then the drafting path with no finder or judge,
+`scripts/review-source-draft.py` for a source-only round, then, before the
+draft goes out, the thin-cell check, the head check and the `Mergeable:`
+conditions of *Handover* again.
 
 | Return | Action |
 | --- | --- |

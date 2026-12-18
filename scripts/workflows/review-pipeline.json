@@ -110,6 +110,9 @@
   "lean": {
    "finder": {
     "serious_only": true
+   },
+   "reflector": {
+    "outside_diff": "list"
    }
   }
  },

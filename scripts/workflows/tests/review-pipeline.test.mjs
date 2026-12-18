@@ -418,11 +418,11 @@ test('a reflector line past the end of its file at the head goes to a thin cell,
 test('under lean a reflector entry outside the diff reaches no judge and goes on the result under outside_diff; normal judges it', async () => {
   const bugs = [{ file: 'pkg/a.go', line: 5, summary: 'in', check: 'c' }, { file: 'lib/z.sh', line: 40, summary: 'outside', check: 'c2' }]
   const answers = () => ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED] }, reflect: { other_bugs: bugs } })
-  const lean = await go(nargs({ skip_judges: true, scope: 'lean', file_length: { 'pkg/a.go': 20, 'pkg/b.go': 20 } }), answers())
+  const lean = await go(nargs({ skip_judges: true, scope: 'lean' }), answers())
   assert.deepEqual(lean.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 5]], 'only the entry in the diff reaches a judge')
   assert.deepEqual(lean.result.outside_diff, [{ file: 'lib/z.sh', line: 40, summary: 'outside', check: 'c2' }])
   assert.ok(lean.logs.includes('reflect: lib/z.sh:40 not judged, outside the diff under lean'), lean.logs.join('\n'))
-  const normal = await go(nargs({ skip_judges: true, file_length: { 'pkg/a.go': 20, 'pkg/b.go': 20 } }), answers())
+  const normal = await go(nargs({ skip_judges: true }), answers())
   assert.deepEqual(normal.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 5], ['lib/z.sh', 40]])
   assert.equal(normal.result.outside_diff, undefined)
 })

@@ -1262,13 +1262,13 @@ for (const b of REFLECTED_BUGS.filter(pastEnd)) {
   if (!leadOf(b.lead)) THIN.push(thinCell({ topic: b.summary, files: [b.file] }, why))
 }
 const RAISED = REFLECTED_BUGS.filter(b => !pastEnd(b))
-// Under the lean scope a reflector entry on a file args.file_length does not list, one outside the diff, reaches no
-// judge: it goes on the result under outside_diff for the user to pick from, per Judging in skills/review.md.
-const LEAN = A.scope === 'lean' && Object.keys(A.file_length || {}).length > 0
-const inDiff = b => Object.hasOwn(A.file_length || {}, b.file)
-const OUTSIDE_DIFF = LEAN ? RAISED.filter(b => !inDiff(b)).map(b => ({ file: b.file, line: b.line, summary: b.summary, check: b.check })) : []
+// reflector.outside_diff 'list', which the lean scope sets: a reflector entry on a file args.file_lines does not list,
+// one outside the diff, reaches no judge and goes on the result under outside_diff, per Judging in skills/review.md.
+const LIST_OUTSIDE = A.stages?.reflector?.outside_diff === 'list' && Object.keys(A.file_lines || {}).length > 0
+const judged = b => !LIST_OUTSIDE || Object.hasOwn(A.file_lines, b.file)
+const OUTSIDE_DIFF = RAISED.filter(b => !judged(b)).map(b => ({ file: b.file, line: b.line, summary: b.summary, check: b.check }))
 for (const b of OUTSIDE_DIFF) log(`reflect: ${keyOf(b)} not judged, outside the diff under lean`)
-const ADDED = RAISED.filter(b => !LEAN || inDiff(b))
+const ADDED = RAISED.filter(judged)
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
 // A lead the reflector raised is a candidate now, and one it settled is answered: neither stays thin.

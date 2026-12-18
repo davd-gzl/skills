@@ -1262,7 +1262,13 @@ for (const b of REFLECTED_BUGS.filter(pastEnd)) {
   if (!leadOf(b.lead)) THIN.push(thinCell({ topic: b.summary, files: [b.file] }, why))
 }
 const RAISED = REFLECTED_BUGS.filter(b => !pastEnd(b))
-const ADDED = RAISED
+// Under the lean scope a reflector entry on a file args.file_length does not list, one outside the diff, reaches no
+// judge: it goes on the result under outside_diff for the user to pick from, per Judging in skills/review.md.
+const LEAN = A.scope === 'lean' && Object.keys(A.file_length || {}).length > 0
+const inDiff = b => Object.hasOwn(A.file_length || {}, b.file)
+const OUTSIDE_DIFF = LEAN ? RAISED.filter(b => !inDiff(b)).map(b => ({ file: b.file, line: b.line, summary: b.summary, check: b.check })) : []
+for (const b of OUTSIDE_DIFF) log(`reflect: ${keyOf(b)} not judged, outside the diff under lean`)
+const ADDED = RAISED.filter(b => !LEAN || inDiff(b))
   .map(b => merge({ file: b.file, line: b.line, angle: 'reflect', band: 'Warning', summary: b.summary, failure_scenario: b.summary, mechanism: b.mechanism || '', verify_by: b.check, fix_kind: 'code', run: false, finder: 'reflect', ...(b.catalog_line ? { catalog_line: b.catalog_line } : {}) })).filter(Boolean)
 cands.push(...ADDED)
 // A lead the reflector raised is a candidate now, and one it settled is answered: neither stays thin.
@@ -1272,7 +1278,7 @@ const LEADS_DONE = new Set([...SETTLED_LEADS.map(([c]) => c), ...RAISED.map(b =>
 for (let i = THIN.length - 1; i >= 0; i--) if (LEADS_DONE.has(THIN[i])) THIN.splice(i, 1)
 if (LEADS_DONE.size) log(`reflect: ${LEADS_DONE.size} lead${LEADS_DONE.size === 1 ? '' : 's'} settled or raised, off thin`)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
-if (A.skip_judges === true) return { ...unjudged('skip_judges'), ...(REFLECT_FAILED ? { reflector: REFLECT_FAILED } : {}) }
+if (A.skip_judges === true) return { ...unjudged('skip_judges'), ...(OUTSIDE_DIFF.length ? { outside_diff: OUTSIDE_DIFF } : {}), ...(REFLECT_FAILED ? { reflector: REFLECT_FAILED } : {}) }
 await Promise.all([FIRST, wave(ADDED)])
 log(`judges: ${live.length + ADDED.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
@@ -1338,6 +1344,7 @@ const RESULT = { target: A.target, sha: A.sha, ...(SOURCE_ONLY ? { source_only: 
   ...(LEADS_SETTLED.length ? { leads_settled: LEADS_SETTLED } : {}),
   ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
   ...(OTHER_BUGS.length ? { other_bugs: OTHER_BUGS } : {}),
+  ...(OUTSIDE_DIFF.length ? { outside_diff: OUTSIDE_DIFF } : {}),
   judges: JUDGES, ...(JUDGES_FAILED.length ? { judges_failed: JUDGES_FAILED } : {}), ...(REFLECT_FAILED ? { reflector: REFLECT_FAILED } : {}),
   ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length || SECOND_JUDGES.unjudged.length ? { second_judges: SECOND_JUDGES } : {}),
   sweep: `./scripts/round-sweep.sh ${A.head_worktree} ${A.scratch}` }

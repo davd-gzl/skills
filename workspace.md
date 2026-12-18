@@ -153,7 +153,7 @@ workspace's repository. The search runs `todo find` and, one word at a time,
 `gh issue list -R <skills repo> --search '<word>'`, and the issue opens with
 `gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
 for a finding an open issue names, put off or fixed in the turn, the reply
-names that issue and its close, unless a `Fixes` line of the
+names that issue and offers its close, unless a `Fixes` line of the
 fixing pull request closes it on merge.
 
 Before a pull request body on the workspace's own repository or on the skills

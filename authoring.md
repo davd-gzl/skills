@@ -219,8 +219,9 @@ holds a harness for it.
   worktree's absolute path after `git add -N` on new files; a hotfix's fresh
   read covers it.
 - Run `./scripts/rules lint` over every file the edit touched, plus `core.md`,
-  `consent.md` and the workspace root `AGENTS.md`, and fix what it reports. It
-  blocks only a folder skill naming a file outside its folder, per Invariant 13.
+  `consent.md` and the workspace root `AGENTS.md`, and fix what it reports
+  rather than narrowing what it reads. It blocks only a folder skill naming a
+  file outside its folder, per Invariant 13.
 
 Before committing a rule, or a script or hook it names, take the first matching
 row, and keep the change uncommitted until the review ends.

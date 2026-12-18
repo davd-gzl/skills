@@ -34,9 +34,13 @@ the list is in *Invariant exceptions* or *Workflow scratch* in the workspace
   need: a tidy-up beside it is offered, never written. What the task leaves
   out goes in one sentence of the handover. A request for ideas is answered
   from reads and read-only commands alone, with no subagent, test run, edit or
-  commit until the user names the work.
+  commit until the user names the work; a vague affirmative after one names
+  none, since no local work is in flight, unless the reply ended on one
+  design to accept. This ideas rule outranks the first Principle and every
+  rule asking for a fix, a run, a write or a check in the same turn.
 - **Read the rule before writing the artifact.** Each artifact's skill, named
-  under *Skills* in `skills/workspace.md`, is read whole before its first line.
+  under *Skills* in `skills/workspace.md`, is read whole before its first line,
+  and again after a compaction drops it.
 - **Measure, never assume.** Every claim about an artifact comes from a command
   run this session, never from memory or a summary.
 - **Read the artifact back after editing it, before reporting it done.** Read
@@ -54,13 +58,18 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
    user's `/ws:` command whose file, or a skill its file runs, sends that
    publish under the arguments typed, `/ws:push`, `/ws:post`,
    `/ws:merge` or `/ws:review ai` among them, typed in the turn or starting
-   the run that publishes, per `skills/shortcuts.md`. The merger agent of
+   the run that publishes, per `skills/shortcuts.md`. A command with two
+   possible readings publishes nothing and names the choice: a submitted
+   review cannot be deleted. The merger agent of
    `skills/agents/merger/SKILL.md` merges, labels and comments under its own
    account, outside this rule. A close, a branch delete and a ready-marking
-   are publishes too. Undoing a publish is a publish: an edit, a minimise, a
-   dismissal or a retraction of anything posted is drafted, shown and waits,
-   even when it repairs the agent's own mistake. A denied or waiting publish
-   is named in one line, and the local work carries on.
+   are publishes too, and so is any other action that reaches outside the
+   machine and that the user would want to check before it happens, a
+   deploy or a package release: it is drafted and waits the same way.
+   Undoing a publish is a publish: an edit, a minimise, a dismissal or a
+   retraction of anything posted is drafted, shown and waits, even when it
+   repairs the agent's own mistake. A denied or waiting publish is named in
+   one line, and the local work carries on.
 2. **The user allows a publish in the layer above, or with none by the
    user's `/ws:` command, per Invariant 1, never by other words in chat.**
    The merger agent's exception in Invariant 1 stands. `go`, `ok` and `yes` carry on the

@@ -11,7 +11,7 @@ in `claims.md` has not been reported; where the two disagree, the comment wins.
 
 Draft in the round directory beside `claims.md`. `round assemble` writes the mechanical lines, the `Status:` line, *Finder and judge summary*, each finding's fold and a security fix's Nits fold, on every run, keeping every other line; the drafter writes the sentences, per *Posted comments* in `skills/writing-style.md`. A `## SKIP <path>:<line>` header marks a finding that never goes out; never delete it, since the marker survives regeneration.
 
-A target with no PR gets a GitHub issue draft in the same filename: `Target:` and `Event: ISSUE` in place of the PR header, then `## Title`, `## Body`, and the `## <path>:<line>` sections as plain headers inside the body, each closing with fixed-on-branch or left-out and why. It goes up as an issue while the issue switch is on.
+A target with no PR gets a GitHub issue draft in the same filename: `Target:` and `Event: ISSUE` in place of the PR header, then `## Title`, `## Body`, and the `## <path>:<line>` sections as plain headers inside the body, each closing with fixed-on-branch or left-out and why. It goes up through `ws-issue` as Invariant 1 of `skills/core.md` lets it.
 
 A finding another reviewer, or the posting account, already raised ships `SKIP`, attributed in `claims.md`, with `Already raised: <comment-url>` as its first line under the fold.
 
@@ -83,7 +83,7 @@ section under the marker.
 
 - PLAUSIBLE is a judge's reading; a finding no judge reached is UNVERIFIED. A judge's own PLAUSIBLE finding posts, its fold carrying `PLAUSIBLE: <model>` and a line saying what the read showed and the check that would settle it: `- Opus 5.5 (read): the guard skips the owner check on this path; not run, since it needs Docker as root`. One two judges split on stays `SKIP`. `scripts/post-review.sh` refuses a PLAUSIBLE row whose fold carries no `PLAUSIBLE:`.
 - Minimal bold. GitHub-flavored markdown: blank line after `<summary>`, continuation indented 2 spaces under list items, `<details>` nested at most one level.
-- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. The user may post a lighter event; `Event:` records what went out.
+- `Event:` defaults from the verdict: APPROVE → APPROVE, REQUEST CHANGES → REQUEST_CHANGES, COMMENT and CLOSE → COMMENT. The user may post a lighter event; `Event:` records what went out. Name the event beside the draft, never after it, so one `/ws:post` settles both; the event moves to a lighter one only when the user names it in the turn, never carried from a past turn, `post ai`'s `COMMENT` aside.
 - Never review your own pull request. The author posts one inline comment per part a reviewer should open, saying why it matters; the body's `## Review`, per `skills/pr-body.md`, names the one to three that cost most.
 - Two defects where fixing one leaves the other are two sections.
 - Order findings: the one that makes the others legible leads, then Critical, Warning, Missing test, Nit, Suggestion, Refactor; file order within a band.

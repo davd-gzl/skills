@@ -21,9 +21,18 @@ the list is in *Invariant exceptions* or *Workflow scratch* in the workspace
   request stays a review comment. Any other finding goes to an issue, per
   *Writing it down* in `skills/workspace.md`, and the task carries on; a
   subagent files none and names it in its report.
-- **Build what the task asks for and nothing speculative.** No flag, helper,
-  mode or rule for a case nobody has met, and no line a fix does not need: a
-  tidy-up beside it is offered, never written. A request for ideas is answered
+- **Build what the task asks for and nothing speculative.** Before building a
+  fix, a rule's included, or a change that adds a file, a stage or a code
+  path, the reply opens on the problem in one line, the smallest design that
+  solves it and the check that shows it solved, unless the change's `spec.md`
+  and `plan.md` carry them; the design is built once the user accepts it, so
+  that reply ends the turn, the same-turn fix of the first Principle
+  included. A trivial fix, a typo, a wrong value or a line whose every effect
+  the diff shows, is built at once and named as trivial. A `/ws:autopilot`
+  task builds on its own design and names it in its `- Done:` line. No flag,
+  helper, mode or rule for a case nobody has met, and no line a fix does not
+  need: a tidy-up beside it is offered, never written. What the task leaves
+  out goes in one sentence of the handover. A request for ideas is answered
   from reads and read-only commands alone, with no subagent, test run, edit or
   commit until the user names the work.
 - **Read the rule before writing the artifact.** Each artifact's skill, named

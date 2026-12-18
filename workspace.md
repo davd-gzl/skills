@@ -141,7 +141,7 @@ A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
 in `workspace.json` names instead, so the pull request fixing it closes it on
 merge with `Fixes #<n>`, per `skills/pr-body.md`. It stays on the workspace's
 repository where the user's login does not own that repository or it is a
-fork, where it names a guard, the publish gate, a scrub or a git hook letting
+fork, where it names a guard, the broker, a scrub or a git hook letting
 through what it should stop, and where it was seen in a disclosure or in a
 round on a repository holding an unpublished fix, an embargoed or an advisory
 one. A guard that refuses too much goes on the skills repository. Its body
@@ -154,7 +154,7 @@ workspace's repository. The search runs `todo find` and, one word at a time,
 `gh issue list -R <skills repo> --search '<word>'`, and the issue opens with
 `gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
 for a finding an open issue names, put off or fixed in the turn, the reply
-names that issue and its close on the `issue` switch, unless a `Fixes` line of the
+names that issue and its close, unless a `Fixes` line of the
 fixing pull request closes it on merge.
 
 Before a pull request body on the workspace's own repository or on the skills
@@ -187,10 +187,10 @@ word. The hotfix is a session the user can open, which this session starts and
 names in its reply, one a bug, and never this session's own work nor a
 subagent's: it cuts a branch from the default branch of the repository the
 fix lands in and ends in a pull request, whatever a consumer rule says of
-landing there without one. Its push and its pull request go up while their
-switches are on, and the session reports the link back. None starts in a turn answering a request for
+landing there without one. Its push and its pull request go up through the
+layer above, and the session reports the link back. None starts in a turn answering a request for
 ideas, nor for a fix that waits on a run or a capability not yet there. A gap
-in a guard, the publish gate, a scrub or a git hook, one that lets through
+in a guard, the broker, a scrub or a git hook, one that lets through
 what it should stop, goes to the user instead.
 
 A harness
@@ -200,9 +200,7 @@ the parent alone needs goes in none of them: `skills/short-form.md`, `skills/sho
 `skills/thinking.md` come through one SessionStart hook each, `./scripts/session-context.py`, whose text reaches
 the parent's session whole and no subagent, and `skills/reply.md` is read whole
 when a reply ends a piece of work. Another harness's own dotfile, `opencode.json` for one, lists the
-six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. What the harness must enforce is a hook in `.claude/settings.json` calling the publish gate,
-`skills/scripts/skill-gate.py hook-claude`, before every Bash command.
-No plugin, whose hooks inject rules this corpus never reviewed, and no harness
+six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. No plugin, whose hooks inject rules this corpus never reviewed, and no harness
 memory, `autoMemoryEnabled` off there, since the corpus holds every rule. Every directory
 carrying an `AGENTS.md` gets its adapter. A repo whose own layout differs keeps
 it.

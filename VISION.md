@@ -10,7 +10,7 @@ Where the files and tools differ, they change to follow it.
 ## TL;DR
 
 Agents do the reading, the measuring and the drafting. Nothing they make
-reaches anyone while I leave its switch off. A run is sized by the risk of the code, never
+reaches anyone until I allow it. A run is sized by the risk of the code, never
 by its length, and numbers decide the shape of every run: a script computes
 them the same way each time, and a config trained on past runs maps them to
 agents. Every run ends on metrics anyone can reproduce. Every agent owns a
@@ -19,11 +19,12 @@ simple and fast to follow.
 
 ## Agents draft, I publish
 
-- Every push, pull request, comment, issue and merge runs only while I have
-  its switch on, and no word I type grants one, `ok` and `yes` included. The
-  rules are in [core.md](core.md).
+- Every push, pull request, comment, issue and merge from the agent sandbox
+  goes through a broker outside it, which asks me to allow or deny it, and no
+  word I type grants one, `ok` and `yes` included. The rules are in
+  [core.md](core.md).
 - Secure by design beats restraining. A rule an agent may skip closes no gap,
-  so the guard is a tool: a hook that refuses a publish whose switch is off, git hooks
+  so the guard is a layer above the agent: the broker holding the login, git hooks
   that fire whatever made the commit, and agents that read untrusted code
   holding no credential and no privilege. Only the session I talk to acts.
 - Each agent gets the tools its step needs and nothing more. A tool it never

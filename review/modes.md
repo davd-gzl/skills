@@ -17,7 +17,7 @@ The subject is a PR by default. Two others recur; they change only *Prepare* in
 2. Launch one round per target, all at once, each with its own `args`: one run per target, per *Launch* in `skills/review.md`, and one orchestrator per target drafting from its return, per *The orchestrator agent* there.
 
 3. The master runs the *Final check* in `skills/review-comment.md` over every returned draft, before the commit. A subagent's own pass never stands in for it.
-4. After all return, the master makes a single commit covering all reviews, its subject naming every target, pushed while the `push` switch is on.
+4. After all return, the master makes a single commit covering all reviews, its subject naming every target, then pushed.
 5. Reconcile before handing over. When agents on coupled targets disagree, re-derive the answer from the source, name the constraint both sides must satisfy, and write the same conclusion into every affected draft. Never ship contradicting drafts, and never settle it by taking one agent's summary.
 
 A batch target set, `review all`: every open non-draft target absent from the

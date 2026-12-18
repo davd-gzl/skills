@@ -8,7 +8,7 @@ permalink: /
 The instruction sets my coding agents load before they write anything on my
 projects, and the tools that hold the agents to them. A skill is one Markdown
 file per kind of artifact: a review, a pull request body, an issue, a commit, a
-reply to me. The tools are a hook that refuses a publish whose switch I left off, git
+reply to me. The tools are git
 hooks that fire whatever tool or model made the commit, and a Rust crate
 holding the lint over the rules and the steps a program does better than a
 model.
@@ -63,10 +63,10 @@ workspace imports for every agent, since they bind whoever acts:
   this session, never from memory.
 - Read the artifact back after editing it, before reporting it done.
 
-Nothing reaches anyone while its switch is off. I set five, `push`, `pr`,
-`comment`, `issue` and `merge`, with a button or `ws-grant <switch> on|off`,
-and a hook refuses a publish whose switch is off. No word I type grants one,
-`go`, `ok` and `yes` included, and every draft is shown before it goes. Those
+Nothing reaches anyone without my Allow. In the agent sandbox a publish goes
+through a broker outside it, which shows me each push, pull request, comment,
+issue and merge to allow or deny. No word I type grants one, `go`, `ok` and
+`yes` included, and every draft is shown before it goes. Those
 rules sit in `core.md`. Each
 command is one file under [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.
@@ -261,17 +261,13 @@ on the corpus's own argument until the outcome table measures it.
 
 ## What enforces it
 
-### The publish gate
+### The layer above
 
-[`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) refuses the few commands that
-cannot be taken back without my command typed in the turn: a publish, a sync
-that resets a remote branch, an AI-authorship marker in a message, a commit
-identity set by hand. Reading a skill before its artifact is a rule the gate
-does not check.
-
-In Claude Code, the workspace's settings file wires it: the hook before `Bash`
-calls `skill-gate.py hook-claude`. Another harness wires its before-command hook
-the same way.
+No hook inside the agent guards a publish: the agent runs as me, so a hook it
+can read it can route around. The agent-os sandbox holds no GitHub login; its
+`ws-push`, `ws-pr`, `ws-comment`, `ws-issue` and `ws-merge` hand each request
+to a broker outside, which shows it to me and runs it with my login only once
+I allow it. With no such layer, the agent runs what its task needs itself.
 
 ### No prompt stops a run
 
@@ -323,7 +319,7 @@ since a missing link is no number.
 
 | Path | Does |
 | --- | --- |
-| [`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) | the publish gate and its hooks |
+| [`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) | the commit checks the git hooks run |
 | [`scripts/sections.py`](https://github.com/davd-gzl/skills/blob/main/scripts/sections.py) | cuts one `path#Heading` section out of a rule file; `check` lists every section name a pipeline config gives that matches no heading or matches two |
 | [`scripts/rule-growth.py`](https://github.com/davd-gzl/skills/blob/main/scripts/rule-growth.py) | the growth check behind `commit-msg` and `pre-push` |
 | [`scripts/scrub.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/scrub.sh) | the secret and private-name scan behind `pre-push`; `--tree` reads the whole tree |

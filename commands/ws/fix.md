@@ -1,5 +1,5 @@
 ---
-description: Fix an issue or finding on the fork, pushed and opened while the push and pr switches are on; ai fixes every reviewer comment on your pull request, pushes and answers each thread; quick pushes, opens and merges the fix once its round approves
+description: Fix an issue or finding on the fork, pushed and opened; ai fixes every reviewer comment on your pull request, pushes and answers each thread; quick pushes, opens and merges the fix once its round approves
 argument-hint: "[ai|quick] <issue, finding or pull request>"
 disable-model-invocation: true
 ---
@@ -13,4 +13,4 @@ Fix per *Fix* in `skills/change.md`, its step 10 a `/ws:review wide` of the fix'
     - The handover ends on no hold, no numbered open call and no design decision the loop of `skills/review/own-pr.md` applied on a `Decided:` line, step 11's check run and not left unchecked, and every job step 7 reproduces green, none reported as not run.
     - No Invariant of `skills/core.md` holds the push, and the change moves nothing an agent may push, post, merge or delete unasked. A change to a rule file, or to a script or hook a rule names, has ended its review of *Editing this corpus* in `skills/authoring.md`.
   - Before the merge, the GraphQL check of the `Mergeable:` bullet in *Handover* of `skills/review.md` reads `false` and `CLEAN`. The method is the only one `gh repo view <repo> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed` allows, else the merge style the consumer's project file records, else `--merge`. The merge runs `gh pr merge <n> -R <repo> --<method> --match-head-commit <pushed sha>`, with no `--auto`, `--admin` or branch delete and no conflict resolved.
-- Outside a night run, the finished change is pushed, and opened as a pull request where *Where a push goes* in `skills/git.md` sends it to one, each while its switch is on; a rule change first ends its review of *Editing this corpus* in `skills/authoring.md`. This lifts `/ws:fix` pushing nothing, and the `quick` hold on a change moving what an agent may push, post, merge or delete unasked. Every other hold of `quick` still stops it.
+- Outside a night run, the finished change is pushed, and opened as a pull request where *Where a push goes* in `skills/git.md` sends it to one; a rule change first ends its review of *Editing this corpus* in `skills/authoring.md`. This lifts `/ws:fix` pushing nothing, and the `quick` hold on a change moving what an agent may push, post, merge or delete unasked. Every other hold of `quick` still stops it.

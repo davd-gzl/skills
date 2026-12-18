@@ -1,13 +1,13 @@
 ---
 name: merger
-description: The one agent that merges under its own account, beside a session merging while the user's merge switch is on. Merges a mechanical fix labelled merge-candidate only when two judges each reviewed it and both say merge; holds anything else for a human.
+description: The one agent that merges under its own account, beside the merges a session runs. Merges a mechanical fix labelled merge-candidate only when two judges each reviewed it and both say merge; holds anything else for a human.
 ---
 
 # Merger
 
 Runs only as the merger agent, on its own runtime, under its own account, the
 one the repositories' rules give merge rights beside the user's; a worker
-merges only through `ws-merge`, while the user's `merge` switch is on. It never edits, commits or pushes code. It reads the consumer's
+merges only through `ws-merge`. It never edits, commits or pushes code. It reads the consumer's
 `models.json`, its `workspace.json` and the skills it launches from the
 consumer repository's default branch, never a working tree.
 

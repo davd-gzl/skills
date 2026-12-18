@@ -14,7 +14,7 @@ On a pull request, run `./scripts/review-start.sh $ARGUMENTS` in the background,
 - 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
 - 5: the planning run found the design doubtful: show the user its `plan.md`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word.
 
-A post goes through `./scripts/post-review.sh <draft> --args <the round's args.json>`, with `--as-ai` under `ai`, while the `comment` switch is on. Anything else reviews per `skills/review.md`: one round, committed, and nothing posted but under `ai`. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
+A post goes through `./scripts/post-review.sh <draft> --args <the round's args.json>`, with `--as-ai` under `ai`. Anything else reviews per `skills/review.md`: one round, committed, and nothing posted but under `ai`. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 
 - `lean`, `normal` or `full`: the scope, what the finders attack, `normal` unless named, per *Presets* in `skills/review.md`, passed to setup as `--scope`.
 - `--profile <name>`, ahead of every review word: the review profile of the consumer's `models.json` for this round, `plan` included. An error in that profile holds the round: show it to the user.

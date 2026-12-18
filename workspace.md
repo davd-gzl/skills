@@ -8,7 +8,7 @@ description: How a workspace mounting these skills runs: its layout, which skill
 The Principles and the Invariants are `skills/core.md`, what waits for a word
 `skills/consent.md`; nothing here is inherited, so nothing here binds a
 subagent.
-The workspace's own `workspace.md` adds its night runs, its sync, its commit
+The workspace's own `workspace.md` adds its sync, its commit
 identities, its machine and the facts naming its repositories.
 
 ## Layout
@@ -134,8 +134,7 @@ what was seen, and a body opening on `> AI issue, <model>` per
 `skills/consent.md`, then carrying where it was seen, the cause as far as
 traced, the check that settles it, and `Waits:` with what it waits on. A
 finding Invariant 6 makes a disclosure goes to the user before anything is
-filed, and a night run lists it under the change's `## Waiting on a human`
-instead, per *Night runs* in the workspace's own `workspace.md`.
+filed.
 A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
 `readlink` shows linking there included, goes on the repository `skills_repo`
 in `workspace.json` names instead, so the pull request fixing it closes it on

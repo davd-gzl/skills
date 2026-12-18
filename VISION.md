@@ -173,5 +173,5 @@ simple and fast to follow.
   CI already does.
 - Build what the task asks for, the smallest design that solves it. A review
   that makes me wait too long is a review I skip, so speed is part of quality.
-- Night runs take a list of tasks and do the local work. Everything that
-  would reach someone waits for me in the morning.
+- `autopilot` works a list of tasks while I am away, kept going by the
+  harness's goal. Everything that would reach someone waits for my Allow.

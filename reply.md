@@ -27,8 +27,7 @@ Nothing has been posted.
 ## The closing block
 
 - Explain any skipped check, held finding or unfinished work and why it
-  matters. Keep `Decided:` for decisions a task requires or a night run
-  leaves for review.
+  matters. Keep `Decided:` for decisions a task requires.
 - A choice only the user can make is explained, each option with its cost, then asked once; a publish is never asked in chat, since the layer above asks it, per Invariant 1 of `skills/core.md`.
 - Before a reply in a summarized session says nothing waits, list every topic the session opened, from the summary and from `git log --since=<session start> --format=%s`.
 - Each publish waiting on the user is its own line, its command first, then the action naming every destination: `` `push`: push `fix-cache` to acme/app, updating #42 ``.

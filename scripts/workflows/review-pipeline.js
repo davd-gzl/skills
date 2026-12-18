@@ -678,6 +678,10 @@ const DISCLOSED = []
 // The judges' other real bugs, which no judge files as a candidate: the master reads them off the result.
 const OTHER_BUGS = []
 const JUDGE_QUESTIONS = new Map()
+// Each judge call and its verdict file, so the draft names each judge by the model its label ran on; and each judge
+// call that failed twice, with the text of an answer that did not parse where the runner kept one.
+const JUDGES = []
+const JUDGES_FAILED = []
 // The thin cells the round returns, written to thin.json for the next round of the change: each cell a finder left
 // unfinished, a dead finder's cells, a bound no run covered, a shallow finder's cells, and each lead a finder
 // returned that the reflector neither settled nor raised; no second wave runs, per the size of a round in skills/review.md. Section none where no section owns the file.
@@ -782,6 +786,8 @@ function collect(finders, results) {
 // that disprove it ships UNVERIFIED. A call that throws runs once more; one that fails twice keeps its candidate,
 // unrun.
 const DISK_MB = 1024
+// A stage's error as a log line or a record names it.
+const errText = e => String((e && e.message) || e).slice(0, 120)
 // retry, from 1, opens the prompt on "Disk retry <retry>." so the runner's cache misses the judge's disk answer;
 // judgeOnce passes it only to a judge whose answer at retry - 1 named the DISK_MB floor.
 const DISK = (what, retry) => `${retry ? `Disk retry ${retry}. ` : ''}Before your first write or worktree, run df -Pm on ${A.scratch} and on the nearest existing directory of ${A.round_dir}, in the same message as your first reads, never a turn of its own: where either shows under ${DISK_MB} MB available, write nothing and return at once, ${what}, starting with "disk:" and the MB free.`
@@ -790,14 +796,16 @@ const diskWhy = said => `the judge found the disk under the ${DISK_MB} MB floor,
 let DISK_LOW = ''
 const PROOF = 'Your question is whether the candidate is real, never whether to remove it. First check its quoted line stands at its file and line at the head. Then run the check at the head and at the merge base, per step 1 of your skill\'s Steps: the smallest check that would prove it. A run that shows it promotes it, and may raise its band; a check you could not build never demotes it: it stays PLAUSIBLE with the check named. A REFUTED verdict quotes in refuted_by the output of the check you ran or the lines that disprove it. Candidates handed to you together share a change and nothing else: each gets a check, a run and a verdict of its own, and a run for one never settles another. A run that fails some other way than the candidate says is a real bug of its own: file it under other_bugs.'
 const SLICE = A.slice_pack ? `- The slice pack: ${A.slice_pack}, each changed function at the head and the merge base with its callers and callees.\n` : ''
+// The candidates the reflector merged into this one, a disclosure mark included, which every judge reads.
+const alsoRaised = c => (c.same || []).map(m => `\nAlso raised as #${m.index} ${m.file}:${m.line}: ${m.summary}${m.disclosure === true ? ' (marked a disclosure: your verdict must also settle this security claim)' : ''}`).join('')
 function judgePrompt(cs, name, retry) {
   if (SOURCE_ONLY) return `${sourceIntro}
 You are an independent judge. Check each candidate against the pinned excerpts. Return PLAUSIBLE for material claims that need runtime evidence. Return REFUTED only with source that disproves the claim and cite it under refuted_by. CONFIRMED is available for below-Warning source findings you can actually establish. Use UNVERIFIED when the necessary source is absent. Use how "read" or "trace"; leave run outputs and artifact paths empty. Record a separate new material question under questions with the source anchor and evidence needed. Each candidate is reviewed once and keeps its own index.
-${cs.map(c => `Candidate #${c.index}: ${c.file}:${c.line} — ${c.summary}. Evidence needed: ${c.verify_by || 'independent source trace'}.`).join('\n')}
+${cs.map(c => `Candidate #${c.index}: ${c.file}:${c.line} — ${c.summary}. Evidence needed: ${c.verify_by || 'independent source trace'}.${alsoRaised(c)}`).join('\n')}
 
-${sourceReviewContext([...new Set(cs.flatMap(c => [c.file, ...BUNDLES.filter(b => b.files.includes(c.file)).flatMap(b => b.files)]))])}`
+${sourceReviewContext([...new Set(cs.flatMap(c => [c, ...(c.same || [])]).flatMap(c => [c.file, ...BUNDLES.filter(b => b.files.includes(c.file)).flatMap(b => b.files)]))])}`
   // Which finder raised a candidate, its framing or model, never reaches the judge, per What each role reads.
-  const item = c => `Candidate #${c.index}: ${c.file}:${c.line}\nQuoted line: ${c.quote || 'none given'}\nSummary: ${c.summary}\nMechanism: ${c.mechanism || ''}\nTrigger: ${c.trigger || c.failure_scenario || ''}\nCheck named by the finder: ${c.verify_by}\nFinder's band: ${c.band}${c.run ? `\nThe finder ran it. Its evidence: ${c.evidence || ''}${c.repro_path ? `\nIts artifact: ${c.repro_path}` : ''}` : ''}${(c.same || []).map(m => `\nAlso raised as #${m.index} ${m.file}:${m.line}: ${m.summary}${m.disclosure === true ? ' (marked a disclosure: your verdict must also settle this security claim)' : ''}`).join('')}\n${PRIOR(c)}`
+  const item = c => `Candidate #${c.index}: ${c.file}:${c.line}\nQuoted line: ${c.quote || 'none given'}\nSummary: ${c.summary}\nMechanism: ${c.mechanism || ''}\nTrigger: ${c.trigger || c.failure_scenario || ''}\nCheck named by the finder: ${c.verify_by}\nFinder's band: ${c.band}${c.run ? `\nThe finder ran it. Its evidence: ${c.evidence || ''}${c.repro_path ? `\nIts artifact: ${c.repro_path}` : ''}` : ''}${alsoRaised(c)}\n${PRIOR(c)}`
   return `${common('verifier', { who: name })}
 You are the judge of ${cs.length === 1 ? `candidate #${cs[0].index}` : `${cs.length} candidates on ${[...new Set(cs.map(c => c.file))].join(', ')}`} of this round, never the finder of ${cs.length === 1 ? 'it' : 'any'}. What you are handed:
 - The candidate${cs.length === 1 ? '' : 's'} below.
@@ -817,11 +825,23 @@ const saysDiskLow = r => ((r && r.verdicts) || []).some(v => diskLow(saidOf(v)))
 // Set by run-local.mjs on an answer it ran rather than replayed from its cache.
 const LIVE = Symbol.for('run-local.live')
 async function judgeOnce(cs, name, label, opts = {}, note = '') {
-  const why = e => String((e && e.message) || e).slice(0, 120)
+  const why = errText
+  const file = `verdicts/${name}.json`
+  JUDGES.push({ label, verdicts: file })
   const ask = retry => {
-    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, ...stageOpts('verifier'), ...opts }))
-    return call().catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call() })
-      .catch(e => { log(`${label} failed twice, ${why(e)}`); return null })
+    const call = () => agent(judgePrompt(cs, name, retry) + (note ? `\n\n${note}` : ''), withRunsOn({ label, phase: 'Verify', schema: VERDICTS, answer_file: `${A.round_dir}/${file}`, ...stageOpts('verifier'), ...opts }))
+    // A verdict that is no object, `[null]` a schema check lets through, is dropped: its candidate stays unjudged.
+    const objects = r => { if (r && Array.isArray(r.verdicts)) r.verdicts = r.verdicts.filter(v => v && typeof v === 'object'); return r }
+    return call().then(objects).catch(e => { log(`${label} failed, ${why(e)}; it runs once more`); return call().then(objects) })
+      .catch(e => {
+        log(`${label} failed twice, ${why(e)}`)
+        const raw = e && typeof e.raw === 'string' ? e.raw : ''
+        JUDGES_FAILED.push({ label, verdicts: file, candidates: cs.map(c => c.index), ...(raw ? { unparsed: raw } : {}), ...(e && e.exit != null ? { exit: e.exit } : {}) })
+        // An answer that did not parse may hold other bugs and questions no later wave sees: the post holds on it.
+        if (raw) THIN.push({ ...thinCell({ topic: `Judge answer unparsed: ${label}`, files: [...new Set(cs.map(c => c.file))] },
+          `the runner could not parse its answer twice, so any other bug or question it raised reached no judge; read ${raw} and ${A.round_dir}/${file}`), unparsed: raw })
+        return null
+      })
   }
   // First without a Disk retry line, then each level up to args.disk_retry while the answer names the floor. Under
   // run-local.mjs --cache a resume replays every answer the stopped run got, so only the judge it stopped runs again;
@@ -842,7 +862,7 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
       return [{ ...v, file: c.file, line: c.line, band, state, how: 'read', where: 'head only',
         head: '', base: '', fix: '', repro_path: '', base_behaves_the_same: null, verify_by: c.verify_by }]
     })
-    sourceReviewRecord(`verdicts/${name}.json`, r)
+    sourceReviewRecord(file, r)
   }
   for (const b of (r && r.other_bugs) || []) OTHER_BUGS.push({ ...b, by: label })
   for (const q of Array.isArray(r?.questions) ? r.questions : []) {
@@ -1191,12 +1211,21 @@ Open properties: ${coveredGuarantees.filter(g => g.status === 'open').map(g => g
 Coverage gaps: ${THIN.map(t => t.unit).join('; ') || 'none reported'}.
 
 ${sourceReviewContext(BUNDLES.flatMap(b => b.code))}`
-const REFLECTING = agent(SOURCE_ONLY ? sourceReflect() : `${common('verifier', { who: 'reflect' })}
+// A reflector that throws, a dead CLI or an answer with no JSON, is recorded on the result and leaves a thin cell.
+let REFLECT_FAILED = ''
+const REFLECT_ASK = () => agent(SOURCE_ONLY ? sourceReflect() : `${common('verifier', { who: 'reflect' })}
 You are the reflector of this round: do *Reflect* in your skill and nothing else, no verdict and no run. The candidates the finders raised, over the diff at ${A.diff_file || A.diff_file_blank}${A.slice_pack ? ` with the slice pack at ${A.slice_pack}` : ''}:
 ${listed || '- none'}
 ${coveredGuarantees.length ? `Check these guarantees against the evidence they require. The round handover tracks each open guarantee.
 ${coveredGuarantees.map(g => `- guarantee:${g.id} (${g.status}, Finder ${g.job}): ${g.statement}. Files: ${g.files.join(', ')}. Evidence needed: ${g.evidence}${proofOptions(g)}${g.settled ? ` Owner’s evidence: ${g.settled}` : ''}`).join('\n')}
-` : ''}${BOUNDS.length ? `The bounds the finders listed. Inspect any material gap in the list. Reports citing evidence are in candidates/find-<job>.json:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}. ${b.reports.map(r => `Finder ${r.finder}${r.settled_by ? ' cites evidence' : ''}`).join(', ')}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, ...(REFLECTOR_OPTS || stageOpts('verifier')) })).catch(() => null)
+` : ''}${BOUNDS.length ? `The bounds the finders listed. Inspect any material gap in the list. Reports citing evidence are in candidates/find-<job>.json:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}. ${b.reports.map(r => `Finder ${r.finder}${r.settled_by ? ' cites evidence' : ''}`).join(', ')}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, answer_file: `${A.round_dir}/verdicts/reflect.json`, ...(REFLECTOR_OPTS || stageOpts('verifier')) }))
+const REFLECTING = REFLECT_ASK()
+  .catch(e => { log(`reflect failed, ${errText(e)}; it runs once more`); return REFLECT_ASK() })
+  .catch(e => {
+    REFLECT_FAILED = `failed, ${e && e.exit != null ? `exit ${e.exit}` : errText(e)}${e && typeof e.raw === 'string' ? `, its answer at ${e.raw}` : ''}`
+    log(`reflect ${REFLECT_FAILED}`)
+    return null
+  })
   .then(async r => { if (POLL) await sh(`touch "${DONE}"`); return r })
 // The first wave: the finders' candidates, grouped, judged once the reflector's group.json parses, before its own
 // candidates are pushed. Where it returns without writing one, a call the cache replayed among them, the wait ends on
@@ -1214,10 +1243,9 @@ if (folded) log(`group: ${folded} candidate${folded === 1 ? '' : 's'} folded int
 const wave = (cs, tag = () => `g${++G}`) => parallel(batches(cs).map(b => () => judgeGroup(b, tag(b))))
 const FIRST = A.skip_judges === true ? null : wave(live)
 const REFLECTED = await REFLECTING
-if (SOURCE_ONLY) {
-  sourceReviewRecord('verdicts/reflect.json', { groups: USED })
-  if (!REFLECTED) THIN.push(thinCell({ topic: 'Reflector coverage', files: [] }, 'The reflector returned no usable record.'))
-}
+if (SOURCE_ONLY) sourceReviewRecord('verdicts/reflect.json', { groups: USED })
+if (!REFLECTED && (SOURCE_ONLY || REFLECT_FAILED)) THIN.push(thinCell({ topic: 'Reflector coverage', files: [] }, REFLECT_FAILED
+  ? `The reflector ${REFLECT_FAILED}: its leads, its completeness question and its catalog pass never ran.` : 'The reflector returned no usable record.'))
 // Once the reflector has ended, the groups the wave folded by become the group.json round assemble reads, whatever
 // the reflector wrote there or a replay left, and the end mark leaves the round.
 if (POLL) await sh(`printf '%s' '${Buffer.from(JSON.stringify({ groups: USED })).toString('base64')}' | base64 -d > "${GROUP_FILE}" && rm -f "${DONE}"`)
@@ -1244,7 +1272,7 @@ const LEADS_DONE = new Set([...SETTLED_LEADS.map(([c]) => c), ...RAISED.map(b =>
 for (let i = THIN.length - 1; i >= 0; i--) if (LEADS_DONE.has(THIN[i])) THIN.splice(i, 1)
 if (LEADS_DONE.size) log(`reflect: ${LEADS_DONE.size} lead${LEADS_DONE.size === 1 ? '' : 's'} settled or raised, off thin`)
 if (ADDED.length) log(`reflect: ${ADDED.length} candidate${ADDED.length === 1 ? '' : 's'} from leads, unfinished cells and the completeness question: ${ADDED.map(keyOf).join(', ')}`)
-if (A.skip_judges === true) return unjudged('skip_judges')
+if (A.skip_judges === true) return { ...unjudged('skip_judges'), ...(REFLECT_FAILED ? { reflector: REFLECT_FAILED } : {}) }
 await Promise.all([FIRST, wave(ADDED)])
 log(`judges: ${live.length + ADDED.length} candidates in ${G} batches`)
 // The judges' other real bugs, on lines no candidate holds, go to one more wave of judges, batched the same way; what
@@ -1286,7 +1314,7 @@ const TITLE = A.claims_title || `Claims: ${A.target} round ${ROUND_N}, ${String(
 const SHAPE = `${SHAPE_NAME}, ${FIND_N === 1 ? 'one finder' : `${FIND_N} finders`}${A.judge_from ? ' taken from a past run\'s saved results, none started' : ''}, ${all.length} candidates, ${SOURCE_ONLY ? 'assessed from source, with runtime checks carried to handover' : 'each judged with a run of its own by an agent that was not its finder, at the head and the merge base'}${all.filter(v => v.unrun).length ? `, ${all.filter(v => v.unrun).length} unrun with their checks named for the reviewer` : ''}; ${refuted.length} refuted.${THIN.length ? ` ${THIN.length} cell${THIN.length === 1 ? '' : 's'} left thin for the next round.` : ''}${BLIND ? ' Blind round: PR threads not read, by instruction.' : ''}`
 const quote = t => `"${String(t).replace(/["$`\\]/g, '\\$&')}"`
 // The round binary setup checked, args.round_bin: a consumer's own ./scripts/round may run an older build.
-const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --repo ${A.head_worktree} --sha ${A.sha}${A.base_sha ? ` --base ${A.base_sha}` : ''}${A.risk_json ? ` --risk ${A.risk_json}` : ''}${A.blob_url ? ` --url ${A.blob_url}` : ''} --title ${quote(TITLE)} --shape ${quote(SHAPE)}${A.own_pr ? ' --own-pr yes' : ''} --evidence yes${A.combined === true ? ' --combined yes' : ''}${A.disclosure_in_review === true ? ' --disclosure-in-review yes' : ''}`
+const ASSEMBLE = `${A.round_bin || './scripts/round'} assemble ${A.round_dir} --repo ${A.head_worktree} --sha ${A.sha}${A.pr && !A.own_pr ? ` --pr ${A.pr}` : ''}${A.base_sha ? ` --base ${A.base_sha}` : ''}${A.risk_json ? ` --risk ${A.risk_json}` : ''}${A.blob_url ? ` --url ${A.blob_url}` : ''} --title ${quote(TITLE)} --shape ${quote(SHAPE)}${A.own_pr ? ' --own-pr yes' : ''} --evidence yes${A.combined === true ? ' --combined yes' : ''}${A.disclosure_in_review === true ? ' --disclosure-in-review yes' : ''}`
 
 // The runner ends after the judges: the master, the session or the orchestrator, runs this
 // command, writes the draft per skills/review-comment.md and the overview per review/overview.md, and runs
@@ -1310,6 +1338,7 @@ const RESULT = { target: A.target, sha: A.sha, ...(SOURCE_ONLY ? { source_only: 
   ...(LEADS_SETTLED.length ? { leads_settled: LEADS_SETTLED } : {}),
   ...(BOUNDS.length ? { bounds: BOUNDS } : {}),
   ...(OTHER_BUGS.length ? { other_bugs: OTHER_BUGS } : {}),
+  judges: JUDGES, ...(JUDGES_FAILED.length ? { judges_failed: JUDGES_FAILED } : {}), ...(REFLECT_FAILED ? { reflector: REFLECT_FAILED } : {}),
   ...(SECOND_JUDGES.agreed || SECOND_JUDGES.disagreed.length || SECOND_JUDGES.unjudged.length ? { second_judges: SECOND_JUDGES } : {}),
   sweep: `./scripts/round-sweep.sh ${A.head_worktree} ${A.scratch}` }
 // A disclosure stops the round's draft, per Disclosures and older defects: nothing is drafted for the author, and the

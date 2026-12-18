@@ -91,8 +91,8 @@ its reader takes the new rule as the whole spec for that place.
   The prose under it carries only what the example cannot show.
 - A file a reader opens for one section starts with a table of contents, one
   line per section naming the moment it is read.
-- A subagent carries every `CLAUDE.md` import on every call, so only files
-  binding every agent are imported: `skills/core.md`, `skills/consent.md` and
+- A subagent carries every `AGENTS.md` import on every call, so only files
+  binding every agent each turn are imported: `skills/core.md` and
   `skills/claims.md`. A file only the user's chat needs comes through a
   SessionStart hook.
 - A subagent gets the skills its own artifact needs and no others. A dispatch

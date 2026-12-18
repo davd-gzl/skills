@@ -123,7 +123,7 @@ what it displaces.
 
 Four files open every session: `short-form.md`, `shortcuts.md` and
 `thinking.md` through a session-start hook, which reaches the chat alone, and
-`claims.md` through the workspace's `CLAUDE.md`, which every subagent inherits
+`claims.md` through the workspace's `AGENTS.md`, which every subagent inherits
 too, since its rules on what a claim must rest on bind every agent. Every other skill is read whole when the task names it. A subagent gets the skills its own
 artifact needs and no others.
 
@@ -269,7 +269,7 @@ I allow it. With no such layer, a publish waits for my `/ws:` command for it, be
 A permission prompt holds the agent that raised it, the session or a subagent,
 until I answer. In Claude Code, my user settings, `~/.claude/settings.json`,
 set `permissions.denyInsteadOfPrompting` to `true`: a call that would prompt
-comes back refused instead, and `consent.md` has the agent carry on and ask
+comes back refused instead, and `core.md` has the agent carry on and ask
 every refused call together at the end of the work. In auto mode a turn still
 ends after 20 calls in a row the classifier refused.
 

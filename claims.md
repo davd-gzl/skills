@@ -1,6 +1,6 @@
 ---
 name: claims
-description: What every claim an agent makes rests on, imported through CLAUDE.md so every agent and subagent carries it, whatever the model.
+description: What every claim an agent makes rests on, listed in AGENTS.md so every agent and subagent carries it, whatever the model.
 ---
 
 # Claims

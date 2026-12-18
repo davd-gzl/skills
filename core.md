@@ -1,14 +1,15 @@
 ---
 name: core
-description: The Principles and the Invariants, which bind every agent in every workspace mounting these skills. Imported by the workspace's harness adapter on every turn, beside claims.md and consent.md; the workspace AGENTS.md adds every rule naming one of its repositories.
+description: The Principles and the Invariants, which bind every agent in every workspace mounting these skills. Loaded on every turn beside claims.md; the workspace AGENTS.md adds every rule naming one of its repositories.
 ---
 
 # Core
 
-What waits for the user is `skills/consent.md`, and how the workspace runs is
-`skills/workspace.md`. Where an Invariant exempts named repositories or work,
-the list is in *Invariant exceptions* or *Workflow scratch* in the workspace
-`AGENTS.md`, a closed list.
+What waits for the user is `skills/consent.md`, read before a session's first
+commit, branch, push or publish, and how the workspace runs is `skills/workspace.md`.
+Where an Invariant exempts named repositories or work, the list is in
+*Invariant exceptions* or *Workflow scratch* in the workspace `AGENTS.md`, a
+closed list.
 
 ## Principles
 
@@ -137,3 +138,35 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
     visible behaviour, defaults, interfaces or workflow, giving the options
     and costs, recommended option first. An instruction to simplify keeps the
     agreed design.
+
+## Asking
+
+Choose reversible implementation details under Invariant 16. For example,
+run a focused test within budget, but ask before changing the default it tests.
+Permission to work on a draft and permission to send it are separate.
+
+Finish unblocked work first, per Invariant 12. Group remaining questions.
+
+- A decision under Invariant 16, a fact only the user holds, or a required
+  word or hold, including an unsure read, disclosure or second objection.
+- A spending or round limit, a harness permission or a refusal. Name each
+  refused command and its purpose. Wait for the user to run or allow it.
+- The same failure on the same input, or successive review fixes exposing
+  the same design problem. Stop repeating the step and ask about the design.
+
+A subagent returns these questions to the session. Absence never lifts a hold.
+
+## Models
+
+**A subagent runs on its task's profile in the consumer's `models.json`, per
+`skills/models.md`, while `claude auth status` reads `"authMethod":
+"claude.ai"`, and on the session's model under an API key.** The review runner's stages take their
+`review_<stage>` tasks whatever the auth. No model runs but the profiles and
+the session's own, and one from another provider only on the user's word in
+the turn or a profile the user set. A profile marked `ask`, a step past the
+end of a task's list and a usage limit wait for the user's word on an
+`Upgrade:` line. A reply the harness stopped, a cyber safeguard's included, is
+not a failing check: work the harness itself moved onto another model
+finishes there, with no re-run on the session's model and no question to the
+user. The agent never moves refused work to another model on its own. The
+reply names which work ran there.

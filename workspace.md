@@ -192,14 +192,14 @@ ideas, nor for a fix that waits on a run or a capability not yet there. A gap
 in a guard, the broker, a scrub or a git hook, one that lets through
 what it should stop, goes to the user instead.
 
-A harness
-adapter beside `AGENTS.md` holds the
-imports and no rule, `@skills/core.md`, `@skills/consent.md`, `@AGENTS.md` and `@skills/claims.md`. A subagent inherits every import and re-reads it on every call, so what
+`AGENTS.md` imports `@skills/core.md` and `@skills/claims.md`, and a harness
+adapter holds `@AGENTS.md`; one that expands no `@` line runs
+`./scripts/session-context.py --imports AGENTS.md`. A subagent inherits every import and re-reads it on every call, so what
 the parent alone needs goes in none of them: `skills/short-form.md`, `skills/shortcuts.md` and
 `skills/thinking.md` come through one SessionStart hook each, `./scripts/session-context.py`, whose text reaches
 the parent's session whole and no subagent, and `skills/reply.md` is read whole
 when a reply ends a piece of work. Another harness's own dotfile, `opencode.json` for one, lists the
-six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. No plugin, whose hooks inject rules this corpus never reviewed, and no harness
+five skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. No plugin, whose hooks inject rules this corpus never reviewed, and no harness
 memory, `autoMemoryEnabled` off there, since the corpus holds every rule. Every directory
 carrying an `AGENTS.md` gets its adapter. A repo whose own layout differs keeps
 it.

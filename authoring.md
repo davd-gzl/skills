@@ -175,7 +175,7 @@ the model. Precedence, when a conflict survives a rewrite:
 1. The user's instruction in the current turn.
 2. The Invariants and Principles of `skills/core.md`.
 3. The workspace `AGENTS.md`.
-4. `skills/consent.md`.
+4. `skills/consent.md`, and the Asking and Models sections of `skills/core.md`.
 5. `projects/<repo>/AGENTS.md`.
 6. The task skill in `skills/`.
 7. `skills/writing-style.md` for prose.

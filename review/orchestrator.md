@@ -46,7 +46,11 @@ three steps and nothing else:
    `skills/review.md`, for the problem the change says it fixes, where a run
    can show it.
 2. Answer the design question, its *Design first* in `skills/review.md`,
-   from the description, the threads, the diff and that reproduction.
+   from the description, the threads, the diff and that reproduction. A
+   doubt is settled before it counts: read the code, the base and its
+   records, and run what can show it; `doubtful` stands only where a doubt
+   held. Then look for other designs that fix the same problem, each with
+   what it costs, and name the one you would pick.
 3. Write `<round dir>/plan.json` as `{"design": "sound" or "doubtful",
    "why": ..., "critical_path": true or false, "preset": ..., "scope": ...,
    "danger": ..., "reproduced": ..., "guarantees": [...]}`: `why` the one clause of a
@@ -60,16 +64,6 @@ three steps and nothing else:
    bundles, stated from the code in the shape *Guarantees* in
    `scripts/workflows/review-pipeline.md` gives, `[]` where none does.
    Return `why` as the report.
-
-## The design run
-
-A launch prompt opening on `Design run.` follows a planning run that found
-the design doubtful. Take each doubt in its `plan.md` as a direction, never a
-conclusion, and settle it from the code, the base and a run where one can
-show it. Write `<round dir>/design.json` as `{"design": "sound" or
-"doubtful", "why": ...}`, doubtful only where a doubt held, and return, as
-the report, the talk *Design first* in `skills/review.md` asks for, each
-doubt with what settled it.
 
 ## The round
 

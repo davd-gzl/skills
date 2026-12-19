@@ -21,9 +21,7 @@
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
 # pass and a reproduction where the author is from outside the project, and writes plan.json; a doubtful design
-# starts the design run, which tests that doubt and writes design.json and design.md. Sound there, the round goes
-# on; doubtful there, it exits 5, every run again too, until --design-heard, the user's word once the talk ends,
-# is given. A projection
+# exits 5, every run again too, until --design-heard, the user's word once the talk ends, is given. A projection
 # past $50 exits 4 unless --past-ceiling, the user's word, is given.
 #
 # The checkout is the projects/*/checkout whose remote is the target's repository. The round directory is reused
@@ -316,43 +314,8 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   done < <(head_plans {design_lock}>&-)
   if [ -n "$design" ]; then echo "Design: $(jq -r '.design + ", " + .why' "$design")"; fi
   if [ -n "$design" ] && [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$design" > /dev/null; then
-    # The design run tests the planning run's doubt; a sound answer lets the round go on, a doubtful one holds it.
-    DRD=${design%/*}
-    if ! valid_plan "$DRD/design.json"; then
-      mkdir -p "$S/round"
-      checking=$(mktemp -d "$DRD/.design.XXXXXXXX")
-      jq -n --arg s "$S/round" --arg r "$ROOT/$checking" --arg h "$S/head" --arg b "$S/base" \
-        --arg sha "$HEAD_SHA" --arg base_sha "$MB" --arg repo "$OWNER/$REPO" --arg desc "$S/description.md" --arg forge "$F" --arg agents "$PROJECT_AGENTS" \
-        '{scratch: $s, round_dir: $r, head_worktree: $h, base_worktree: $b, sha: $sha, base_sha: $base_sha, repo: $repo, description_file: $desc, forge_dir: $forge, project_agents: $agents}' > "$S/design-args.json"
-      echo ":: design run on the planning run's doubt"
-      if ! "$HERE/review-orchestrator.sh" "$S/design-args.json" "${planning_args[@]}" --metrics-file "$ROOT/$checking/metrics.json" {scratch_lock}>&- {design_lock}>&- > "$checking/design.md" <<EOF
-Design run. The planning run found the design doubtful: $ROOT/$DRD/plan.md and $ROOT/$DRD/plan.json. The user's words: $WORDS
-Target: $OWNER/$REPO#$N, head $HEAD_SHA at $S/head, merge base $MB at $S/base, by $AUTHOR, $ASSOC.
-Round directory: $checking; the GitHub reads made for you: $F, the description at $S/description.md. Run the design run per
-review/orchestrator.md.
-EOF
-      then failed="the design run failed"
-      elif ! valid_plan "$checking/design.json" || [ -L "$checking/design.md" ]; then
-        failed="invalid or missing design run output"
-      else
-        failed=""
-      fi
-      if [ -n "$failed" ]; then
-        saved=$S/${checking##*/}
-        mv -- "$checking" "$saved"
-        echo "review-start: $failed: $saved/design.md" >&2
-        exit 1
-      fi
-      mv -- "$checking/design.md" "$DRD/design.md"
-      mv -- "$checking/design.json" "$DRD/design.json"
-      if [ -f "$checking/metrics.json" ]; then mv -- "$checking/metrics.json" "$DRD/design.metrics.json"; fi
-      rmdir -- "$checking" 2>/dev/null || mv -- "$checking" "$S/${checking##*/}"
-    fi
-    echo "Design run: $(jq -r '.design + ", " + .why' "$DRD/design.json")"
-    if jq -e '.design == "doubtful"' "$DRD/design.json" > /dev/null; then
-      echo "review-start: the design run confirmed a doubtful design, held for a talk with the user per Design first in skills/review.md: $DRD/design.md" >&2
-      exit 5
-    fi
+    echo "review-start: a doubtful design, held for a talk with the user per Design first in skills/review.md: ${design%.json}.md" >&2
+    exit 5
   fi
   exec {design_lock}>&-
 fi

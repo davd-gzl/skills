@@ -99,7 +99,7 @@ named thing and on pitching to the audience included.
 ## A page
 
 - When asked to review a page or a section, run the reader-persona read unasked,
-  step 11 of the pass in `skills/writing-style.md`: take each reader whose
+  per *Reader read* in `skills/writing-style.md`. Take each reader whose
   home-page card leads there, walk the pages doing that reader's likeliest task
   start to finish, and fix every place they stop in the same turn. The tell is
   the user naming the personas in the request.
@@ -235,7 +235,7 @@ named thing and on pitching to the audience included.
   the theme draws Mermaid where a page script cannot see it, so an empty
   element proves nothing.
 - A claim about a browser, an operating system or a provider carries the vendor
-  page that settles it, or is made general, per the unproved-claims step of the
+  page that settles it, or is made general, per the evidence check in the
   pass in `skills/writing-style.md`. A wrong precise claim is worse than a
   vague true one.
 

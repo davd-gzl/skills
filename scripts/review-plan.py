@@ -299,6 +299,8 @@ def main():
         if any(isinstance(x, float) and not math.isfinite(x) for x in (val if isinstance(val, list) else [val])):
             print(f'review-plan: --set {k}={v}: JSON holds no inf or nan; give a finite number', file=sys.stderr); sys.exit(2)
         cfg.setdefault(stage, {})[key] = val
+        if k == 'finder.effort':
+            cfg['finder']['fixed_effort'] = True
     # The default config is the skills repository's own, public file: --write saves only to a consumer's copy.
     if write and os.path.realpath(path) == os.path.realpath(os.path.join(HERE, 'workflows', 'review-pipeline.json')):
         sys.exit('review-plan: --write saves to the config --config names, never the skills repository\'s own '
@@ -422,9 +424,9 @@ def main():
         if name == 'cross-family verifier' and cfg.get('second_judge'):
             stage = 'second_judge'
         cli = (next(p['launch']['harness'] for p in packing if content_job(p)) if stage == 'content_finder'
-               else targets[stage]['harness']) or 'resolved at launch'
+               else targets.get(stage, targets['verifier'])['harness']) or 'resolved at launch'
         print(f'| {name} | {model} | {cli} | {effort} | {knob} | {reads} | {count} |')
-    print('\nThe reflector uses one agent at the existing verifier baseline.')
+    print('\nReflection runs when there is coverage to check or a possible duplicate to group.')
     # One row a finder, which the launch reply pastes with the stage table, per Cost in skills/review.md. A test file rides
     # with its code and counts in no finder's lines, so the lines are the code's alone.
     # The map before launch: each finder's bundle, its zones and label, its effort and whether a second judge follows.
@@ -546,7 +548,7 @@ async function main() {
   const run = new AsyncFunction("args", "agent", "parallel", "pipeline", "log", "phase", "workflow", src);
   const plan = await run(A, none, none, none, () => {}, () => {}, none);
   const { resolveTarget } = await import(pathToFileURL(process.argv[2]));
-  plan.targets = {};
+  plan.targets = { efforts: plan.efforts, reflect_expected: plan.reflect_expected || A.stages.reflector?.always || false };
   for (const stage of ["finder", "verifier", "cross_family", "second_judge"]) {
     plan.targets[stage] = resolveTarget(A.stages[stage] || {}, A.model, A.harness);
   }
@@ -604,7 +606,7 @@ def runner_plan(cfg, m=None, catalog=False, topics=0, groups=(), risk=None, sect
     row = lambda f: {('tag' if k == 'label' else k): bundles.get(f.get('bundle'), {}).get(k) for k in ('zones', 'label', 'effort', 'second_judge', 'cut', 'temperature', 'line_limit')}
     # The runtime describes each finder's launch; older runners expose a shared effort on bundles.
     effort = next((b.get('effort') for b in bundles.values()), None)
-    packing = [{**f, **row(f), 'effort': (f.get('launch') or {}).get('effort') or row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
+    packing = [{**f, **row(f), 'effort': (f.get('launch') or {}).get('effort') or f.get('effort') or row(f)['effort'] or effort, 'framing': (framing.get(f['slot'], f['slot']) + (', bound angle' if f.get('bounds') else '')) if f['kind'] == 'code' else ', '.join(f['cells'])}
                for f in got['finders']]
     return packing, got['judges'], (got.get('critical_judges', 0), got.get('second_judges', 0)), got['targets']
 
@@ -781,13 +783,21 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     judges = min(n, firsts) + min(n, seconds) if n else 0
     share = min(1.0, crit / firsts)  # the candidates on critical batches, read as those batches' share
     reread = min(1.0, seconds / firsts)  # the share of the candidates a second judge reads again
-    ec = v.get('effort_critical') or v['effort']
+    levels = targets.get('efforts', {})
+    judge = levels.get('judge') or v.get('effort') or 'high'
+    ec = levels.get('judge_critical') or v.get('effort_critical') or judge
+    reflect = targets.get('reflect_expected', True) or n >= 2
+    if reflect and not reflector and levels:
+        reflector = {'model': primary, 'effort': levels['reflect']}
     j1, c1 = min(n, firsts), min(n, firsts, crit)
-    v_effort = v['effort'] if not c1 or ec == v['effort'] else ec if c1 >= j1 else f'{v["effort"]} x{j1 - c1}, {ec} x{c1}'
+    v_effort = judge if not c1 or ec == judge else ec if c1 >= j1 else f'{judge} x{j1 - c1}, {ec} x{c1}'
     second_count = min(n, seconds)
     main_count = nf - len(content_finders)
+    def distribution(twin):
+        values = [p['effort'] for p in packing or [] if bool(is_xf(p)) == twin and not content_job(p) and p.get('effort')]
+        return ', '.join(f'{level} x{values.count(level)}' for level in dict.fromkeys(values)) if len(set(values)) > 1 else next(iter(values), effort)
     rows = [
-        (f'finder x{main_count}', finds_on, effort, ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
+        (f'finder x{main_count}', finds_on, distribution(False), ('Criticals and Warnings alone' if crit_only else 'every band kept') + budget('finder'),
          ('the Warning-band checks run by the finder, the artifact written; ' if runs else '') + 'skills/review-finder/SKILL.md; the blanked copy and diff, claims and page the head', main_count),
     ]
     if content_finders:
@@ -795,19 +805,19 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
         rows.append(('content_finder', content.get('model') or 'session', content['effort'], 'configured claims and page checks',
                      'skills/review-finder/SKILL.md and the head', len(content_finders)))
     if twins:
-        rows.append((f'cross-family finder x{len(twins)}', cross_family, effort, 'a second family reads the same bundles',
+        rows.append((f'cross-family finder x{len(twins)}', cross_family, distribution(True), 'a second family reads the same bundles',
                      'skills/review-finder/SKILL.md and the same bundles as the first finders', len(twins)))
-    if reflector:
+    if reflect and reflector:
         rows.append(('reflector', reflector.get('model') or 'session', reflector['effort'],
                      'groups duplicate candidates, checks leads and coverage',
                      "skills/review-judge/SKILL.md and the finders' union", 1))
     judge_knob = 'a judge a bundle, its candidates in file order, each run on its own'
-    if not reflector:
+    if reflect and not reflector:
         judge_knob = f'a reflector grouping first, then {judge_knob}'
     rows.append(('verifier', primary, v_effort, judge_knob,
                  'skills/review-judge/SKILL.md: the artifact rerun, the code read, the base where causal; a read for the rest',
-                 judges - second_count + (0 if reflector else 1)))
-    second_effort = second_stage.get('effort') or v['effort']
+                 judges - second_count + int(reflect and not reflector)))
+    second_effort = second_stage.get('effort') or (ec if levels and seconds == crit else judge)
     if second_count:
         rows.append(('cross-family verifier', second_model, second_effort, 'a second judge on each selected batch',
                      'skills/review-judge/SKILL.md and the same candidates as the first judge', second_count))
@@ -819,8 +829,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
     # A critical batch's judge runs at verifier.effort_critical, its output scaled as a finder's is between the same two
     # efforts until a judge at that effort is measured. Scale the second judge's reread by its own effort.
     jo = runs * b.get('judge_run_out', 25000) + reads * b.get('judge_read_out', 13500)
-    first = jo * (1 - share) + jo * share * fo(ec) / fo(v['effort'])
-    second = jo * reread * fo(second_effort) / fo(v['effort'])
+    first = jo * (1 - share) + jo * share * fo(ec) / fo(judge)
+    second = jo * reread * fo(second_effort) / fo(judge)
     agents = sum(r[5] for r in rows)
     # The stage minutes were measured on a 740-line bundle; a shorter read is a shorter stage, down to the floor an agent
     # spends opening its context and reading its rules, about two fifths of the measured minute.
@@ -867,7 +877,8 @@ def project(cfg, cands, angles=None, mat=None, topics=0, nfinders=None, floor=Fa
                 fo(finder.get('effort') or effort) + (extra_out if has_run else 0),
                 find_ctx + (extra_read if has_run else 0))
             running -= has_run
-    add('Reflector', reflector.get('model') if reflector else primary, 1, b.get('verifier_out', 25000), verify_ctx)
+    if reflect:
+        add('Reflector', reflector.get('model') if reflector else primary, 1, b.get('verifier_out', 25000), verify_ctx)
     if j1:
         add('Verifier', primary, j1, first, max(1, runs) * verify_ctx)
     if second_count:

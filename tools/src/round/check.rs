@@ -7,7 +7,8 @@
 //! quoting its own command line carries in. A draft with no `Event:` line, posted text naming
 //! CI, a flake or a rebase, a verdict or a sha in `overview.md`, and an `overview.md` without its
 //! `## TLDR` section are hits too, and so is a review draft whose line 1 is not its title, whose
-//! event is not the verdict's default, or whose Body names an anchored `path:line`. A round with
+//! event is not the verdict's default, or whose Body names an anchored `path:line`, and one missing
+//! a line `round assemble` writes, per `mechanical_parts`. A round with
 //! no draft, an Own PR round, gets the record checks alone. A line of `claims.md` from its
 //! `## Completeness` heading on naming a defect
 //! older than the branch with no issue, no pull request and no disclosure beside it is a hit, since
@@ -202,6 +203,9 @@ fn run(args: &[String]) -> Result<Vec<Hit>, String> {
                 hits.push(Hit { file: name.clone(), line: 1, what: "draft header without its Event: line".into() });
             }
             hits.extend(review_shape(&name, &text));
+            let records = round.join("candidates").is_dir() || round.join("verdicts").is_dir();
+            hits.extend(mechanical_parts(&name, &text, records));
+            hits.extend(inline_nits(round, &name, &text));
         }
     }
     // An Own PR round stops at findings.md and writes no draft; its record is still checked.
@@ -321,6 +325,90 @@ fn review_shape(name: &str, text: &str) -> Vec<Hit> {
                 hit(line, format!("Body names the anchored finding at {path}:{start}"));
                 break;
             }
+        }
+    }
+    hits
+}
+
+/// The lines `round assemble` writes into a review draft, missing: its `Status:` line, its
+/// `### Finders and judges` section where the round ran finders or judges, a finding's judges' fold,
+/// a model a CONFIRMED or PLAUSIBLE fold names without the check it ran, `(<how>)`, and a Nits fold
+/// whose count is not the number of sections marked `Not posted: in the Nits fold.`
+fn mechanical_parts(name: &str, text: &str, records: bool) -> Vec<Hit> {
+    static SECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^## (SKIP )?\S+:\d+(-\d+)?( |$)").unwrap());
+    static HOW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\S \([^()]+\)$").unwrap());
+    let header: Vec<&str> = text.lines().take_while(|l| !l.starts_with("## ") && !l.starts_with("### ")).collect();
+    let event = header.iter().find_map(|l| l.strip_prefix("Event:")).and_then(|e| e.split_whitespace().next()).unwrap_or("");
+    if !["APPROVE", "REQUEST_CHANGES", "COMMENT"].contains(&event) {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    let mut hit = |line: usize, what: String| hits.push(Hit { file: name.to_string(), line, what });
+    if !header.iter().any(|l| l.starts_with("Status:")) {
+        hit(1, "draft header without its Status: line; round assemble writes it".into());
+    }
+    let lines = prose_lines(text);
+    match lines.iter().position(|(_, l)| l.trim_end() == "### Finders and judges") {
+        None if records => hit(1, "no ### Finders and judges section; round assemble writes it".into()),
+        Some(k) if !lines[k + 1..].iter().take_while(|(_, l)| !l.starts_with("## ") && !l.starts_with("### ")).any(|(_, l)| l.starts_with('|')) => {
+            hit(lines[k].0, "### Finders and judges without its tables; round assemble writes them".into())
+        }
+        _ => {}
+    }
+    let (mut marked, mut fold) = (0, None);
+    for (k, (line, content)) in lines.iter().enumerate() {
+        if content.trim() == "Not posted: in the Nits fold." {
+            marked += 1;
+        }
+        if let Some(rest) = content.strip_prefix("<details><summary>Nits (") {
+            fold = Some((*line, rest.split(')').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0)));
+        }
+        if SECTION.is_match(content) {
+            let first = lines[k + 1..].iter().take_while(|(_, l)| !l.starts_with("## ")).find(|(_, l)| !l.trim().is_empty());
+            if !first.is_some_and(|(_, l)| l.starts_with("> <details><summary>")) {
+                hit(*line, "finding without its judges' fold; round assemble writes it".into());
+            }
+        }
+        let Some(summary) = content.strip_prefix("> <details><summary>").and_then(|s| s.split("</summary>").next()) else { continue };
+        for part in summary.split(" · ") {
+            let Some(models) = part.strip_prefix("CONFIRMED: ").or_else(|| part.strip_prefix("PLAUSIBLE: ")) else { continue };
+            for model in models.split(", ").filter(|m| !HOW.is_match(m)) {
+                hit(*line, format!("the fold names {model} without the check it ran, (<how>); round assemble writes it"));
+            }
+        }
+    }
+    match fold {
+        None if marked > 0 => hit(1, format!("{marked} sections say in the Nits fold and the Body has none; round assemble writes it")),
+        Some((line, n)) if n != marked => hit(line, format!("Nits ({n}) over {marked} sections that say in the Nits fold; round assemble writes it")),
+        _ => {}
+    }
+    hits
+}
+
+/// On a security fix, launch.json's `critical_path`, a section posting a Nit inline that rows.json
+/// ships CONFIRMED: every such Nit goes in the Body's Nits fold, and `round assemble` never moves
+/// one, since that rewrites the drafter's header.
+fn inline_nits(round: &Path, name: &str, text: &str) -> Vec<Hit> {
+    static NIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^## (\S+):(\d+)(?:-(\d+))?\s.*·\s*Nit\b").unwrap());
+    let json = |f: &str| fs::read_to_string(round.join(f)).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).unwrap_or_default();
+    if json("launch.json")["args"]["critical_path"].as_bool() != Some(true) {
+        return Vec::new();
+    }
+    let rows = json("rows.json");
+    let confirmed: Vec<(&str, u64)> = rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["band"] == "Nit" && r["state"] == "CONFIRMED")
+        .filter_map(|r| Some((r["file"].as_str()?, r["line"].as_u64()?)))
+        .collect();
+    let mut hits = Vec::new();
+    for (line, content) in prose_lines(text) {
+        let Some(c) = NIT.captures(&content) else { continue };
+        let start: u64 = c[2].parse().unwrap_or(0);
+        let end: u64 = c.get(3).and_then(|e| e.as_str().parse().ok()).unwrap_or(start);
+        if confirmed.iter().any(|(f, l)| *f == &c[1] && (start..=end).contains(l)) {
+            hits.push(Hit { file: name.to_string(), line, what: "a confirmed Nit posted inline on a security fix; SKIP it and write 'Not posted: in the Nits fold.' under it, and round assemble folds it".into() });
         }
     }
     hits
@@ -492,7 +580,7 @@ mod tests {
 
     #[test]
     fn a_bare_number_reference_is_a_hit_and_a_qualified_or_linked_one_is_not() {
-        let round = round_with("check-bare", "# Review: [#160](https://github.com/o/r/pull/160)\nEvent: COMMENT\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\nPR #160's bound, posted where it resolves.\n", "# S\n\n[Issue #159](https://x) and o/r#12 and `#9`.\n\n## TLDR\n");
+        let round = round_with("check-bare", "# Review: [#160](https://github.com/o/r/pull/160)\nStatus: open\nEvent: COMMENT\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\n\n> <details><summary>Warning · CONFIRMED: Opus 5.5 (read)</summary>\n> </details>\n\nPR #160's bound, posted where it resolves.\n", "# S\n\n[Issue #159](https://x) and o/r#12 and `#9`.\n\n## TLDR\n");
         fs::write(round.join("claims.md"), "# Claims: #160 round 1\n").unwrap();
         let code = check_cmd(&[round.display().to_string()]);
         assert_eq!(code, 1);
@@ -590,7 +678,7 @@ mod tests {
     fn a_clean_draft_has_no_hits() {
         let round = round_with(
             "check-clean",
-            "# Review: [#1](https://x/pull/1)\nEvent: COMMENT\nVerdict: COMMENT, the clamp.\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\nThe clamp is missing.\n\n```go\n// a — dash in code is fine?\n```\n",
+            "# Review: [#1](https://x/pull/1)\nStatus: open\nEvent: COMMENT\nVerdict: COMMENT, the clamp.\n\n## pkg/a.go:10 [gh](https://x/a.go#L10) \u{b7} Warning\n> <details><summary>Warning · CONFIRMED: Opus 5.5 (e2e)</summary>\n> </details>\n\nThe clamp is missing.\n\n```go\n// a — dash in code is fine?\n```\n",
             "# Subject\n\nWhat it is for.\n\n## TLDR\n",
         );
         assert_eq!(check_cmd(&[round.display().to_string()]), 0);
@@ -718,6 +806,61 @@ mod tests {
         assert_eq!(what, vec![(9, "Body names the anchored finding at pkg/a.go:10".to_string())], "the Nits fold is read as the Body");
         let issue = "# Site review: x\n\nTarget: o/r\nEvent: ISSUE\n\n## Body\nSee pkg/a.go:10.\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\nOdd.\n";
         assert!(review_shape("comment_x.md", issue).is_empty(), "an issue draft keeps its own title");
+    }
+
+    #[test]
+    fn a_fold_naming_a_model_without_its_check_is_a_hit() {
+        let draft = "# Review: x\nStatus: open\nEvent: COMMENT\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\n\n> <details><summary>Warning - Related · CONFIRMED: Opus 5.5 (e2e), Mistral Large 4 · PLAUSIBLE: GPT-6.2 Sol · Settled by Opus 5.5 (read): CONFIRMED</summary>\n>\n> - Opus 5.5 (e2e): it fails.\n>\n> </details>\n\nOdd.\n";
+        let what: Vec<_> = mechanical_parts("comment_x.md", draft, false).into_iter().map(|h| (h.line, h.what)).collect();
+        assert_eq!(
+            what,
+            vec![
+                (7, "the fold names Mistral Large 4 without the check it ran, (<how>); round assemble writes it".to_string()),
+                (7, "the fold names GPT-6.2 Sol without the check it ran, (<how>); round assemble writes it".to_string()),
+            ]
+        );
+        let named = draft.replace("Mistral Large 4 ·", "Mistral Large 4 (unit test) ·").replace("GPT-6.2 Sol ·", "GPT-6.2 Sol (read) ·");
+        assert!(mechanical_parts("comment_x.md", &named, false).is_empty(), "every model with its check");
+    }
+
+    #[test]
+    fn a_draft_missing_its_status_summary_fold_or_nits_fold_is_a_hit() {
+        let draft = "# Review: x\nEvent: COMMENT\n\n## Body\n\nSummary.\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\n\nOdd.\n\n## SKIP pkg/b.go:4 [gh](https://x) \u{b7} Nit\n\n> <details><summary>Nit · CONFIRMED: Opus 5.5 (read)</summary>\n> </details>\n\nOdd.\n\nNot posted: in the Nits fold.\n";
+        let what: Vec<_> = mechanical_parts("comment_x.md", draft, true).into_iter().map(|h| (h.line, h.what)).collect();
+        assert_eq!(
+            what,
+            vec![
+                (1, "draft header without its Status: line; round assemble writes it".to_string()),
+                (1, "no ### Finders and judges section; round assemble writes it".to_string()),
+                (8, "finding without its judges' fold; round assemble writes it".to_string()),
+                (1, "1 sections say in the Nits fold and the Body has none; round assemble writes it".to_string()),
+            ]
+        );
+        let counted = draft.replace("Summary.\n", "Summary.\n\n<details><summary>Nits (2)</summary>\n\n- [`b.go:4`](https://x) is odd.\n\n</details>\n");
+        assert!(mechanical_parts("comment_x.md", &counted, false).iter().any(|h| h.what.starts_with("Nits (2) over 1 sections")));
+        let issue = "# Site review: x\nTarget: o/r\nEvent: ISSUE\n\n## pkg/a.go:10 [gh](https://x) \u{b7} Warning\nOdd.\n";
+        assert!(mechanical_parts("comment_x.md", issue, true).is_empty(), "an issue draft is left alone");
+    }
+
+    #[test]
+    fn a_finders_and_judges_heading_without_its_tables_is_a_hit() {
+        let draft = "# Review: x\nStatus: open\nEvent: COMMENT\n\n### Finders and judges\n\n**Round 1, at abc**\n\n## Body\n\nSummary.\n";
+        let what: Vec<_> = mechanical_parts("comment_x.md", draft, true).into_iter().map(|h| (h.line, h.what)).collect();
+        assert_eq!(what, vec![(5, "### Finders and judges without its tables; round assemble writes them".to_string())]);
+        let tabled = draft.replace("**\n\n## Body", "**\n\n| Judge | Result |\n| --- | --- |\n| Opus 5.5 | [1 confirmed](verdicts/j.json) |\n\n## Body");
+        assert!(mechanical_parts("comment_x.md", &tabled, true).is_empty());
+    }
+
+    #[test]
+    fn a_confirmed_nit_posted_inline_on_a_security_fix_is_a_hit() {
+        let round = tmp("check-inline-nit");
+        fs::write(round.join("launch.json"), r#"{"args": {"critical_path": true}}"#).unwrap();
+        fs::write(round.join("rows.json"), r#"[{"file": "pkg/a.go", "line": 20, "band": "Nit", "state": "CONFIRMED"}, {"file": "pkg/a.go", "line": 30, "band": "Nit", "state": "PLAUSIBLE"}]"#).unwrap();
+        let draft = "# Review: x\n\n## pkg/a.go:20 [gh](https://x) · Nit\n\nOdd.\n\n## pkg/a.go:30 [gh](https://x) · Nit\n\n## SKIP pkg/a.go:20 [gh](https://x) · Nit\n";
+        let what: Vec<_> = inline_nits(&round, "comment_x.md", draft).into_iter().map(|h| h.line).collect();
+        assert_eq!(what, vec![3]);
+        fs::write(round.join("launch.json"), r#"{"args": {}}"#).unwrap();
+        assert!(inline_nits(&round, "comment_x.md", draft).is_empty(), "only a security fix folds its Nits");
     }
 
     #[test]

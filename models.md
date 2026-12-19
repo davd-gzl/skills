@@ -59,3 +59,16 @@ judge on hot batches for one review.
 - The notes under `skills/knowledge/models/` are read whole only when
   `models.json` is written; a review round reads just the session model's
   review section.
+
+**Automatic reviews.** Set `review_defaults` at the configuration root or
+`defaults` inside a named review profile. An explicit launch word wins.
+Omit `scope` and `width` to use the planner's choices. Set `reuse_lead` to
+false for a fresh drafter. Matching Claude leads can reuse their isolated
+planning transcript. Other routes run separately. Set `always_reflect` to
+true to check even an empty union.
+
+`effort` overrides individual entries in the pipeline's ladder. For example,
+`{"finder_cold":"medium","judge_min":"medium","judge_hot":1}` sets a
+cold finder, a judge floor and a one-step increase for hot batches.
+A task effort pins that stage unless `adaptive` names the stage as
+`finder`, `reflector` or `verifier`. A manual finder effort still wins.

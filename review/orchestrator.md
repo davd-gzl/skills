@@ -48,10 +48,11 @@ three steps and nothing else:
 2. Answer the design question, its *Design first* in `skills/review.md`,
    from the description, the threads, the diff and that reproduction.
 3. Write `<round dir>/plan.json` as `{"design": "sound" or "doubtful",
-   "why": ..., "critical_path": true or false, "preset": ..., "scope": ...,
+   "why": ..., "sizing_reason": ..., "critical_path": true or false, "preset": ..., "scope": ...,
    "danger": ..., "reproduced": ..., "guarantees": [...]}`: `why` the one clause of a
    sound design or the review that question asks of a doubtful one,
-   `critical_path` true where the diff changes what a consensus, gas, funds,
+   `sizing_reason` one sentence naming what in the diff sets the scope and
+   bundle width, `critical_path` true where the diff changes what a consensus, gas, funds,
    permission or input-size path computes, charges or accepts, per *Sizing*
    in `skills/review.md`, `preset` and `scope` the words its *Cost* picks,
    which the user's words override, `danger` what the pass covered and found,

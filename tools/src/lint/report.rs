@@ -135,7 +135,7 @@ fn print_health(out: &mut dyn Write, rows: &[(String, Health)]) {
     let _ = writeln!(out, "{:<34}{:>7}", "total", total);
     let _ = writeln!(
         out,
-        "\nw/rule over 75 is a flabby rule, neg over 4.0 and bold% over 40 a file that has stopped ranking its own."
+        "\nThese counts are information: a cut made to move one goes to the user first."
     );
 }
 

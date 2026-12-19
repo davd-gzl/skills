@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort low|medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees <json>] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -17,7 +17,7 @@
 # and prices the plan the same way. The three launch words: --preset, the focus width, tight, standard or wide, scales the
 # bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
 # and names args.scope, whose scope_stages entry the runner lays over the stages;
-# --effort sets finder.effort for every finder, the config's high where it is not named.
+# --effort sets finder.effort, a manual override on every bundle, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
 # workspace.json review_bundle_lines as finder.bundle_lines and review_slots as slots where the consumer sets them, and
@@ -141,7 +141,7 @@ known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(s
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
 scopes=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["finder"].get("scopes", {})))' "$CONFIG")
 case " $scopes " in *" $SCOPE "*) ;; *) echo "review-setup: no scope '$SCOPE'; the config holds $scopes" >&2; exit 2;; esac
-case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes medium, high or xhigh" >&2; exit 2;; esac
+case "$EFFORT" in ""|low|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes low, medium, high or xhigh" >&2; exit 2;; esac
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
@@ -242,8 +242,7 @@ if [ -z "$PLAN_ONLY" ] && [ "${PREBUILT##*/}" = gno ]; then
   else echo ":: gno is not under $SCRATCH/bin or on PATH yet, so its GNOROOT is unchecked"; fi
 fi
 # A Go head runs the toolchain its go.mod pins, first in toolchain_env: the system Go is a newer minor that
-# GOTOOLCHAIN=auto accepts, and its go/types text drifts. Setup downloads nothing; a pin with no unpacked toolchain is
-# named for the fetch.
+# GOTOOLCHAIN=auto accepts, and its go/types text drifts. A pin with no unpacked toolchain is fetched below.
 GO_BIN=""
 gover=$(sed -n 's/^go[[:space:]]\+\([0-9][0-9a-z.]*\).*/\1/p' "$HEAD_WT/go.mod" 2>/dev/null | head -1 || true)
 # From Go 1.21 a go line of 1.N names the release 1.N.0, the version its download carries; 1.26rc1 is a release of its
@@ -253,6 +252,21 @@ if [[ $gover =~ ^1\.([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 21 ]; then gover=
 gotc=$(sed -n 's/^toolchain[[:space:]]\+\(go[0-9][0-9a-z.]*\).*/\1/p' "$HEAD_WT/go.mod" 2>/dev/null | head -1 || true)
 if [ -n "$gover" ]; then
   pin="go.mod pins go $gover${gotc:+ and toolchain $gotc, which GOTOOLCHAIN=auto switches to where it is newer}"
+  # A pin with no unpacked toolchain is fetched here, once: Go's own download, checked against the checksum database,
+  # run from an empty directory so no go.mod of the head is read, into a cache of its own and copied under the
+  # workspace's .worktrees/, which no /tmp wipe reaches, once it reports the pinned version: a Go older than 1.21
+  # ignores GOTOOLCHAIN and names its own root. A failed fetch leaves the note below. Go writes its module cache
+  # read-only whatever GOFLAGS says, so the copy is made writable and nothing left behind stops setup.
+  if [ -z "$PLAN_ONLY" ] && [ ! -d "$ROOT/.worktrees/toolchain/go$gover/bin" ] && command -v go >/dev/null 2>&1; then
+    tcwork=$(mktemp -d "${TMPDIR:-/tmp}/review-go-toolchain.XXXXXX")
+    if tcroot=$(cd "$tcwork" && GOMODCACHE="$tcwork/mod" GOFLAGS=-modcacherw GOTOOLCHAIN="go$gover" go env GOROOT 2>/dev/null) && [ -x "$tcroot/bin/go" ] \
+       && [ "$(cd "$tcwork" && GOTOOLCHAIN=local "$tcroot/bin/go" env GOVERSION 2>/dev/null)" = "go$gover" ] \
+       && mkdir -p "$ROOT/.worktrees/toolchain" && cp -a "$tcroot" "$ROOT/.worktrees/toolchain/.go$gover.$$" \
+       && chmod -R u+w "$ROOT/.worktrees/toolchain/.go$gover.$$" && mv -T "$ROOT/.worktrees/toolchain/.go$gover.$$" "$ROOT/.worktrees/toolchain/go$gover"; then echo ":: fetched go$gover into $ROOT/.worktrees/toolchain/go$gover"
+    else chmod -R u+w "$ROOT/.worktrees/toolchain/.go$gover.$$" 2>/dev/null || true; rm -rf "$ROOT/.worktrees/toolchain/.go$gover.$$" || true
+      echo ":: could not fetch go$gover"; fi
+    chmod -R u+w "$tcwork" 2>/dev/null || true; rm -rf "$tcwork" || true
+  fi
   if [ -d "$ROOT/.worktrees/toolchain/go$gover/bin" ]; then GO_BIN=$ROOT/.worktrees/toolchain/go$gover/bin; echo ":: $pin; go$gover first on the stages' PATH from $GO_BIN"
   else echo ":: $pin, and $ROOT/.worktrees/toolchain/go$gover/bin does not exist, so the stages run whatever go PATH finds; fetch it there per the project's AGENTS.md, then re-run setup"; fi
 fi
@@ -287,7 +301,7 @@ if [ -n "$LOOP" ] && [ -n "$BASE_TIP" ]; then
   if git -C "$HEAD_WT" cat-file -e "$BASE_TIP^{commit}" 2>/dev/null; then BEHIND=$(git -C "$HEAD_WT" rev-list --count "$HEAD_SHA..$BASE_TIP")
   else BEHIND=unfetched; fi
 fi
-mkdir -p "$SCRATCH"
+mkdir -p "$SCRATCH" "$SCRATCH/bin"
 # The warm Go cache, which exists whether or not anything built it, since sandbox-run refuses a missing one. It sits
 # outside the sandbox's own caches, which a sweep can take mid-round. Every head naming the module writes it through a
 # build that runs none of its code, so it crosses sandbox-run's one cache per tree and commit by that trust alone.
@@ -615,17 +629,17 @@ except ValueError as e:
     sys.exit(f'review-setup: {e}')
 # Without an override, the runner inherits these jobs' settings from the owning stages.
 for optional in ('content_finder', 'reflector'):
-    if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants')):
+    if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants', 'always')):
         cfg.pop(optional, None)
 # The review_cross_family model runs on the user's word, --second-judge, as both finder twin and second judge, or in
 # the roles the review profile names for it: without either the stage goes.
 if os.environ.get('SECOND_JUDGE') and cfg.get('cross_family'): cfg['cross_family']['roles'] = ['finder', 'judge']
 elif not (cfg.get('cross_family') or {}).get('roles'): cfg.pop('cross_family', None)
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
-# whose empty list the runner would otherwise join them to, and every finder's effort.
+# whose empty list the runner would otherwise join them to, and the manual finder effort.
 if preset != 'critical':
     cfg.setdefault('finder', {})['angles'] = list(cfg['finder'].get('scopes', {}).get(os.environ['SCOPE']) or [])
-if os.environ.get('EFFORT'): cfg['finder']['effort'] = os.environ['EFFORT']
+if os.environ.get('EFFORT'): cfg['finder'].update(effort=os.environ['EFFORT'], fixed_effort=True)
 risk = json.load(open(f'{S}/risk.json'))
 free = shutil.disk_usage(S).free // (1024 * 1024)
 # Every stage's shell opens with toolchain_env, so the memory cap there bounds each process it starts: a finder

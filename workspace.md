@@ -8,7 +8,7 @@ description: How a workspace mounting these skills runs: its layout, which skill
 The Principles and the Invariants are `skills/core.md`, what waits for a word
 `skills/consent.md`; nothing here is inherited, so nothing here binds a
 subagent.
-The workspace's own `workspace.md` adds its night runs, its sync, its commit
+The workspace's own `workspace.md` adds its sync, its commit
 identities, its machine and the facts naming its repositories.
 
 ## Layout
@@ -120,11 +120,8 @@ its review under `skills/consent.md` ends. A change to a path the
 workspace `AGENTS.md` sends to a pull request goes on that branch and pull
 request, and a `skills/` one per
 *Where a push goes* in `skills/git.md`. A mistake the
-agent made is such a finding. Where it is fixed in the turn, an obvious fix is edited
-unasked and the reply names the edit, and its sha once the review ends; a fix that is a choice, a
-gate, a new step, a changed default, takes the option the agent would
-recommend and the reply names it, beside the sha once the review ends, so one word reverts it. Fixing only
-this turn's artifact reaches one round, and the rule reaches every later one.
+agent made is such a finding. Apply Invariant 16 of `skills/core.md` to the
+fix. Report the edit and its sha once review ends.
 Every other finding, and one whose fix waits on a run, a capability not yet
 there or a word an Invariant keeps for the user, goes to an issue on
 the workspace's own repository instead, and the task carries on. First run
@@ -137,14 +134,13 @@ what was seen, and a body opening on `> AI issue, <model>` per
 `skills/consent.md`, then carrying where it was seen, the cause as far as
 traced, the check that settles it, and `Waits:` with what it waits on. A
 finding Invariant 6 makes a disclosure goes to the user before anything is
-filed, and a night run lists it under the change's `## Waiting on a human`
-instead, per *Night runs* in the workspace's own `workspace.md`.
+filed.
 A finding whose fix lands in `skills/` alone, a `./scripts/<name>` that
 `readlink` shows linking there included, goes on the repository `skills_repo`
 in `workspace.json` names instead, so the pull request fixing it closes it on
 merge with `Fixes #<n>`, per `skills/pr-body.md`. It stays on the workspace's
 repository where the user's login does not own that repository or it is a
-fork, where it names a guard, the publish gate, a scrub or a git hook letting
+fork, where it names a guard, the broker, a scrub or a git hook letting
 through what it should stop, and where it was seen in a disclosure or in a
 round on a repository holding an unpublished fix, an embargoed or an advisory
 one. A guard that refuses too much goes on the skills repository. Its body
@@ -157,9 +153,8 @@ workspace's repository. The search runs `todo find` and, one word at a time,
 `gh issue list -R <skills repo> --search '<word>'`, and the issue opens with
 `gh issue create -R <skills repo> -t <title> -F <body file>`. Once a fix lands
 for a finding an open issue names, put off or fixed in the turn, the reply
-names that issue and offers `close` for it, unless a `Fixes` line of the
-fixing pull request closes it on merge, or the Automatic list of
-`skills/consent.md` closes it unasked.
+names that issue and offers its close, unless a `Fixes` line of the
+fixing pull request closes it on merge.
 
 Before a pull request body on the workspace's own repository or on the skills
 repository goes up, first or revised, file each workflow finding it
@@ -191,11 +186,10 @@ word. The hotfix is a session the user can open, which this session starts and
 names in its reply, one a bug, and never this session's own work nor a
 subagent's: it cuts a branch from the default branch of the repository the
 fix lands in and ends in a pull request, whatever a consumer rule says of
-landing there without one. Its push and its pull request go up as that
-repository's standing word allows, else wait for `push` and `post`, and the
-session reports the link back. None starts in a turn answering a request for
+landing there without one. Its push and its pull request go up through the
+layer above, and the session reports the link back. None starts in a turn answering a request for
 ideas, nor for a fix that waits on a run or a capability not yet there. A gap
-in a guard, the publish gate, a scrub or a git hook, one that lets through
+in a guard, the broker, a scrub or a git hook, one that lets through
 what it should stop, goes to the user instead.
 
 A harness
@@ -205,9 +199,7 @@ the parent alone needs goes in none of them: `skills/short-form.md`, `skills/sho
 `skills/thinking.md` come through one SessionStart hook each, `./scripts/session-context.py`, whose text reaches
 the parent's session whole and no subagent, and `skills/reply.md` is read whole
 when a reply ends a piece of work. Another harness's own dotfile, `opencode.json` for one, lists the
-six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. What the harness must enforce is a hook in `.claude/settings.json` calling the publish gate,
-`skills/scripts/skill-gate.py hook-claude`, before every Bash command.
-No plugin, whose hooks inject rules this corpus never reviewed, and no harness
+six skill files in its syntax, since it runs no hook, and reads `AGENTS.md` itself. No plugin, whose hooks inject rules this corpus never reviewed, and no harness
 memory, `autoMemoryEnabled` off there, since the corpus holds every rule. Every directory
 carrying an `AGENTS.md` gets its adapter. A repo whose own layout differs keeps
 it.

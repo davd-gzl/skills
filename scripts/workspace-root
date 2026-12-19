@@ -3,7 +3,8 @@
 # Prints the workspace a script of this directory serves, the consumer mounting this skills checkout:
 # WORKSPACE_ROOT; else, where the script was called through a link, or a path through one, sitting in
 # a scripts/ or a scripts/workflows/ directory, the directory above that scripts/; else the nearest
-# directory at or above the current one whose skills/scripts is this file's own directory. Never a
+# directory at or above the current one whose skills/scripts is this file's own directory; else, where this
+# file sits in a worktree of that skills checkout, the directory above the checkout its git config names. Never a
 # directory merely holding skills/scripts/, which a nested worktree or a tree under review can plant.
 #
 #   ./scripts/workspace-root <the path the script was called through, its $0>
@@ -30,4 +31,12 @@ while [ "$d" != / ]; do
   [ "$(cd "$d/skills/scripts" 2>/dev/null && pwd -P)" = "$here" ] && { echo "$d"; exit 0; }
   d=$(dirname "$d")
 done
-exit 1
+# This file in a worktree of the skills checkout, as git -C skills worktree add makes one, wherever it sits: the
+# submodule's git directory, <workspace>/.git/modules/skills, names the checkout it serves in core.worktree, and that
+# checkout's parent is the workspace. Read from git's own config, which no tree under review writes.
+common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 1
+# A clone rather than a submodule keeps its git directory as <checkout>/.git and names no core.worktree.
+main=$(git --git-dir="$common" config core.worktree 2>/dev/null) || { [ "${common##*/}" = .git ] && main=..; } || exit 1
+main=$(cd "$common" && cd "$main" 2>/dev/null && pwd -P) || exit 1
+[ "${main##*/}" = skills ] && [ -d "$main/scripts" ] && [ -d "$main/../scripts" ] || exit 1
+dirname "$main"

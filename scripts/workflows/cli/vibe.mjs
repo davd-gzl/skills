@@ -30,7 +30,7 @@ export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, sa
     box: () => [...VIEW, '--ro', path.dirname(path.dirname(bin)), ...(fs.existsSync(home('.local/share/uv/python')) ? ['--ro', home('.local/share/uv/python')] : []),
       '--env', 'MISTRAL_API_KEY', '--env', 'VIBE_HOME'],
     async call({ model, variant, label, body, run, stopped }) {
-      let session = '', text = '', errors = [], cost, r
+      let session = '', text = '', errors = [], cost, r, answered = []
       say(`start ${label} on ${model}${variant ? ' at ' + variant : ''}`)
       // A 502 from Mistral, or a connection it drops, ends the call vibe is in and not the session it journals, so the
       // stage resumes that session after the wait Mistral's error glossary asks for, 30 s and then doubled, three times,
@@ -47,6 +47,7 @@ export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, sa
         text = last ? (last.content || []).map(c => c.text || '').join('') : ''
         let x = {}; try { x = JSON.parse(fs.readFileSync(path.join(out, 'export.json'), 'utf8')) } catch {}
         session = x.session_id || session
+        if (typeof x.config?.active_model === 'string') answered = [x.config.active_model]
         if (typeof x.cost_usd === 'number') cost = (cost || 0) + x.cost_usd
         if (x.error) errors.push(JSON.stringify(x.error).slice(0, 300))
         if (r.code === 0 && !x.error) break
@@ -55,7 +56,7 @@ export default function vibe({ A, ROOT, ROUND, DIRS, OUT, under, inOut, home, sa
         await new Promise(res => setTimeout(res, 30000 << tries))
         if (stopped()) break
       }
-      return { r, session, text, cost, errors }
+      return { r, session, text, cost, errors, answered }
     },
   }
 }

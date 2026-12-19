@@ -21,10 +21,11 @@ ROOT=$("$HERE/workspace-root" "$0") || { echo "review-orchestrator: no workspace
 cd "$ROOT"
 [ $# -ge 1 ] || { echo "usage: ./scripts/review-orchestrator.sh <args.json> --model <model> < <prompt file>" >&2; exit 2; }
 ARGS=$1; shift
-MODEL="" HARNESS=claude EFFORT="" PHASE=drafting METRICS="" PROFILE=""
+MODEL="" HARNESS=claude EFFORT="" PHASE=drafting METRICS="" PROFILE="" LEAD=""
 while [ "$#" -gt 0 ]; do
   [ -n "${2:-}" ] && [[ $2 != --* ]] || { echo "review-orchestrator: $1 requires a value" >&2; exit 2; }
   case "$1" in
+    --lead) LEAD=$2;;
     --model) MODEL=$2;;
     --harness) HARNESS=$2;;
     --effort) EFFORT=$2;;
@@ -91,9 +92,32 @@ trap 'rm -f "$copy"' EXIT
 if [ -f "$HOME/.claude/.credentials.json" ]; then box+=(--file "$HOME/.claude/.credentials.json:.claude/.credentials.json"); fi
 if [ -f "$HOME/.claude.json" ]; then cp "$HOME/.claude.json" "$copy"; box+=(--file "$copy:.claude.json"); fi
 
+# Persist just this lead's project transcript in scratch, never its sandbox home.
+# A missing transcript (including disabled history) leaves a fresh drafting call.
+command=("$CLAUDE")
+session=()
+if [ -n "$LEAD" ]; then
+  [[ $LEAD =~ ^[a-f0-9]{64}$ ]] || { echo "invalid lead key" >&2; exit 2; }
+  state="$ROOT/.worktrees/scratch/lead-$LEAD"
+  [ ! -L "$state" ] || exit 2
+  if [ "$PHASE" = planning ]; then
+    mkdir -p -m 700 "$state"
+    id=$(cat /proc/sys/kernel/random/uuid)
+    session=(--session-id "$id")
+  elif [ -f "$state/current" ] && [ ! -L "$state/current" ]; then
+    read -r id < "$state/current"
+    if [[ $id =~ ^[0-9a-f-]{36}$ ]] && [ -n "$(find "$state" -mindepth 2 -maxdepth 2 -type f -name "$id.jsonl" -size +0c -print -quit)" ]; then
+      session=(--resume "$id")
+    fi
+  fi
+  if [ "${#session[@]}" -gt 0 ]; then
+    box+=(--rw "$state")
+    command=(/bin/bash -ec 'mkdir -p "$HOME/.claude"; ln -sT "$1" "$HOME/.claude/projects"; shift; exec "$@"' lead "$state" "$CLAUDE")
+  fi
+fi
 # No setting source, so none of the session's hooks, its sync and its worktree prune among them, runs in here.
 started=$(date +%s%3N)
-if ! out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "$CLAUDE" -p --model "$MODEL" --append-system-prompt-file "$PROMPT" \
+if ! out=$("$HERE/agent-sandbox.sh" "${box[@]}" -- "${command[@]}" -p "${session[@]}" --model "$MODEL" --append-system-prompt-file "$PROMPT" \
   --tools Read,Write,Edit,Bash --allowedTools Read,Write,Edit,Bash --setting-sources '' --strict-mcp-config \
   --disable-slash-commands --output-format json "${effort[@]}" --add-dir "${dirs[@]}"); then
   echo "review-orchestrator: sandboxed claude exited unsuccessfully" >&2
@@ -107,6 +131,11 @@ report=$(jq -ers '
   | ("Cost: \(.total_cost_usd // "unavailable"), cache write 1h \(.usage.cache_creation.ephemeral_1h_input_tokens // 0)"
     + ", 5m \(.usage.cache_creation.ephemeral_5m_input_tokens // 0), read \(.usage.cache_read_input_tokens // 0)") as $cost
   | .result, $cost' <<< "$out") || { echo "review-orchestrator: claude returned no valid report" >&2; exit 1; }
+if [ -n "$LEAD" ] && [ "$PHASE" = planning ]; then
+  marker=$(mktemp "$state/.current.XXXXXXXX")
+  printf '%s\n' "$id" > "$marker"
+  mv -T "$marker" "$state/current"
+fi
 if [ -n "$METRICS" ]; then
   parent=$(dirname -- "$METRICS")
   [ "$(realpath -e -- "$parent")" = "$parent" ] || { echo "review-orchestrator: metrics directory changed" >&2; exit 1; }

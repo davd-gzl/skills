@@ -6,7 +6,7 @@
 # the orchestrator's drafting run, per *The orchestrator agent* in skills/review.md. Run it with the user's login;
 # every model it starts runs in a sandbox.
 #
-#   ./scripts/review-start.sh [--resume | --redraft] [--assign role=profile] [--profile <name> | --model <model>] [--harness <harness>] [--guarantees <json>] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
+#   ./scripts/review-start.sh [--resume | --redraft] [--assign role=profile] [--profile <name> | --model <model>] [--harness <harness>] [--guarantees <json>] [--ceiling 1..50] [--past-ceiling] [--design-heard] [words...] <owner/repo#n | pull request URL>
 #   ./scripts/review-start.sh --status <round-directory>
 #
 # New reviews read review.json when present, otherwise models.json. --assign overrides one role.
@@ -19,7 +19,7 @@
 # --output-root keeps source-only round records in a durable directory when using a temporary workspace.
 #
 # Words, per skills/commands/ws/review.md: quick (lean wide), lean, normal, full, tight, standard, wide, medium, high, xhigh,
-# mistral, plan (preview with no target build or test), ai (the session's, ignored here). Any other word, the user's own pull request
+# mistral, prefill (planning and projection), plan (projection only), ai (the session's, ignored here). Any other word, the user's own pull request
 # (its loop applies fixes) and a head that moved past an earlier round exit 2: the session runs that round per
 # skills/review.md. On a change's first round the planning run answers Design first before setup, after the danger
 # pass and a reproduction where the author is from outside the project, and writes plan.json; a doubtful design
@@ -54,7 +54,7 @@ ROOT=$("$HERE/workspace-root" "$0") || { echo "review-start: no workspace found"
 cd "$ROOT"
 # The command, its script by absolute path, kept in the round's launch.json so a later session reruns it from the record alone.
 LAUNCH_ARGV=("$HERE/review-start.sh" "$@")
-PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES="" EXPECT_HEAD="" PIN_BASE="" OUTPUT_ROOT=""
+CEILING=50 PAST="" HEARD="" PROFILE="" MODEL="" HARNESS=() GUARANTEES="" EXPECT_HEAD="" PIN_BASE="" OUTPUT_ROOT=""
 RECOVER="" ASSIGN=()
 CONFIG=$ROOT/models.json
 if [ -e "$ROOT/review.json" ]; then CONFIG=$ROOT/review.json; fi
@@ -66,6 +66,9 @@ while :; do
     --assign)
       [[ ${2:-} =~ ^[a-z-]+=[a-zA-Z0-9._-]+$ ]] || { echo "expected --assign role=profile" >&2; exit 1; }
       ASSIGN+=(--assign "$2"); shift 2;;
+    --ceiling)
+      [[ ${2:-} =~ ^([1-9]|[1-4][0-9]|50)$ ]] || { echo 'review-start: ceiling takes 1 to 50 USD' >&2; exit 2; }
+      CEILING=$2; shift 2;;
     --past-ceiling) PAST=1; shift;;
     --design-heard) HEARD=1; shift;;
     --profile|--model|--harness|--guarantees|--expect-head|--base|--output-root)
@@ -88,15 +91,21 @@ if [ -n "$PROFILE" ]; then
   [ -z "$MODEL" ] && [ ${#HARNESS[@]} -eq 0 ] || { echo "review-start: --profile takes its model and harness from the review configuration" >&2; exit 2; }
 fi
 [ $# -ge 1 ] || { echo "review-start: no target" >&2; exit 2; }
+PREFILL=""
 TARGET=${!#}; WORDS="$*"; SCOPE=""; PRESET=""; EFFORT=""; PLAN=""; SOURCE_ONLY=""; CRITICAL_PATH=""; X=()
 for w in "${@:1:$#-1}"; do
   case "$w" in
     quick) SCOPE=lean; PRESET=wide;; lean|normal|full) SCOPE=$w;; tight|standard|wide|light|heavy) PRESET=$w;;
-    medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
+    prefill) PREFILL=1;;
+    low|medium|high|xhigh) EFFORT=$w;; mistral) X+=(--second-judge);; plan) PLAN=1;; ai) ;;
     source-only) SOURCE_ONLY=1;; critical-path) CRITICAL_PATH=1;;
     *) echo "review-start: '$w' runs per skills/review.md, not through this script" >&2; exit 2;;
   esac
 done
+if [ -n "$PREFILL" ] && [ -n "$PLAN$SOURCE_ONLY$RECOVER" ]; then
+  echo "review-start: prefill requires a single standard review without plan or recovery" >&2
+  exit 2
+fi
 if [ -n "$RECOVER" ] && [ -n "$PLAN$MODEL$SCOPE$PRESET$EFFORT$GUARANTEES$CRITICAL_PATH${X[*]-}${HARNESS[*]-}" ]; then
   echo 'review-start: recovery uses saved settings, specify only the original profile and assignments' >&2
   exit 1
@@ -160,7 +169,9 @@ TARGET_S=$ROOT/.worktrees/scratch/$OWNER-$REPO-$N
 [ -z "$SOURCE_ONLY" ] || TARGET_S+=/source-only
 LOCKS=$ROOT/.worktrees/scratch/.review-locks
 S=$TARGET_S
-if [ -n "$PLAN" ]; then
+if [ -n "$PREFILL" ]; then
+  S=$TARGET_S/prefill/$HEAD_SHA
+elif [ -n "$PLAN" ]; then
   S=$TARGET_S/preview/${PROFILE:+named-}${PROFILE:-default}
 elif [ -n "$PROFILE" ]; then
   S=$TARGET_S/profiles/$PROFILE/$HEAD_SHA
@@ -198,15 +209,16 @@ fi
 [ -z "$OUTPUT_ROOT" ] || SLUG="$OUTPUT_ROOT/${OWNER}-${REPO}-${N}-source-only"
 PROFILE_ARGS=("${ASSIGN[@]}")
 if [ -n "$PROFILE" ]; then PROFILE_ARGS+=(--name "$PROFILE"); fi
-if [ -n "$PLAN" ]; then PROFILE_ARGS+=(--preview); fi
+if [ -n "$PLAN$PREFILL" ]; then PROFILE_ARGS+=(--preview); fi
 if [ -n "$MODEL" ]; then PROFILE_ARGS+=(--legacy); fi
 if [ -n "$RECOVER" ]; then
   PROFILE_ARGS+=(--existing)
 elif [ -n "$SOURCE_ONLY" ]; then PROFILE_ARGS+=(--new-round); fi
 selected=$(python3 "$HERE/review_profile.py" "$CONFIG" "$HERE/workflows/review-pipeline.json" "$SLUG" "$HEAD_SHA" "$S" \
   "${PROFILE_ARGS[@]}" "${HARNESS[@]}" ${EFFORT:+--effort "$EFFORT"})
-exec {selection_lock}>&-
 RD=$(jq -r .round_dir <<< "$selected")
+if [ -n "$PREFILL" ]; then mkdir -p "$RD"; fi
+exec {selection_lock}>&-
 RD_ABS=$(realpath -m -- "$RD")
 PROFILE_FILE=$(jq -r '.file // empty' <<< "$selected")
 if [ -n "$PROFILE_FILE" ]; then
@@ -216,6 +228,8 @@ if [ -n "$PROFILE_FILE" ]; then
   if [ -n "$runner_harness" ]; then HARNESS=(--harness "$runner_harness"); fi
   printf ':: review orchestrator %s via %s%s\n' "$MODEL" "$(jq -r .orchestrator.harness <<< "$selected")" "${PROFILE:+ (profile $PROFILE)}"
 fi
+SCOPE=${SCOPE:-$(jq -r '.defaults.scope // empty' <<< "$selected")}
+PRESET=${PRESET:-$(jq -r '.defaults.width // empty' <<< "$selected")}
 planning_args=(--model "$MODEL" --phase planning)
 drafting_args=(--model "$MODEL")
 if [ -n "$PROFILE_FILE" ]; then
@@ -232,7 +246,15 @@ if [ -n "$PROFILE_FILE" ]; then
     printf ':: review %s %s via %s%s\n' "$phase" "$phase_model" "$phase_harness" "${phase_effort:+ at $phase_effort effort}"
   done
 fi
-if [ -z "$PLAN$SOURCE_ONLY" ] && [ ! -f "$P/reviews/README.md" ]; then
+# Only the two lead phases may share context, and only within this round.
+if [ -z "$PLAN$SOURCE_ONLY$RECOVER" ] && jq -e '
+    .defaults.reuse_lead != false and .planning.harness == "claude" and
+    .drafting.harness == "claude" and .planning.model == .drafting.model' <<< "$selected" >/dev/null; then
+  lead=$(printf '%s\0' "$ROOT" "$RD" "$HEAD_SHA" "$MB" "$(jq -r .planning.model <<< "$selected")" | sha256sum)
+  planning_args+=(--lead "${lead%% *}")
+  drafting_args+=(--lead "${lead%% *}")
+fi
+if [ -z "$PLAN$SOURCE_ONLY$PREFILL" ] && [ ! -f "$P/reviews/README.md" ]; then
   printf '# Reviews\n\nReview rounds on [%s](https://github.com/%s).\n' "$OWNER/$REPO" "$OWNER/$REPO" > "$P/reviews/README.md"
 fi
 
@@ -319,6 +341,7 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   for prior in "$SLUG"/[0-9]*-*/plan.json "$SLUG"/[0-9]*-*/claims.md; do
     [ -f "$prior" ] && [ "${prior%/*}" != "$RD" ] || continue
     if [[ $prior = */plan.json ]] && same_head "$prior" && ! valid_plan "$prior"; then continue; fi
+    if [ -n "$PREFILL" ] && { [[ $prior != */plan.json ]] || ! same_head "$prior"; }; then continue; fi
     PRIOR_REVIEW=1
     break
   done
@@ -332,7 +355,7 @@ if [ -z "$PLAN$SOURCE_ONLY" ] && [ -z "$PRIOR_REVIEW$RECOVER" ]; then
       --arg sha "$HEAD_SHA" --arg base_sha "$MB" --arg repo "$OWNER/$REPO" --arg desc "$S/description.md" --arg forge "$F" --arg agents "$PROJECT_AGENTS" \
       '{scratch: $s, round_dir: $r, head_worktree: $h, base_worktree: $b, sha: $sha, base_sha: $base_sha, repo: $repo, description_file: $desc, forge_dir: $forge, project_agents: $agents}' > "$S/plan-args.json"
     if ! "$HERE/review-orchestrator.sh" "$S/plan-args.json" "${planning_args[@]}" --metrics-file "$ROOT/$planning/metrics.json" {scratch_lock}>&- {design_lock}>&- > "$planning/plan.md" <<EOF
-Planning run. The user's words: $WORDS
+Planning run. ${PREFILL:+Planning only. Inspect the diff without executing target code or running tests. }The user's words: $WORDS
 Target: $OWNER/$REPO#$N, head $HEAD_SHA at $S/head, merge base $MB at $S/base, by $AUTHOR, $ASSOC${OUTSIDE:+, from outside the project}.
 Round directory: $planning; the GitHub reads made for you: $F, the description at $S/description.md. Run the planning run per
 review/orchestrator.md.
@@ -363,6 +386,7 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   done < <(head_plans {design_lock}>&-)
   if [ -n "$design" ]; then echo "Design: $(jq -r '.design + ", " + .why' "$design")"; fi
   if [ -n "$design" ] && [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$design" > /dev/null; then
+    printf ':: decision %s\n' "$(jq -c --arg head "$HEAD_SHA" --arg round "${design%/*}" '. + {head:$head, round:$round}' "$design")"
     echo "review-start: a doubtful design, held for a talk with the user per Design first in skills/review.md: ${design%.json}.md" >&2
     exit 5
   fi
@@ -379,7 +403,12 @@ fi
 
 # The planning run's sizing, per Sizing and Cost in skills/review.md, read from the change's first round: critical_path,
 # and the preset and scope where the user's words name none.
-PJ=$(ls "$SLUG"/[0-9]*-*/plan.json 2>/dev/null | head -1) || true
+PJ=""
+while IFS= read -r plan; do PJ=$plan; break; done < <(head_plans)
+if [ -n "$PREFILL" ]; then
+  [ -n "$PJ" ] || { echo "review-start: no plan for this revision" >&2; exit 1; }
+  PLAN=1
+fi
 CRIT=$CRITICAL_PATH
 if [ -n "$PJ" ]; then
   if jq -e '.critical_path == true' "$PJ" > /dev/null; then CRIT=1; fi
@@ -402,6 +431,18 @@ if [ -z "$RECOVER" ]; then
     --notes "The user's words: $WORDS" {scratch_lock}>&- > "$S/setup.txt" 2>&1
   grep -E '^\||^Focus width:|^Review mode:|^Projected' "$S/setup.txt"
   ! grep -q '^:: head moved past round' "$S/setup.txt" || { echo "review-start: the head moved past an earlier round: a re-review runs per skills/review.md" >&2; exit 2; }
+  if [ -n "$PREFILL" ]; then
+    summary=$(jq -cn --arg head "$HEAD_SHA" --arg target "$OWNER/$REPO#$N" --arg scope "$SCOPE" \
+      --arg width "$PRESET" --arg round "${PJ%/*}" --slurpfile plan "$PJ" --slurpfile cost "$S/round/projection.json" \
+      '{target:$target,head:$head,round:$round,scope:$scope,width:$width,design:$plan[0].design,
+        why:$plan[0].why,sizing_reason:$plan[0].sizing_reason,cost:$cost[0].estimated_cost_usd}')
+    if [ ! -f "$RD/review-profile.json" ] && [ "$PJ" = "$RD/plan.json" ]; then
+      tmp=$(mktemp "$RD/.prefill.XXXXXXXX")
+      printf '%s\n' "$summary" > "$tmp"
+      mv "$tmp" "$RD/prefill.json"
+    fi
+    printf ':: prefill %s\n' "$summary"
+  fi
   printf ':: review plan ready\n'
   [ -z "$PLAN" ] || exit 0
 fi
@@ -409,13 +450,13 @@ if [ -z "$RECOVER" ] || [ "$prior_phase" = workers ]; then
   # Use the planner's whole-dollar estimate. An unreadable or unpriced projection still waits for the user's word.
   projection=$S/round/projection.json
   cost=$(jq -r '.estimated_cost_usd | numbers | select(. >= 0 and . == floor)' "$projection" 2>/dev/null) || cost=""
-  why="about \$$cost, past the \$50 ceiling"
+  why="about \$$cost, past the \$$CEILING ceiling"
   if [ -z "$cost" ]; then
-    why="no dollar figure, so the \$50 ceiling cannot hold it"
+    why="no dollar figure, so the \$$CEILING ceiling cannot hold it"
     unpriced=$(jq -r '.unpriced_models | arrays | map(strings | select(length > 0 and (test("[[:cntrl:]]") | not))) | join(", ")' "$projection" 2>/dev/null) || unpriced=""
     if [ -n "$unpriced" ]; then why="no dollar figure because rates are missing or invalid for $unpriced"; fi
   fi
-  [ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le 50 ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
+  [ -n "$PAST" ] || { [ -n "$cost" ] && [ "$cost" -le "$CEILING" ]; } || { echo "review-start: $why: run again with --past-ceiling on the user's word" >&2; exit 4; }
 
   # A run again after a stop on the disk floor raises args.disk_retry by one, per The run's return in skills/review.md:
   # under --cache an unchanged prompt replays the judge's cached disk answer.

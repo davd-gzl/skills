@@ -147,6 +147,21 @@ exit "${CHECK_STATUS:-0}"
                                    "drafting": assignment, "adapters": {"fixture": spec}}))
         return pin, spec
 
+    def test_lead_only_resumes_an_existing_planning_transcript(self):
+        key = 'b' * 64
+        def run(phase):
+            result = self.launch('{"result":"complete","is_error":false}', flags=['--lead', key, '--phase', phase])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(self.call.read_text())['flags']
+        flags = run('planning')
+        sid = flags[flags.index('--session-id') + 1]
+        self.assertNotIn('--resume', run('drafting'))
+        path = self.root / '.worktrees/scratch' / ('lead-' + key) / 'workspace'
+        path.mkdir()
+        (path / (sid + '.jsonl')).write_text('{}')
+        flags = run('drafting')
+        self.assertEqual(flags[flags.index('--resume') + 1], sid)
+
     def test_success_preserves_report_and_cost(self):
         result = self.launch('{"result":"complete","is_error":false,"total_cost_usd":0.25}')
         self.assertEqual(result.returncode, 0, result.stderr)

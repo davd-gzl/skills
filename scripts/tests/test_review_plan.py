@@ -240,7 +240,7 @@ class Projection(unittest.TestCase):
             default = run()
             config['tasks']['review_reflector'] = {'try': ['reflect'], 'effort': 'low'}
             selected = run()
-            self.assertNotIn('| reflector |', default)
+            self.assertIn('| reflector |', default)
             self.assertRegex(selected, r'(?m)^\| reflector \| codex-light \| codex \| low \|.* \| 1 \|$')
             self.assertRegex(selected, r'(?m)^\| verifier \| claude-example \| claude \| high \|.* \| 3 \|$')
             projection = r'(?m)^Projected round: .*'
@@ -430,7 +430,7 @@ class Packing(unittest.TestCase):
         self.assertIn('The floor, one candidate per finder, is', out.stdout, 'one bundle: the floor shows by its output')
         self.assertIn('Each finder is priced at 38 turns of ~129k context whatever its bundle\'s code lines', out.stdout)
         crit = plan('--preset', 'light', '--material', str(m), '--risk', str(risk), '--critical-path')
-        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | session | resolved at launch | high | no | A then B, bound angle |', crit.stdout)
+        self.assertIn('| 1 | find:root:AB-lines+removed+reach+bounds | code | 1 | p0, p1, p2, p3, p4, p5, p6, p7 | hot | 24 | 312 | session | resolved at launch | xhigh | no | A then B, bound angle |', crit.stdout)
         self.assertIn('Bundles: 1 of at most 400 lines of code, 1 hot, 0 cross-family finders.', crit.stdout)
         self.assertNotIn('one more finder on framing A', crit.stdout, 'no cross-family model, no such finder')
         cfg = json.loads((ROOT / 'scripts' / 'workflows' / 'review-pipeline.json').read_text())
@@ -463,8 +463,8 @@ class Packing(unittest.TestCase):
             if second:
                 expected.append(['other-large', 'vibe', 'xhigh', 'yes'])
             self.assertEqual([row[8:12] for row in finder_rows], expected)
-            self.assertIn('| verifier | opencode/judge | opencode | high |', r.stdout)
-            self.assertEqual('| cross-family verifier | other-large | vibe | high |' in r.stdout, second)
+            self.assertIn('| verifier | opencode/judge | opencode | xhigh |', r.stdout)
+            self.assertEqual('| cross-family verifier | other-large | vibe | xhigh |' in r.stdout, second)
 
         (ws / 'models.json').write_text('invalid')
         (ws / 'review.json').write_text(json.dumps({
@@ -497,7 +497,7 @@ class Packing(unittest.TestCase):
             stage_table = r.stdout.split('| Finder |', 1)[0]
             rows = [line for line in stage_table.splitlines()
                     if line.startswith(('| verifier |', '| cross-family verifier |'))]
-            return sum(int(line.rstrip(' |').rsplit('|', 1)[1]) for line in rows) - 1
+            return sum(int(line.rstrip(' |').rsplit('|', 1)[1]) for line in rows)
         self.assertEqual(judges(), 1, 'one bundle under the budget, one judge, with no candidate cap')
         self.assertEqual(judges(cap='5'), 6, '30 candidates, five a judge, more than the 24 files\' ceiling cuts')
         self.assertEqual(judges('--candidates', '12', cap='5'), 5, 'fewer candidates than files: the ceiling\'s batches')
@@ -576,7 +576,7 @@ class Stages(unittest.TestCase):
         # each critical batch is judged again by a second judge on the cross-family model, who reruns its checks
         # after the first, so the slowest chain's suite time doubles.
         cfg = self.cfg('standard'); cfg['_suite_min'] = 10; cfg['cross_family'] = {'model': 'other-large'}
-        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort_critical='xhigh')  # pinned, so the defaults can move
+        cfg['verifier'].update(budget_candidates=5, budget_candidates_critical=None, effort='high', effort_critical='xhigh')  # pinned, so the defaults can move
         b, v = CFG['_baseline'], cfg['verifier']
         plain = rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2)
         self.assertEqual(plain, rp.project(copy.deepcopy(cfg), 20, None, MAT, 0, 2, bundles=2, critical=(0, 0)), 'no critical batch, no change')

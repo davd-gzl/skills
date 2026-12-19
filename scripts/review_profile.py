@@ -48,6 +48,7 @@ ROLES = {'planner': 'review_planner', 'finder': 'review_finder',
 def resolve(args):
     standalone = args.models.name == 'review.json'
     config = models.load(args.models)
+    defaults = dict(config.get('review_defaults', {}))
     tasks = dict(config.get('tasks', {}))
     overlay = {}
     if args.name:
@@ -55,9 +56,25 @@ def resolve(args):
             overlay = config.get('review_profiles', {})[args.name]
         except KeyError:
             raise ValueError(f'unknown review profile {args.name!r}') from None
+        if isinstance(overlay, dict):
+            overlay = dict(overlay)
+            defaults.update(overlay.pop('defaults', {}))
         if not isinstance(overlay, dict) or any(t != 'orchestrator' and not t.startswith('review_') for t in overlay):
             raise ValueError(f'review profile {args.name!r} takes orchestrator and review_* tasks')
         tasks.update(overlay)
+    choices = {'scope': ('lean', 'normal', 'full'), 'width': ('tight', 'standard', 'wide')}
+    for key, value in defaults.items():
+        if key in choices and value in choices[key]:
+            continue
+        if key in ('reuse_lead', 'always_reflect') and isinstance(value, bool):
+            continue
+        if key == 'adaptive' and isinstance(value, list) and set(value) <= {'finder','verifier','reflector'}:
+            continue
+        if key == 'effort' and isinstance(value, dict):
+            ladder = json.loads(args.pipeline.read_text())['effort']
+            if all(k in ladder and (type(v) is int or v in ('low', 'medium', 'high', 'xhigh', 'max')) for k, v in value.items()):
+                continue
+        raise ValueError(f'invalid review default {key!r}')
     assignments = getattr(args, 'assign', [])
     assigned = set()
     for pair in assignments:
@@ -99,6 +116,7 @@ def resolve(args):
         default_harness = fallback if not worker_model and fallback in adapters else inferred
         harness = options.get('harness') or default_harness
         task = 'review_' + stage
+        fixed = False
         if task in tasks:
             tries, _, effort = models.task(config, task)
             if tries:
@@ -109,7 +127,14 @@ def resolve(args):
                     harness = chosen.get('harness') or harness
                     if (effort := chosen.get('effort') or effort) and stage != 'cross_family':
                         options['effort'] = effort
+                        fixed = stage == 'finder'
+        if stage in defaults.get('adaptive', []) and task not in assigned:
+            fixed = False
+            options['effort'] = 'high' if stage == 'finder' else None
+            options.pop('effort_critical', None)
         stage_assignment = models.review_assignment(model, harness, adapters)
+        if fixed:
+            stage_assignment['fixed_effort'] = True
         for key in ('effort', 'effort_critical', 'variants'):
             if options.get(key):
                 stage_assignment[key] = options[key]
@@ -124,10 +149,11 @@ def resolve(args):
         stages[stage] = stage_assignment
 
     if args.effort:
-        stages['finder']['effort'] = args.effort
+        stages['finder'].update(effort=args.effort, fixed_effort=True)
     used_harnesses = {primary, fallback, *(assignment['harness'] for assignment in (planning, drafting, *stages.values()))}
     pinned = {name: spec for name, spec in adapters.items() if name in used_harnesses}
     return {'version': 1, 'name': args.name, 'head': args.head, 'orchestrator': orchestrator,
+            **({'defaults': defaults} if defaults else {}),
             **({'assign': sorted(assignments)} if assignments else {}),
             'planning': planning, 'drafting': drafting, 'fallback_harness': fallback,
             'runner_harness': runner_harness, 'stages': stages, **({'adapters': pinned} if pinned else {})}
@@ -152,6 +178,13 @@ def apply_profile(cfg, path):
 
 def apply_snapshot(cfg, snapshot):
     models.review_models(cfg, {'profiles': {}, 'tasks': {}})
+    defaults = snapshot.get('defaults', {})
+    cfg.setdefault('effort', {}).update(defaults.get('effort', {}))
+    for stage in defaults.get('adaptive', []):
+        cfg.setdefault(stage, {}).pop('effort', None)
+        cfg[stage].pop('effort_critical', None)
+    if defaults.get('always_reflect'):
+        cfg.setdefault('reflector', {})['always'] = True
     if snapshot.get('adapters'):
         cfg['review_adapters'] = snapshot['adapters']
     for stage, options in snapshot['stages'].items():
@@ -200,6 +233,9 @@ def select(args):
                 raise ValueError(f'{path} already pins the finder effort to {saved["stages"]["finder"].get("effort")}')
             target, snapshot = round_dir, saved
             break
+        if (round_dir / 'prefill.json').is_file() and not (round_dir / 'launch.json').exists():
+            previous_legacy = round_dir
+            break
         if not args.name and not getattr(args, 'assign', []) and previous_legacy is None:
             previous_legacy = round_dir
     if getattr(args, 'existing', False) and snapshot is None:
@@ -230,7 +266,7 @@ def main():
     parser.add_argument('--assign', action='append', default=[])
     parser.add_argument('--existing', action='store_true')
     parser.add_argument('--harness', choices=HARNESSES)
-    parser.add_argument('--effort', choices=('medium', 'high', 'xhigh'))
+    parser.add_argument('--effort', choices=('low', 'medium', 'high', 'xhigh'))
     parser.add_argument('--preview', action='store_true')
     parser.add_argument('--legacy', action='store_true')
     parser.add_argument('--new-round', action='store_true')

@@ -8,7 +8,7 @@ permalink: /
 The instruction sets my coding agents load before they write anything on my
 projects, and the tools that hold the agents to them. A skill is one Markdown
 file per kind of artifact: a review, a pull request body, an issue, a commit, a
-reply to me. The tools are a gate that refuses a publish I did not type, git
+reply to me. The tools are git
 hooks that fire whatever tool or model made the commit, and a Rust crate
 holding the lint over the rules and the steps a program does better than a
 model.
@@ -63,11 +63,12 @@ workspace imports for every agent, since they bind whoever acts:
   this session, never from memory.
 - Read the artifact back after editing it, before reporting it done.
 
-Nothing reaches anyone without my word, `/ws:post`, `/ws:push` or
-`/ws:merge`, typed in the turn or given ahead for one repository and one kind
-of action. `go`, `ok` and `yes` authorise nothing, and every draft is shown
-before it goes. Those rules sit in `consent.md`; the words given ahead sit in
-the workspace's `AGENTS.md`. Each
+Nothing reaches anyone without my Allow. In the agent sandbox a publish goes
+through a broker outside it, which shows me each push, pull request, comment,
+issue and merge to allow or deny; with no broker, only the `/ws:` command I
+type for it grants one. Nothing else I type does, `go`, `ok` and `yes`
+included, and every draft is shown before it goes. Those
+rules sit in `core.md`. Each
 command is one file under [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws), the one place it
 is defined; the folder name is the `ws:` prefix Claude Code gives it.
 
@@ -116,7 +117,7 @@ what it displaces.
 | [`short-form.md`](https://github.com/davd-gzl/skills/blob/main/short-form.md) | every chat reply | the register: clipped, read once, left to right |
 | [`claims.md`](https://github.com/davd-gzl/skills/blob/main/claims.md) | every agent, subagents included | what a claim must rest on: a command run this session |
 | [`reply.md`](https://github.com/davd-gzl/skills/blob/main/reply.md) | a reply finishes a piece of work | what it opens with, its closing block, its links |
-| [`shortcuts.md`](https://github.com/davd-gzl/skills/blob/main/shortcuts.md) | every session | every action a slash command, a publish only as one, and the words that shape a reply |
+| [`shortcuts.md`](https://github.com/davd-gzl/skills/blob/main/shortcuts.md) | every session | every action a slash command, and the words that shape a reply |
 | [`commands/ws/`](https://github.com/davd-gzl/skills/blob/main/commands/ws) | I type a slash command | what it starts and the rule it follows, one file each |
 | [`agents/`](https://github.com/davd-gzl/skills/blob/main/agents) | an agent with its own account runs its job, [the merger](https://github.com/davd-gzl/skills/blob/main/agents/merger/SKILL.md) for one | one folder per agent: its skill, the prompts it hands out and its scripts |
 | [`thinking.md`](https://github.com/davd-gzl/skills/blob/main/thinking.md) | every reply, on a model whose thinking depth no setting controls | how the thinking before the reply is written |
@@ -251,7 +252,7 @@ on the corpus's own argument until the outcome table measures it.
 | The finder runs its own Warning checks, and a judge reruns them | Reading is not verifying: a tool-running agent caught 95 % of the false positives in static-analysis warnings, against 36 % for a prompt alone. Over six rounds here, fresh verifiers rebuilding the finder's work refuted none of 52 Warnings | [Sifting the Noise 2026](https://arxiv.org/abs/2601.22952); *measured* |
 | One judge for every candidate of a round, in a fresh context, never their finder | Refuters holding the claim and none of the finder's reasoning killed 79 % of candidates; nine same-family judges carried 2.2 independent votes, and the best single judge beat the panel | [Refute-or-Promote 2026](https://arxiv.org/abs/2604.19049), [Nine Judges, Two Effective Votes 2026](https://arxiv.org/html/2605.29800) |
 | A Missing test or a Nit gets a read, never a rerun | A Missing test is an absence a grep settles; every Nit the verifiers refuted in two rounds was refuted by reading | *measured* |
-| Finders at `high` unless the effort word names another, every other stage at `high` | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
+| Finder effort follows bundle risk. Judges step up on hot batches. The `effort` block sets the ladder and judge minimum | My call: on one round, finders at `xhigh` returned all six known Warnings and finders at `high` three, while `high` spent a sixth less output | *measured once* |
 | Code before the description, and five angles read the code with its comments blanked | "Bug-free" framing on vulnerable code cut detection by 16.2 to 93.5 points across six models, and a doc comment calling something safe is the same framing inside the code | [Mitropoulos et al. 2026](https://arxiv.org/abs/2603.18740); *reason* for the comments |
 | An angle runs only where the diff has material for it | An angle with nothing to walk costs a full read and returns nothing | *reason* |
 | A short catalog, a few lines of what breaks per area, scoped by path | Short review rules scoped to the changed files raised the required findings a reviewer surfaced from 58.3% to 98% on the vendor's own test set | [OpenAI, Custom Code Review rules for Codex](https://developers.openai.com/blog/custom-code-review-rules-for-codex); *vendor measurement* |
@@ -261,17 +262,13 @@ on the corpus's own argument until the outcome table measures it.
 
 ## What enforces it
 
-### The publish gate
+### The layer above
 
-[`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) refuses the few commands that
-cannot be taken back without my command typed in the turn: a publish, a sync
-that resets a remote branch, an AI-authorship marker in a message, a commit
-identity set by hand. Reading a skill before its artifact is a rule the gate
-does not check.
-
-In Claude Code, the workspace's settings file wires it: the hook before `Bash`
-calls `skill-gate.py hook-claude`. Another harness wires its before-command hook
-the same way.
+No hook inside the agent guards a publish: the agent runs as me, so a hook it
+can read it can route around. The agent-os sandbox holds no GitHub login; its
+`ws-push`, `ws-pr`, `ws-comment`, `ws-issue` and `ws-merge` hand each request
+to a broker outside, which shows it to me and runs it with my login only once
+I allow it. With no such layer, a publish waits for my `/ws:` command for it, beside the merger agent's own merges.
 
 ### No prompt stops a run
 
@@ -323,7 +320,7 @@ since a missing link is no number.
 
 | Path | Does |
 | --- | --- |
-| [`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) | the publish gate and its hooks |
+| [`scripts/skill-gate.py`](https://github.com/davd-gzl/skills/blob/main/scripts/skill-gate.py) | the commit checks the git hooks run |
 | [`scripts/sections.py`](https://github.com/davd-gzl/skills/blob/main/scripts/sections.py) | cuts one `path#Heading` section out of a rule file; `check` lists every section name a pipeline config gives that matches no heading or matches two |
 | [`scripts/rule-growth.py`](https://github.com/davd-gzl/skills/blob/main/scripts/rule-growth.py) | the growth check behind `commit-msg` and `pre-push` |
 | [`scripts/scrub.sh`](https://github.com/davd-gzl/skills/blob/main/scripts/scrub.sh) | the secret and private-name scan behind `pre-push`; `--tree` reads the whole tree |

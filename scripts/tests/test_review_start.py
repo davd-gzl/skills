@@ -226,6 +226,44 @@ echo report
         self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
         self.assertEqual(rounds(), ["1-aaaaaaaaa", "2-aaaaaaaaa"], "a finished round keeps its output")
 
+    def test_custom_ceiling_can_only_lower_the_threshold(self):
+        denied = self.launch('--ceiling', '51')
+        self.assertEqual(denied.returncode, 2)
+        hold = self.launch('--ceiling', '10', cost=11)
+        self.assertEqual(hold.returncode, 4, hold.stderr)
+        self.assertIn('$10 ceiling', hold.stderr)
+        self.assertFalse((self.root / 'runner.argv').exists())
+
+    def test_prefill_stops_before_workers_and_allows_edits_on_same_head(self):
+        (self.root / 'review.json').write_text(json.dumps({
+            'profiles': {'main': {'model': 'claude-main'}},
+            'tasks': {'orchestrator': {'try': ['main']}},
+            'review_defaults': {'width': 'wide', 'effort': {'judge_hot': 2}},
+        }))
+        self.stub('review-orchestrator.sh', r"""
+out=$(jq -r .round_dir "$1")
+echo "$*" >> "$WORKSPACE_ROOT/plans"
+echo '{"design":"sound","why":"fixture","scope":"full","preset":"tight"}' > "$out/plan.json"
+echo 'Cost: 1'
+""")
+        first = self.launch('prefill', configured=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn('--plan-only', self.recorded('setup'))
+        self.assertFalse((self.root / 'runner.argv').exists())
+        plan = json.loads(first.stdout.split(':: prefill ')[1].splitlines()[0])
+        self.assertEqual((plan['scope'], plan['width'], plan['head']), ('full','wide',HEAD))
+        self.assertFalse((self.root / plan['round'] / 'review-profile.json').exists())
+        self.assertIn('--lead', (self.root / 'plans').read_text())
+        bad = self.launch('--expect-head', 'd'*40, 'lean', configured=True)
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        live = self.launch('--expect-head', HEAD, 'lean', 'medium', configured=True, cost=51)
+        self.assertEqual(live.returncode, 4, live.stderr)
+        self.assertEqual(len((self.root / 'plans').read_text().splitlines()), 1)
+        self.assertIn('lean', self.recorded('setup'))
+        pin = json.loads((self.root / plan['round'] / 'review-profile.json').read_text())
+        self.assertTrue(pin['stages']['finder']['fixed_effort'])
+        self.assertEqual(pin['defaults']['effort']['judge_hot'], 2)
+
     def test_preview_forwards_plan_only_and_never_dispatches(self):
         run = self.launch("--harness", "codex", "quick", "plan", cost=51)
         self.assertEqual(run.returncode, 0, run.stderr)

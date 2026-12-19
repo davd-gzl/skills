@@ -316,7 +316,7 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   if [ -n "$design" ] && [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$design" > /dev/null; then
     # The design judge, a fresh agent, reads the change cold, then the plan, and drafts a comment for the author.
     DRD=${design%/*}
-    if [ ! -s "$DRD/design-judge.md" ]; then
+    if ! valid_plan "$DRD/design-judge.json"; then
       mkdir -p "$S/round"
       jq -n --arg s "$S/round" --arg r "$ROOT/$DRD" --arg h "$S/head" --arg b "$S/base" \
         --arg sha "$HEAD_SHA" --arg base_sha "$MB" --arg repo "$OWNER/$REPO" --arg desc "$S/description.md" --arg forge "$F" --arg agents "$PROJECT_AGENTS" \
@@ -327,10 +327,13 @@ Design judge. Target: $OWNER/$REPO#$N, head $HEAD_SHA at $S/head, merge base $MB
 Round directory: $DRD; the GitHub reads made for you: $F, the description at $S/description.md; the planning run's view,
 read only after your own verdict: $ROOT/$DRD/plan.md. Run the design judge per review/orchestrator.md.
 EOF
+      valid_plan "$DRD/design-judge.json" || { echo "review-start: the design judge wrote no valid design-judge.json: $DRD/design-judge.md" >&2; exit 1; }
     fi
-    echo "Design judge: $(head -c 600 "$DRD/design-judge.md")"
-    echo "review-start: a doubtful design, held for the user per Design first in skills/review.md: ${design%.json}.md, $DRD/design-judge.md, and $DRD/design-comment.md where the judge confirmed the doubt" >&2
-    exit 5
+    echo "Design judge: $(jq -r '.design + ", " + .why' "$DRD/design-judge.json")"
+    if jq -e '.design == "doubtful"' "$DRD/design-judge.json" > /dev/null; then
+      echo "review-start: the design judge confirmed a doubtful design, held for the user per Design first in skills/review.md: ${design%.json}.md and $DRD/design-comment.md" >&2
+      exit 5
+    fi
   fi
   exec {design_lock}>&-
 fi

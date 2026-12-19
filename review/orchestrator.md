@@ -74,7 +74,9 @@ the threads, the diff, the code and runs, before reading the planning run's
 confirm the doubt, write `<round dir>/design-comment.md`, a comment to the
 author in the shape of `skills/review-comment.md`: the design question,
 what settled it, the designs that would fix it, each with its cost, and the
-one you recommend. Return your verdict and why as the report.
+one you recommend. Write `<round dir>/design-judge.json` as
+`{"design": "sound" or "doubtful", "why": ...}`: sound lets the round go on.
+Return your verdict and why as the report.
 
 ## The round
 

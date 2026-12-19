@@ -27,6 +27,7 @@ A post goes through `./scripts/post-review.sh <draft> --args <the round's args.j
 - `all`: every open target not yet reviewed, the scope written down first, per *Several targets* in `skills/review/modes.md`.
 - `plan`: the worktrees and setup alone, then the stage table, the finder table and the projection setup prints, per *Cost* in `skills/review.md`; no test runs and nothing launches.
 - `source-only`, with `--profile`: stages read source excerpts with their tools off, and the round's draft posts no finding until one is reproduced. Where a model's safety filter stops a round, report the stop and ask the user, never adding this word yourself.
+- Agents or a bound named, "one Codex and one Mistral on the lost rules": write that table and run `./scripts/review-table.sh`, nothing else, per its header.
 - `branch`: step 10 of *Fix* in `skills/change.md` over the change's whole branch, its fixes applied; commit and push nothing.
 - `public`: move the round to the public artifact repository and repoint its links, once every added line is read as an adversary and the scrub runs clean.
 - `set <stage> <key> <value>`: change that value of the review workflow, then give the new estimate, per *A change to the run's shape* in `skills/authoring.md`.

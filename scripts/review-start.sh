@@ -316,20 +316,20 @@ if [ -z "$PLAN$SOURCE_ONLY" ]; then
   if [ -n "$design" ] && [ -z "$HEARD" ] && jq -e '.design == "doubtful"' "$design" > /dev/null; then
     # The design judge, a fresh agent, reads the change cold, then the plan, and drafts a comment for the author.
     DRD=${design%/*}
-    if [ ! -s "$DRD/design-comment.md" ]; then
+    if [ ! -s "$DRD/design-judge.md" ]; then
       mkdir -p "$S/round"
       jq -n --arg s "$S/round" --arg r "$ROOT/$DRD" --arg h "$S/head" --arg b "$S/base" \
         --arg sha "$HEAD_SHA" --arg base_sha "$MB" --arg repo "$OWNER/$REPO" --arg desc "$S/description.md" --arg forge "$F" --arg agents "$PROJECT_AGENTS" \
         '{scratch: $s, round_dir: $r, head_worktree: $h, base_worktree: $b, sha: $sha, base_sha: $base_sha, repo: $repo, description_file: $desc, forge_dir: $forge, project_agents: $agents}' > "$S/judge-args.json"
       echo ":: design judge"
-      "$HERE/review-orchestrator.sh" "$S/judge-args.json" "${planning_args[@]}" --metrics-file "$ROOT/$DRD/design.metrics.json" {scratch_lock}>&- {design_lock}>&- > "$S/design-judge.md" <<EOF || { echo "review-start: the design judge failed: $S/design-judge.md" >&2; exit 1; }
+      "$HERE/review-orchestrator.sh" "$S/judge-args.json" "${planning_args[@]}" --metrics-file "$ROOT/$DRD/design.metrics.json" {scratch_lock}>&- {design_lock}>&- > "$DRD/design-judge.md" <<EOF || { mv -- "$DRD/design-judge.md" "$S/design-judge.md"; echo "review-start: the design judge failed: $S/design-judge.md" >&2; exit 1; }
 Design judge. Target: $OWNER/$REPO#$N, head $HEAD_SHA at $S/head, merge base $MB at $S/base, by $AUTHOR, $ASSOC.
 Round directory: $DRD; the GitHub reads made for you: $F, the description at $S/description.md; the planning run's view,
 read only after your own verdict: $ROOT/$DRD/plan.md. Run the design judge per review/orchestrator.md.
 EOF
-      [ -s "$DRD/design-comment.md" ] || { echo "review-start: the design judge wrote no design-comment.md: $S/design-judge.md" >&2; exit 1; }
     fi
-    echo "review-start: a doubtful design, held for the user per Design first in skills/review.md: ${design%.json}.md and $DRD/design-comment.md" >&2
+    echo "Design judge: $(head -c 600 "$DRD/design-judge.md")"
+    echo "review-start: a doubtful design, held for the user per Design first in skills/review.md: ${design%.json}.md, $DRD/design-judge.md, and $DRD/design-comment.md where the judge confirmed the doubt" >&2
     exit 5
   fi
   exec {design_lock}>&-

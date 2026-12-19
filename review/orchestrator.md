@@ -70,11 +70,11 @@ three steps and nothing else:
 A launch prompt opening on `Design judge.` follows a planning run that found
 the design doubtful. Judge the change's design cold, from the description,
 the threads, the diff, the code and runs, before reading the planning run's
-`plan.md`; then say where you agree with it and where not. Write
-`<round dir>/design-comment.md`, a comment to the author in the shape of
-`skills/review-comment.md`: the design question, what settled it, and the
-designs that would fix it, each with its cost. Return your verdict in one
-line as the report.
+`plan.md`; then say where you agree with it and where not. Only where you
+confirm the doubt, write `<round dir>/design-comment.md`, a comment to the
+author in the shape of `skills/review-comment.md`: the design question,
+what settled it, the designs that would fix it, each with its cost, and the
+one you recommend. Return your verdict and why as the report.
 
 ## The round
 

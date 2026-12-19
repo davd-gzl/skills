@@ -12,7 +12,7 @@ On a pull request, run `./scripts/review-start.sh $ARGUMENTS` in the background,
 - 2 otherwise: a round it does not run, a word it names, the user's own pull request or a re-review: run it per `skills/review.md`.
 - 3: free what it names and run the same command again, which replays every call that finished; on a sandbox preflight failure, first run `./scripts/sandbox-run.sh --preflight` from the session that runs the review until it passes.
 - 4: the projection passed the spend ceiling: ask the user, and run again with `--past-ceiling` on their word.
-- 5: the planning run found the design doubtful: show the user its `plan.md`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word, `ai` dropped unless they type `/ws:review ai` again.
+- 5: the planning run found the design doubtful and the design judge drafted `design-comment.md`: show the user both, the comment sent only on `/ws:post`, the talk of *Design first* in `skills/review.md`, and once they say to go on, run again with `--design-heard` on their word, `ai` dropped unless they type `/ws:review ai` again.
 
 A post goes through `./scripts/post-review.sh <draft> --args <the round's args.json>`, with `--as-ai` under `ai`. Anything else reviews per `skills/review.md`: one round, committed, and nothing posted but under `ai`. On the user's own pull request it is the loop of `skills/review/own-pr.md`, until `round stop` or its round cap. Each leading argument changes it, and the first other word is the target: $ARGUMENTS
 

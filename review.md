@@ -206,7 +206,7 @@ run by step 10 of *Fix* in `skills/change.md`, or a pass per *The critical
 pass*, skips it.
 
 - A sound design gets `Design: sound` and why in one clause.
-- A doubtful one from `review-start.sh`'s planning run gets a design judge, a fresh agent per `review/orchestrator.md`, sound there, the round goes on; confirmed there, its `design-comment.md` waits for the user beside `plan.md`.
+- A doubtful one from `review-start.sh`'s planning run gets a design judge, a fresh agent per `review/orchestrator.md`: sound there, the round goes on; confirmed there, its `design-comment.md` waits for the user beside `plan.md`.
 - **A doubtful one holds that target's launch and every step after it, a draft and a post included, for a talk with the user**: the problem measured, what the design gets wrong, the alternative and each one's cost. The user's answer ends the post a `review ai` carried, a later post waiting for `/ws:post ai`, and an objection they uphold reaches the stages through `--notes`.
 
 ## The run's return

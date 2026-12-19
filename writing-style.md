@@ -69,7 +69,7 @@ what changed and any claim it affects.
    matters and what to do?
 
 **Reader read.** Run `./scripts/cold-read <draft>` on a pull request body,
-overview or review comment, and fix each stop. Follow *Before it goes up* in
+overview or review comment, fix each stop, and run it again after a rewrite. Follow *Before it goes up* in
 `skills/pr-body.md` for bodies. If the tool is unavailable or exits 2, say
 why and read as the intended reader yourself.
 

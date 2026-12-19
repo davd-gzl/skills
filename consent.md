@@ -42,7 +42,7 @@ One push covers the whole flow, in one command, once per turn: every commit
 and push that finishing the named work needs, the project branch, the fork,
 the workspace backup, the artifact sync after it, and a re-push after a
 partial one. Finish every artifact, a change's branch through steps 8 to 10
-of *Fix* in `skills/change.md` at the head being pushed, step 10 over the
+of *Fix* in `skills/change.md` before its first push and never again unasked, step 10 over the
 whole branch on `push review`, run the closing style pass, then write every
 step, one command a line under `set -e`, into `<scratch>/push.sh` and run
 `bash <scratch>/push.sh`, then report the shas. A push the workspace

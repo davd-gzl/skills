@@ -53,7 +53,7 @@ Written before any fix code, split by audience per
   for a human, or a diff nobody reads in one sitting; a fix with one shape and
   no call goes straight to the body.
 
-`## Paths walked` names every path reaching each absolute the body or diff
+`## Paths walked` names every path reaching each absolute the title, body or diff
 states, a cap, a never, an at most, with the run showing it holds or the
 `## Not fixed` bullet naming it, checked by `./scripts/absolutes-check.py`.
 
@@ -208,7 +208,7 @@ session confirmed.
    auto-fixer included. Take the command from the workflow file, never the
    Makefile or README, and match it exactly, the job's environment variables
    included. Report a job that cannot run locally as not run. Before a job
-   goes green by a skip or a loosened threshold, check the flagged value at its
+   goes green by a skip, an allow-list entry or a loosened threshold, check the flagged value at its
    source and correct it where it is wrong.
 
    Mutate every guard the fix adds, in a copy of the tree, `rsync -a
@@ -231,7 +231,7 @@ session confirmed.
    expires, the largest input the deployed configuration admits, each setting
    at every value a deployment sets. An axis it cannot run goes to the plan as
    an open call with its measured cost, except the deployed limit, which runs
-   or has its growth curve run. A fix that caps or adds work per call is
+   or has its growth curve run. A fix that caps, charges or adds work or lock waits per call is
    benchmarked against its merge base; a rise is fixed or becomes an open call
    carrying its numbers.
 

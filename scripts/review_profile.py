@@ -40,19 +40,55 @@ def write(path, snapshot):
             temporary.unlink(missing_ok=True)
 
 
+ROLES = {'planner': 'review_planner', 'finder': 'review_finder',
+         'reflector': 'review_reflector', 'judge': 'review_verifier',
+         'second-judge': 'review_second_judge', 'drafter': 'review_drafter'}
+
+
 def resolve(args):
+    standalone = args.models.name == 'review.json'
     config = models.load(args.models)
-    tasks = config.get('tasks', {})
+    defaults = dict(config.get('review_defaults', {}))
+    tasks = dict(config.get('tasks', {}))
     overlay = {}
     if args.name:
         try:
             overlay = config.get('review_profiles', {})[args.name]
         except KeyError:
             raise ValueError(f'unknown review profile {args.name!r}') from None
+        if isinstance(overlay, dict):
+            overlay = dict(overlay)
+            defaults.update(overlay.pop('defaults', {}))
         if not isinstance(overlay, dict) or any(t != 'orchestrator' and not t.startswith('review_') for t in overlay):
             raise ValueError(f'review profile {args.name!r} takes orchestrator and review_* tasks')
-        tasks = {**tasks, **overlay}
+        tasks.update(overlay)
+    choices = {'scope': ('lean', 'normal', 'full'), 'width': ('tight', 'standard', 'wide')}
+    for key, value in defaults.items():
+        if key in choices and value in choices[key]:
+            continue
+        if key in ('reuse_lead', 'always_reflect') and isinstance(value, bool):
+            continue
+        if key == 'adaptive' and isinstance(value, list) and set(value) <= {'finder','verifier','reflector'}:
+            continue
+        if key == 'effort' and isinstance(value, dict):
+            ladder = json.loads(args.pipeline.read_text())['effort']
+            if all(k in ladder and (type(v) is int or v in ('low', 'medium', 'high', 'xhigh', 'max')) for k, v in value.items()):
+                continue
+        raise ValueError(f'invalid review default {key!r}')
+    assignments = getattr(args, 'assign', [])
+    assigned = set()
+    for pair in assignments:
+        role, _, name = pair.partition('=')
+        if role not in ROLES or not NAME.fullmatch(name):
+            raise ValueError(f'invalid assignment {pair!r}, expected role=profile')
+        assigned.add(ROLES[role])
+        tasks[ROLES[role]] = {'try': [name]}
     config = {**config, 'tasks': tasks}
+    if standalone or assignments or 'review_second_judge' in tasks:
+        required = {*ROLES.values(), 'review_cross_family', 'review_content_finder'} if standalone else assigned | {'review_second_judge'}
+        for key in tasks.keys() & required:
+            if not models.task(config, key)[0]:
+                raise ValueError(f'{key} has no available profile')
 
     adapters = models.review_adapters(config.get('review_harnesses', {}))
     orchestrator = models.review_orchestrator(config, 'orchestrator', adapters=adapters)
@@ -63,10 +99,12 @@ def resolve(args):
     fallback = runner_harness or 'opencode'
 
     worker_config = {**config, 'tasks': {t: spec for t, spec in tasks.items()
-                                         if t not in ('review_planner', 'review_drafter')}}
+                                         if t not in ('review_planner', 'review_drafter', 'review_second_judge')}}
     pipeline = models.review_models(json.loads(args.pipeline.read_text()), worker_config)
+    if 'review_second_judge' in tasks:
+        pipeline['second_judge'] = models.task(config, 'review_second_judge')[0][0]
     stages = {}
-    for stage in ('planner', 'finder', 'content_finder', 'verifier', 'reflector', 'cross_family'):
+    for stage in ('planner', 'finder', 'content_finder', 'verifier', 'reflector', 'cross_family', 'second_judge'):
         options = pipeline.get(stage)
         if options is None:
             continue
@@ -78,43 +116,75 @@ def resolve(args):
         default_harness = fallback if not worker_model and fallback in adapters else inferred
         harness = options.get('harness') or default_harness
         task = 'review_' + stage
+        fixed = False
         if task in tasks:
             tries, _, effort = models.task(config, task)
             if tries:
                 chosen = tries[0]
                 if chosen.get('ask'):
                     raise ValueError(f'{stage} profile {chosen["name"]} requires explicit approval')
-                if args.name or fallback in adapters or chosen.get('harness') in adapters:
+                if standalone or task in assigned or args.name or fallback in adapters or chosen.get('harness') in adapters:
                     harness = chosen.get('harness') or harness
                     if (effort := chosen.get('effort') or effort) and stage != 'cross_family':
                         options['effort'] = effort
+                        fixed = stage == 'finder'
+        if stage in defaults.get('adaptive', []) and task not in assigned:
+            fixed = False
+            options['effort'] = 'high' if stage == 'finder' else None
+            options.pop('effort_critical', None)
         stage_assignment = models.review_assignment(model, harness, adapters)
+        if fixed:
+            stage_assignment['fixed_effort'] = True
         for key in ('effort', 'effort_critical', 'variants'):
             if options.get(key):
                 stage_assignment[key] = options[key]
         if fallback not in adapters and harness == inferred and not options.get('harness'):
             stage_assignment['implicit_harness'] = True
-        # A named profile's review_cross_family task may name the roles its model takes, finder twin and second judge,
-        # so the profile runs it with no --second-judge; a top-level task's roles are read by no profile.
-        if stage == 'cross_family' and (roles := overlay.get(task, {}).get('roles')) is not None:
+        # Older workspaces enable the twin only through a named profile or an explicit request.
+        roles_from = tasks if standalone else overlay
+        if stage == 'cross_family' and (roles := roles_from.get(task, {}).get('roles')) is not None:
             if not roles or not set(roles) <= {'finder', 'judge'}:
                 raise ValueError(f'review_cross_family roles {roles!r} takes finder, judge or both')
             stage_assignment['roles'] = list(roles)
         stages[stage] = stage_assignment
 
     if args.effort:
-        stages['finder']['effort'] = args.effort
+        stages['finder'].update(effort=args.effort, fixed_effort=True)
     used_harnesses = {primary, fallback, *(assignment['harness'] for assignment in (planning, drafting, *stages.values()))}
     pinned = {name: spec for name, spec in adapters.items() if name in used_harnesses}
     return {'version': 1, 'name': args.name, 'head': args.head, 'orchestrator': orchestrator,
+            **({'defaults': defaults} if defaults else {}),
+            **({'assign': sorted(assignments)} if assignments else {}),
             'planning': planning, 'drafting': drafting, 'fallback_harness': fallback,
             'runner_harness': runner_harness, 'stages': stages, **({'adapters': pinned} if pinned else {})}
+
+
+def apply_defaults(cfg, root):
+    """Direct setup and preview also take the workspace's review defaults."""
+    path = Path(root) / 'review.json'
+    if not path.exists():
+        return models.review_models(cfg, models.load(path.with_name('models.json')))
+    args = argparse.Namespace(models=path, pipeline=Path(__file__).parent / 'workflows/review-pipeline.json',
+                              name=None, harness=None, effort=None, head=None)
+    apply_snapshot(cfg, resolve(args))
 
 
 def apply_profile(cfg, path):
     """Lay the recorded assignments on the current review rules and budget."""
     snapshot = read(Path(path))
+    apply_snapshot(cfg, snapshot)
+    return snapshot
+
+
+def apply_snapshot(cfg, snapshot):
     models.review_models(cfg, {'profiles': {}, 'tasks': {}})
+    defaults = snapshot.get('defaults', {})
+    cfg.setdefault('effort', {}).update(defaults.get('effort', {}))
+    for stage in defaults.get('adaptive', []):
+        cfg.setdefault(stage, {}).pop('effort', None)
+        cfg[stage].pop('effort_critical', None)
+    if defaults.get('always_reflect'):
+        cfg.setdefault('reflector', {})['always'] = True
     if snapshot.get('adapters'):
         cfg['review_adapters'] = snapshot['adapters']
     for stage, options in snapshot['stages'].items():
@@ -122,7 +192,6 @@ def apply_profile(cfg, path):
         if options.pop('implicit_harness', False):
             options.pop('harness', None)
         cfg.setdefault(stage, {}).update(options)
-    return snapshot
 
 
 def finished(round_dir):
@@ -149,7 +218,8 @@ def select(args):
         path = round_dir / FILENAME
         if path.exists() or path.is_symlink():
             saved = read(path)
-            if saved['head'] != args.head or saved['name'] != args.name or args.legacy:
+            if (saved['head'] != args.head or saved['name'] != args.name or args.legacy
+                    or saved.get('assign', []) != sorted(getattr(args, 'assign', []))):
                 continue
             if getattr(args, 'new_round', False):
                 pinned = ((not args.harness or saved['fallback_harness'] == args.harness)
@@ -163,8 +233,13 @@ def select(args):
                 raise ValueError(f'{path} already pins the finder effort to {saved["stages"]["finder"].get("effort")}')
             target, snapshot = round_dir, saved
             break
-        if not args.name and previous_legacy is None:
+        if (round_dir / 'prefill.json').is_file() and not (round_dir / 'launch.json').exists():
             previous_legacy = round_dir
+            break
+        if not args.name and not getattr(args, 'assign', []) and previous_legacy is None:
+            previous_legacy = round_dir
+    if getattr(args, 'existing', False) and snapshot is None:
+        raise ValueError('no matching pinned review at this head')
     if snapshot is None and previous_legacy is not None:
         target = previous_legacy
 
@@ -188,12 +263,16 @@ def main():
     parser.add_argument('head')
     parser.add_argument('scratch', type=Path)
     parser.add_argument('--name')
+    parser.add_argument('--assign', action='append', default=[])
+    parser.add_argument('--existing', action='store_true')
     parser.add_argument('--harness', choices=HARNESSES)
-    parser.add_argument('--effort', choices=('medium', 'high', 'xhigh'))
+    parser.add_argument('--effort', choices=('low', 'medium', 'high', 'xhigh'))
     parser.add_argument('--preview', action='store_true')
     parser.add_argument('--legacy', action='store_true')
     parser.add_argument('--new-round', action='store_true')
     args = parser.parse_args()
+    if len({s.partition('=')[0] for s in args.assign}) != len(args.assign):
+        parser.error('duplicate role assignment')
     if args.name is not None and not NAME.fullmatch(args.name):
         parser.error('a review profile name takes 1–64 letters, digits, dots, underscores or dashes and starts with a letter or digit')
     try:

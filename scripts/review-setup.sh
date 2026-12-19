@@ -5,7 +5,7 @@
 # and its material, and an args.json the parent completes and hands to the workflow.
 #
 #   [WORKSPACE_ROOT=<workspace>] ./scripts/review-setup.sh <head worktree> <base worktree> <scratch dir> [--preset <word>]
-#       [--scope lean|normal|full] [--effort medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
+#       [--scope lean|normal|full] [--effort low|medium|high|xhigh] [--second-judge] [--repo <owner/name>] [--target <text>] [--round-dir <dir>] [--catalog <file>]
 #       [--delta <path>] [--extra planner=<path>#<Heading> ...] [--prebuilt <name>] [--model <session model>]
 #       [--topic <text> ...] [--group <text> --topic <text> ... ...] [--guarantees <json>] [--own-pr yes|no|auto]
 #       [--own-commits <sha> ...] [--gradle-warm <task>|no] [--notes <text>] [--blind] [--analyzers <file>]
@@ -17,7 +17,7 @@
 # and prices the plan the same way. The three launch words: --preset, the focus width, tight, standard or wide, scales the
 # bundles; --scope, normal unless named, picks finder.angles from finder.scopes, the critical preset keeping its own,
 # and names args.scope, whose scope_stages entry the runner lays over the stages;
-# --effort sets finder.effort for every finder, the config's high where it is not named.
+# --effort sets finder.effort, a manual override on every bundle, the config's high where it is not named.
 #
 # args.stages is scripts/workflows/review-pipeline.json with the models.json review_<stage> tasks laid over it, the
 # workspace.json review_bundle_lines as finder.bundle_lines and review_slots as slots where the consumer sets them, and
@@ -141,7 +141,7 @@ known=$(python3 -c 'import json, sys; print(" ".join(k for k in json.load(open(s
 case " $known " in *" $PRESET "*) ;; *) echo "review-setup: no preset '$PRESET'; the config holds $known" >&2; exit 2;; esac
 scopes=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["finder"].get("scopes", {})))' "$CONFIG")
 case " $scopes " in *" $SCOPE "*) ;; *) echo "review-setup: no scope '$SCOPE'; the config holds $scopes" >&2; exit 2;; esac
-case "$EFFORT" in ""|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes medium, high or xhigh" >&2; exit 2;; esac
+case "$EFFORT" in ""|low|medium|high|xhigh) ;; *) echo "review-setup: no effort '$EFFORT'; it takes low, medium, high or xhigh" >&2; exit 2;; esac
 # A critical round's work is its bounds: one with none would launch no finder and judge nothing.
 [ "$PRESET" != critical ] || [ ${#TOPICS[@]} -gt 0 ] || { echo "review-setup: --preset critical runs only the bounds it is given; pass each as --topic, grouped under --group" >&2; exit 2; }
 # The runner passes --evidence yes to round assemble, and a binary built before that flag takes any --flag and ignores
@@ -493,7 +493,7 @@ if own:
                 sibling = read(sibling_path)
             except (OSError, ValueError):
                 return False
-            return sibling['head'] == head and sibling['name'] != selected['name']
+            return sibling['head'] == head and (sibling['name'], sibling.get('assign')) != (selected['name'], selected.get('assign'))
         resume = all(separate_profile(r) for r in later)
     valid = re.fullmatch(r'\d+-[0-9a-f]{7,40}', name)
     if not valid or (num(name) != top + 1 and not resume and not os.environ['PLAN_ONLY']):
@@ -611,8 +611,7 @@ topics = sys.argv[15:15 + int(ntopics)]; rest = sys.argv[15 + int(ntopics):]
 groups = rest[1:1 + int(rest[0])]
 cfg = json.load(open(os.environ['CONFIG']))
 cfg.pop('_doc', None); cfg.get('presets', {}).pop('_doc', None)
-# Each stage's model comes from models.json, the one file a model is set in, per Invariant 11: the workspace's, never
-# the one models.py finds beside the real skills checkout, which a consumer linking skills/ from elsewhere does not hold.
+# Resolve review defaults in the consumer's workspace.
 sys.path.insert(0, os.environ['HERE'])
 import models
 profile = None
@@ -623,23 +622,24 @@ try:
         if profile['head'] != head:
             raise ValueError('the review profile was pinned at a different head')
     else:
-        models.review_models(cfg, models.load(path=os.path.join(os.environ['ROOT'], 'models.json')))
+        from review_profile import apply_defaults
+        apply_defaults(cfg, os.environ['ROOT'])
     models.review_workspace(cfg, os.environ['ROOT'])
 except ValueError as e:
     sys.exit(f'review-setup: {e}')
 # Without an override, the runner inherits these jobs' settings from the owning stages.
 for optional in ('content_finder', 'reflector'):
-    if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants')):
+    if not any(cfg.get(optional, {}).get(key) for key in ('model', 'harness', 'effort', 'variants', 'always')):
         cfg.pop(optional, None)
 # The review_cross_family model runs on the user's word, --second-judge, as both finder twin and second judge, or in
 # the roles the review profile names for it: without either the stage goes.
 if os.environ.get('SECOND_JUDGE') and cfg.get('cross_family'): cfg['cross_family']['roles'] = ['finder', 'judge']
 elif not (cfg.get('cross_family') or {}).get('roles'): cfg.pop('cross_family', None)
 # The launch words, after models.json so the user's --effort wins: the scope's angles, never on the critical preset,
-# whose empty list the runner would otherwise join them to, and every finder's effort.
+# whose empty list the runner would otherwise join them to, and the manual finder effort.
 if preset != 'critical':
     cfg.setdefault('finder', {})['angles'] = list(cfg['finder'].get('scopes', {}).get(os.environ['SCOPE']) or [])
-if os.environ.get('EFFORT'): cfg['finder']['effort'] = os.environ['EFFORT']
+if os.environ.get('EFFORT'): cfg['finder'].update(effort=os.environ['EFFORT'], fixed_effort=True)
 risk = json.load(open(f'{S}/risk.json'))
 free = shutil.disk_usage(S).free // (1024 * 1024)
 # Every stage's shell opens with toolchain_env, so the memory cap there bounds each process it starts: a finder

@@ -84,6 +84,48 @@ printf '%s\n' "$@" > "$WORKSPACE_ROOT/runner.argv"
 echo '{"stopped":"fixture"}'
 ''')
 
+    def test_resume_drafting_with_pinned_roles(self):
+        config = self.root / "review.json"
+        config.write_text(json.dumps({
+            "profiles": {"main": {"model": "claude-main"}, "other": {"model": "other", "harness": "codex"}},
+            "tasks": {"orchestrator": {"try": ["main"]},
+                      "review_cross_family": {"try": ["other"], "roles": ["finder"]}},
+        }))
+        args = ["--assign", "drafter=other", "--assign", "second-judge=main"]
+        self.stub("node", f"""echo '{{"sha":"{HEAD}"}}'""")
+        self.stub("review-orchestrator.sh", """
+cat >/dev/null
+echo "$*" >> "$WORKSPACE_ROOT/drafts"
+test -z "${STOP:-}"
+echo report
+""")
+        failed = self.launch(*args, configured=True, env={"STOP": "1"})
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(":: drafting", failed.stdout, failed.stderr)
+        rd = self.root / failed.stdout.split(":: drafting ")[1].splitlines()[0]
+        status = subprocess.check_output([self.scripts / "review-start.sh", "--status", rd], cwd=self.root, text=True)
+        self.assertIn(f"example/repo#7 {HEAD} drafting", status)
+        stages = json.loads((rd / "review-profile.json").read_text())["stages"]
+        self.assertEqual(stages["cross_family"]["roles"], ["finder"])
+        self.assertEqual(stages["second_judge"]["model"], "claude-main")
+        config.unlink()
+        self.stub("node", "exit 77")
+        self.stub("review-setup.sh", "exit 78")
+        for mode in ("--resume", "--resume", "--redraft"):
+            run = self.launch(mode, *args, configured=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+        drafts = (self.root / "drafts").read_text().splitlines()
+        self.assertEqual(len(drafts), 3)
+        self.assertTrue(all("--model other --harness codex" in line for line in drafts))
+        plan = rd / "plan.json"
+        plan.write_text(json.dumps({"design": "doubtful", "why": "fixture"}))
+        self.assertEqual(self.launch("--resume", *args, configured=True).returncode, 5)
+        plan.unlink()
+        gh = self.scripts / "gh"
+        gh.write_text(gh.read_text().replace(HEAD, "c" * 40))
+        self.assertNotEqual(self.launch("--redraft", *args, configured=True).returncode, 0)
+        self.assertEqual((self.root / "drafts").read_text().splitlines(), drafts)
+
     def stub(self, name, body):
         script = self.scripts / name
         script.write_text("#!/bin/sh\nset -eu\n" + body)
@@ -183,6 +225,44 @@ echo '{"stopped":"fixture"}'
         after = self.launch(*words, configured=True, env=env)
         self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
         self.assertEqual(rounds(), ["1-aaaaaaaaa", "2-aaaaaaaaa"], "a finished round keeps its output")
+
+    def test_custom_ceiling_can_only_lower_the_threshold(self):
+        denied = self.launch('--ceiling', '51')
+        self.assertEqual(denied.returncode, 2)
+        hold = self.launch('--ceiling', '10', cost=11)
+        self.assertEqual(hold.returncode, 4, hold.stderr)
+        self.assertIn('$10 ceiling', hold.stderr)
+        self.assertFalse((self.root / 'runner.argv').exists())
+
+    def test_prefill_stops_before_workers_and_allows_edits_on_same_head(self):
+        (self.root / 'review.json').write_text(json.dumps({
+            'profiles': {'main': {'model': 'claude-main'}},
+            'tasks': {'orchestrator': {'try': ['main']}},
+            'review_defaults': {'width': 'wide', 'effort': {'judge_hot': 2}},
+        }))
+        self.stub('review-orchestrator.sh', r"""
+out=$(jq -r .round_dir "$1")
+echo "$*" >> "$WORKSPACE_ROOT/plans"
+echo '{"design":"sound","why":"fixture","scope":"full","preset":"tight"}' > "$out/plan.json"
+echo 'Cost: 1'
+""")
+        first = self.launch('prefill', configured=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn('--plan-only', self.recorded('setup'))
+        self.assertFalse((self.root / 'runner.argv').exists())
+        plan = json.loads(first.stdout.split(':: prefill ')[1].splitlines()[0])
+        self.assertEqual((plan['scope'], plan['width'], plan['head']), ('full','wide',HEAD))
+        self.assertFalse((self.root / plan['round'] / 'review-profile.json').exists())
+        self.assertIn('--lead', (self.root / 'plans').read_text())
+        bad = self.launch('--expect-head', 'd'*40, 'lean', configured=True)
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        live = self.launch('--expect-head', HEAD, 'lean', 'medium', configured=True, cost=51)
+        self.assertEqual(live.returncode, 4, live.stderr)
+        self.assertEqual(len((self.root / 'plans').read_text().splitlines()), 1)
+        self.assertIn('lean', self.recorded('setup'))
+        pin = json.loads((self.root / plan['round'] / 'review-profile.json').read_text())
+        self.assertTrue(pin['stages']['finder']['fixed_effort'])
+        self.assertEqual(pin['defaults']['effort']['judge_hot'], 2)
 
     def test_preview_forwards_plan_only_and_never_dispatches(self):
         run = self.launch("--harness", "codex", "quick", "plan", cost=51)

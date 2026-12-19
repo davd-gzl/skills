@@ -243,6 +243,8 @@ const BL = FCFG.bundle_lines
 const BASE_LINES = Number(BL && typeof BL === 'object' ? (BL[RUNS_ON('finder')] ?? BL.default) : BL) || 400
 const BUNDLE_LINES = Math.max(1, Math.round(BASE_LINES * (Number(FCFG.bundle_scale) || 1)))
 const DIFF_FILES = Object.keys(A.file_lines || {}).filter(f => !isGenerated(f))
+// The sections the change touches whose catalog lines the angles ask, which the reflector reads.
+const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).some(f => DIFF_FILES.includes(f))) : []
 const linesOfFile = f => Number((A.file_lines || {})[f]) || 0
 // A code file's zone: the first touched catalog section, in the catalog's order, whose files hold it, else its directory.
 const sectionOf = f => SECTIONS.find(s => (s.files || []).includes(f))
@@ -302,8 +304,43 @@ const BUNDLES = cutBundles()
 const NO_CODE = BUNDLES.every(u => !u.code.length)
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const OTHER_CAP = 'high'
-const capped = e => NO_CODE && EFFORTS.indexOf(e) > EFFORTS.indexOf(OTHER_CAP) ? OTHER_CAP : e
-const FINDER_EFFORT = () => capped(stageOpts('finder').effort)
+const effortRank = e => EFFORTS.indexOf(e)
+const capped = e => NO_CODE && effortRank(e) > effortRank(OTHER_CAP) ? OTHER_CAP : e
+// The effort ladder, per Judging in skills/review.md: the round's effort word, finder.effort, is the base, and the
+// config's effort block names each agent's rung, one line each. A number is a step from the word, a _hot line's from
+// its own line, landing between low and xhigh and never lowering a rung a step raises; an effort word is that effort
+// whatever the round's. judge_min is the judges' floor, and every rung is held at high on a change with no code. A
+// bound or topic finder, which has no bundle, takes the finder line.
+const ECFG = { finder: 0, finder_cold: -1, finder_warm: 0, finder_hot: 1, finder_unrated: 0,
+  judge: 0, judge_hot: 1, judge_min: 'high', reflector: 1,
+  ...((A.stages && A.stages.effort) || {}) }
+for (const [k, v] of Object.entries(ECFG)) {
+  if (!k.startsWith('_') && !Number.isInteger(v) && !EFFORTS.includes(v)) throw new Error(`stages.effort.${k}: ${JSON.stringify(v)} is neither a whole step nor one of ${EFFORTS.join(', ')}`)
+}
+const STEP = (e, n) => {
+  if (!n) return e
+  const r = Math.max(effortRank('low'), Math.min(effortRank('xhigh'), effortRank(e) + n))
+  return n > 0 && r < effortRank(e) ? e : EFFORTS[r]
+}
+const atLeast = (e, floor) => effortRank(e) >= effortRank(floor) ? e : floor
+const WORD = stageOpts('finder').effort
+// A word off the ladder would rank -1, which a step clamps up to low, so a typo would run a hot finder at low unseen.
+if (!EFFORTS.includes(WORD)) throw new Error(`stages.finder.effort: ${JSON.stringify(WORD)} is not one of ${EFFORTS.join(', ')}`)
+// A line's rung: a step from the rung it stands on, or the effort it names.
+const RUNG = (line, from = FCFG.fixed_effort ? 'high' : WORD) => typeof ECFG[line] === 'number' ? STEP(from, ECFG[line]) : ECFG[line]
+// A finder's rung, read off its bundle: a bound or topic finder has none.
+const finderEffort = bundle => {
+  if (FCFG.fixed_effort) return WORD
+  const tier = bundle?.critical ? 'hot' : bundle?.temperature || 'unrated'
+  return capped(RUNG('finder_' + tier, RUNG('finder')))
+}
+const JUDGE_EFFORT = critical => {
+  const pinned = (critical && VCFG.effort_critical) || VCFG.effort
+  if (pinned) return capped(pinned)
+  const floor = RUNG('judge_min'), cold = atLeast(RUNG('judge'), floor)
+  return capped(critical ? atLeast(RUNG('judge_hot', cold), floor) : cold)
+}
+const REFLECT_EFFORT = () => capped(A.stages?.reflector?.effort || RUNG('reflector'))
 
 // The slots of a bundle, per Sizing in skills/review.md: one finder of the session's model on both framings, the
 // config's finder.second being false; where a config sets it true, two, one on each framing; on a critical bundle the
@@ -392,7 +429,7 @@ for (const f of PACKED) { f.job = ++JOB; f.label = uniq(`find:${f.group}:${slotW
 const isContentFinder = f => f.kind === 'claims' || f.kind === 'page'
 const finderOpts = f => {
   const opts = (isContentFinder(f) && CONTENT_FINDER_OPTS) || stageOpts('finder')
-  return { ...opts, effort: capped(opts.effort), ...(f.xf && XF ? XF_OPTS : {}) }
+  return { ...opts, effort: isContentFinder(f) && A.stages?.content_finder?.effort ? capped(opts.effort) : finderEffort(f.bundle), ...(f.xf && XF ? XF_OPTS : {}) }
 }
 const shareOf = (f, { model, effort }) => ({ model: model || A.model || 'the session model', effort, ...(A.skills_sha ? { skills: A.skills_sha } : {}), ...(f.kind === 'code' ? { slot: slotName(f), lines: f.lines } : {}) })
 
@@ -897,13 +934,18 @@ async function judgeOnce(cs, name, label, opts = {}, note = '') {
 }
 const VERDICTS_GOT = []
 const GROUP_SIZES = []
-// A critical batch's judge runs at verifier.effort_critical. Where stages.cross_family names a model in the judge role,
+// A critical batch's judge runs at the critical judge effort. Where stages.cross_family names a model in the judge role,
 // on --second-judge or a profile's roles, a second judge on it judges every critical batch of a change with code beside the first, and
 // every batch of a pass under the critical preset, blind to its verdicts. A verdict
 // the two disagree on goes to a third judge, below; second_judges on the result counts how often they agree, and how
 // each disagreement settled.
 const SECOND_JUDGES = { agreed: 0, disagreed: [], unjudged: [] }
-const SECOND_ON = critical => !!XF && XF_ROLES.includes('judge') && !NO_CODE && (!!critical || A.preset === 'critical')
+const extraJudge = A.stages?.second_judge
+const secondRoute = extraJudge
+  ? { model: extraJudge.model, harness: extraJudge.harness, variants: extraJudge.variants,
+      ...(extraJudge.effort ? { effort: extraJudge.effort } : {}) }
+  : XF_ROLES.includes('judge') ? XF_OPTS : null
+const SECOND_ON = critical => !!secondRoute?.model && !NO_CODE && (!!critical || A.preset === 'critical')
 // The first judge's repro and patch would tell its verdict, and its repro shares the skill's name for one: the second
 // judge reads neither and names its own apart.
 const UNSEEN = SOURCE_ONLY ? 'Judge independently from the supplied source. The other judge’s verdict is withheld.'
@@ -921,10 +963,10 @@ async function judgeGroup(cs, tag) {
   const raiser = raisers.length === 1 ? (FINDERS.find(f => f.job === cs[0].finder) || {}).label : null
   const who = raiser ? raiser.split(':').pop() : raisers.length > 1 || files.length > 1 ? String(cs.length) : String(tag).startsWith('other') ? 'other' : cs[0].angle || tag
   const label = uniq(`judge:${files[0]}${files.length > 1 ? `+${files.length - 1}` : ''}:${who}`)
-  const own = cs.critical && VCFG.effort_critical ? { effort: VCFG.effort_critical } : {}
+  const own = { effort: JUDGE_EFFORT(cs.critical) }
   // The second judge and each settling judge run after the first, one at a time: under run-local.mjs a batch holds one
   // of --slots, and a second CLI started inside it would run past that bound.
-  const second = SECOND_ON(cs.critical) ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), XF_OPTS, UNSEEN) : null
+  const second = SECOND_ON(cs.critical) ? () => judgeOnce(cs, `second-judge-${tag}`, uniq(`${label}:second`), { effort: JUDGE_EFFORT(cs.critical), ...secondRoute }, UNSEEN) : null
   const got = await judgeOnce(cs, `judge-${tag}`, label, own)
   let left = cs.filter(c => !got.some(v => v.index === c.index))
   for (let k = 1; left.length && !DISK_LOW && !SOURCE_ONLY; k++) {
@@ -940,7 +982,7 @@ async function judgeGroup(cs, tag) {
   // result names it.
   if (second && !DISK_LOW) for (const c of cs.filter(c => !seconds.some(s => s.index === c.index))) {
     SECOND_JUDGES.unjudged.push({ index: c.index, file: c.file, line: c.line })
-    log(`${label}: #${c.index} has no verdict from the second judge on ${XF}, so one judge settled it`)
+    log(`${label}: #${c.index} has no verdict from the second judge on ${secondRoute.model}, so one judge settled it`)
   }
   for (const s of seconds) {
     const v = got.find(g => g.index === s.index)
@@ -978,7 +1020,7 @@ async function judgeGroup(cs, tag) {
     // and refuted_critical read what claims.md's table does.
     got[got.indexOf(v)] = settled ? r : { ...v, state: 'PLAUSIBLE' }
     SECOND_JUDGES.disagreed.push({ index: v.index, file: v.file, line: v.line, first: v.state, second: s.state, settled })
-    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${XF}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
+    log(`${label}: #${v.index} the two judges disagree, ${v.state} and ${s.state} on ${secondRoute.model}; ${settled ? `a third judge reads it ${settled}` : 'no run settles it, so round assemble ships it PLAUSIBLE'}`)
   }
   VERDICTS_GOT.push(...got, ...left.map(c => unrun(c, DISK_LOW ? diskWhy(DISK_LOW) : 'the judge returned no verdict for it')))
 }
@@ -1048,8 +1090,8 @@ const batches = cs => {
 }
 
 // The bundles and the finders packed on them, as a plan prints them and a live run keeps them in packing.json.
-const PACKING = () => ({ bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, temperature: u.temperature, line_limit: u.line_limit, zones: u.zones, effort: FINDER_EFFORT(), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
-    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
+const PACKING = () => ({ bundles: BUNDLES.map(u => ({ id: u.id, files: u.files, code_lines: u.code_lines, critical: u.critical, label: u.label, temperature: u.temperature, line_limit: u.line_limit, zones: u.zones, effort: finderEffort(u), second_judge: SECOND_ON(u.critical), cut: u.cut || [] })),
+    finders: FINDERS.map(f => ({ job: f.job, label: f.label, kind: f.kind, effort: finderOpts(f).effort, files: f.kind === 'bound' || f.kind === 'topic' ? [] : byRisk(filesOf(f)), cells: f.cells.map(cellText), lines: f.lines || 0,
       ...(f.kind === 'code' ? { bundle: f.bundle.id, critical: !!f.bundle.critical, slot: slotName(f), xf: f.xf, bounds: !!f.bounds } : {}),
       ...(CONTENT_FINDER_OPTS && isContentFinder(f) ? { launch: finderOpts(f) } : {}),
       ...(f.guarantees ? { guarantees: f.guarantees } : {}) })) })
@@ -1062,12 +1104,14 @@ if (A.plan_only === true) {
   const ceiling = files => files.map((file, index) => ({ index, file, line: 1 }))
   // args.plan_candidates, where given, are batched in place of the ceiling: a round's saved candidates, re-cut.
   const cut = batches(Array.isArray(A.plan_candidates) ? A.plan_candidates : ceiling(BUNDLES.flatMap(u => u.code)))
-  // The critical batches apart, so the plan prices their judges at verifier.effort_critical and their second judges.
+  // The critical batches apart, so the plan prices their judges at the critical judge effort and their second judges.
   const critCut = cut.filter(b => b.critical).length
   const secondCut = cut.filter(b => SECOND_ON(b.critical)).length
   return { target: A.target, sha: A.sha, plan_only: true, ...PACKING(),
+    efforts: { judge: JUDGE_EFFORT(false), judge_critical: JUDGE_EFFORT(true), reflect: REFLECT_EFFORT() },
+    reflect_expected: SOURCE_ONLY || !!(CATALOG_LINES.length || guarantees.length || FINDERS.some(f => f.bounds)),
     judges: cut.length + secondCut, critical_judges: critCut, second_judges: secondCut,
-    ...(REFLECTOR_OPTS && A.finders_only !== true ? { reflector: REFLECTOR_OPTS } : {}),
+    ...(REFLECTOR_OPTS && A.finders_only !== true ? { reflector: { ...REFLECTOR_OPTS, effort: REFLECT_EFFORT() } } : {}),
     table: FINDERS.map(ROW).join('\n') }
 }
 // The reflector's groups, a member kept only where its file and line are its number's, and groups sharing a member
@@ -1197,7 +1241,6 @@ const REFLECT = { type: 'object', properties: { groups: GROUP_LIST,
     why: { type: 'string', description: 'the line that settles it, quoted with its file and line' } }, required: ['lead', 'why'] } } }, required: ['other_bugs'] }
 unreadCells()
 const listed = cands.map(c =>`#${c.index} ${c.file}:${c.line} [${c.angle}] ${c.band}: ${c.summary}${c.mechanism ? ` Mechanism: ${c.mechanism}` : ''}`).join('\n')
-const CATALOG_LINES = ALLOWED('catalog') ? SECTIONS.filter(s => (s.files || []).some(f => DIFF_FILES.includes(f))) : []
 // The reflector's group file and the mark its end leaves, under the round directory run-local.mjs exports; a file left
 // by an earlier run of the round is cleared first, so the wave never starts on another run's groups. A runner with no
 // sh() starts the wave on the groups the reflector returns.
@@ -1218,8 +1261,12 @@ You are the reflector of this round: do *Reflect* in your skill and nothing else
 ${listed || '- none'}
 ${coveredGuarantees.length ? `Check these guarantees against the evidence they require. The round handover tracks each open guarantee.
 ${coveredGuarantees.map(g => `- guarantee:${g.id} (${g.status}, Finder ${g.job}): ${g.statement}. Files: ${g.files.join(', ')}. Evidence needed: ${g.evidence}${proofOptions(g)}${g.settled ? ` Owner’s evidence: ${g.settled}` : ''}`).join('\n')}
-` : ''}${BOUNDS.length ? `The bounds the finders listed. Inspect any material gap in the list. Reports citing evidence are in candidates/find-<job>.json:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}. ${b.reports.map(r => `Finder ${r.finder}${r.settled_by ? ' cites evidence' : ''}`).join(', ')}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, answer_file: `${A.round_dir}/verdicts/reflect.json`, ...(REFLECTOR_OPTS || stageOpts('verifier')) }))
-const REFLECTING = REFLECT_ASK()
+` : ''}${BOUNDS.length ? `The bounds the finders listed. Inspect any material gap in the list. Reports citing evidence are in candidates/find-<job>.json:\n${BOUNDS.map(b => `- ${b.file}:${b.line}, ${b.guards}. ${b.reports.map(r => `Finder ${r.finder}${r.settled_by ? ' cites evidence' : ''}`).join(', ')}`).join('\n')}\n` : ''}${THIN.length ? `What the finders left unfinished or unread and the leads they returned, each a place no finder reported on:\n${THIN.map(t => `- ${LEADS.includes(t) ? `L${LEADS.indexOf(t) + 1}, ` : ''}${t.unit}: ${(t.files || []).join(', ')}, ${t.why}`).join('\n')}\n` : ''}First, group: candidates naming the same defect, whatever their wording or finder, go together under groups, each member its index, file and line as listed, and candidates differing in what breaks or where stay apart; write {"groups": [...]} as JSON to ${A.round_dir}/verdicts/group.json before anything else, {"groups": []} where nothing groups, since the first judges start on that file while you go on. Then each lead and unfinished cell above you read as a real defect becomes a candidate under other_bugs, with its file, line and the check that settles it, a lead's L number under lead; one you read as nothing stays out, and a lead read as nothing goes under settled, its L number and the line that settles it, quoted. Last, answer the completeness question over the whole union: each defect the changed code could hold that no candidate covers, under other_bugs the same way, never a line already listed.${CATALOG_LINES.length ? ` Ask it of each catalog line below that no candidate covers, a way the code of a touched section breaks, and give a defect it finds that line, word for word, under catalog_line:\n${CATALOG_LINES.map(s => `- ${sectionName(s)}:\n${(s.lines || []).map(l => `  - ${l}`).join('\n')}`).join('\n')}\n` : ''} Write the object you return, as JSON, to ${A.round_dir}/verdicts/reflect.json.`, withRunsOn({ label: 'reflect', phase: 'Verify', schema: REFLECT, answer_file: `${A.round_dir}/verdicts/reflect.json`, ...(REFLECTOR_OPTS || stageOpts('verifier')), effort: REFLECT_EFFORT() }))
+// The same call groups duplicates. Only skip it when neither task has input.
+const needsReflector = SOURCE_ONLY || A.stages?.reflector?.always || cands.length >= 2 ||
+  THIN.length || BOUNDS.length || CATALOG_LINES.length || coveredGuarantees.length
+if (!needsReflector) log('Reflector skipped: no leads, bounds, guarantees, catalog checks or pairs to group')
+const REFLECTING = !needsReflector ? Promise.resolve(null) : REFLECT_ASK()
   .catch(e => { log(`reflect failed, ${errText(e)}; it runs once more`); return REFLECT_ASK() })
   .catch(e => {
     REFLECT_FAILED = `failed, ${e && e.exit != null ? `exit ${e.exit}` : errText(e)}${e && typeof e.raw === 'string' ? `, its answer at ${e.raw}` : ''}`

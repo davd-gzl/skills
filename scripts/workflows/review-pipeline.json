@@ -12,7 +12,26 @@
   "verifier.budget_candidates_target": "the count a judge's batch aims at under either cap, null for none: a batch closes before a file that would take it past this count, a file's own candidates staying together up to the cap; set it below a cap so more judges run at once while no file splits under the cap, and the consumer's workspace.json review_budget_candidates_target replaces it",
   "verifier.budget_score": "the verify work one judge takes, null for the candidate caps: each candidate its finder's effort, 1 to 3, 2 where none, one less where it shares a setup key already in the batch; re-cut a round's saved candidates under it with args.plan_candidates, and measure judge-minutes per verdict against batch weight; the consumer's workspace.json review_budget_score replaces it",
   "verifier.budget_score_critical": "verifier.budget_score for a critical bundle's judges, the general key while null; workspace.json review_budget_score_critical replaces it",
-  "verifier.effort_critical": "the effort of a critical bundle's judges: how often the second judge disagrees, and how each disagreement settles"
+  "effort.finder": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.finder_cold": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.finder_warm": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.finder_hot": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.finder_unrated": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.judge": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.judge_hot": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.judge_min": "compare confirmed findings, judge disagreements and cost by effort and risk",
+  "effort.reflector": "compare confirmed findings, judge disagreements and cost by effort and risk"
+ },
+ "effort": {
+  "finder": 0,
+  "finder_cold": -1,
+  "finder_warm": 0,
+  "finder_hot": 1,
+  "finder_unrated": 0,
+  "judge": 0,
+  "judge_hot": 1,
+  "judge_min": "high",
+  "reflector": 1
  },
  "planner": {
   "skip": true
@@ -60,8 +79,8 @@
   "effort": null
  },
  "verifier": {
-  "effort": "high",
-  "effort_critical": "high",
+  "effort": null,
+  "effort_critical": null,
   "budget_lines": null,
   "budget_candidates": 3,
   "budget_lines_critical": null,
@@ -85,10 +104,10 @@
   "candidates": 19,
   "cap": 3,
   "price": {
-   "opus": 1.0,
+   "opus": 1,
    "sonnet": 0.2,
    "haiku": 0.07,
-   "fable": 1.0
+   "fable": 1
   },
   "finders": 7,
   "tools": 30,

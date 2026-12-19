@@ -131,8 +131,9 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
     target. A skill that keeps something wins, and *Workflow scratch* in the
     workspace `AGENTS.md` goes without a list. A path the user named for
     deletion, or a command naming one, `try down` or `prune`, is that word.
-11. **A step sent to a model names a task of the consumer's `models.json`,
-    never the model, and only the user changes that file.** A step with no
+11. **A step sent to a model names a task of the consumer's configuration,
+    never the model, and only the user changes `models.json`.** Reviews use `review.json`
+    when present, otherwise `models.json`. A step with no
     task runs on the session's model, and how a task picks one is
     `skills/models.md`.
 12. **Before a turn ends on a question, the agent takes every step that clears
@@ -162,7 +163,7 @@ Sixteen rules. They outrank every skill file and the workspace's own files.
     limited mode, stay outside it on the user's word: they read a script and
     public pages and write only their findings.
 15. **A value a generic skill reads to fit one workspace lives in the
-    consumer's config, `workspace.json` or `models.json`, never hardcoded in
+    consumer's config, `workspace.json`, `review.json` or `models.json`, never hardcoded in
     the skill.**
 16. **The user decides the outcome.** Choose local, reversible implementation
     details such as a helper name or a test fixture. Ask before settling scope,

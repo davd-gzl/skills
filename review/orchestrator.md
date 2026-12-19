@@ -61,6 +61,16 @@ three steps and nothing else:
    `scripts/workflows/review-pipeline.md` gives, `[]` where none does.
    Return `why` as the report.
 
+## The design run
+
+A launch prompt opening on `Design run.` follows a planning run that found
+the design doubtful. Take each doubt in its `plan.md` as a direction, never a
+conclusion, and settle it from the code, the base and a run where one can
+show it. Write `<round dir>/design.json` as `{"design": "sound" or
+"doubtful", "why": ...}`, doubtful only where a doubt held, and return, as
+the report, the talk *Design first* in `skills/review.md` asks for, each
+doubt with what settled it.
+
 ## The round
 
 The session, or `scripts/review-start.sh` for it, ran steps 1 to 8 of *The

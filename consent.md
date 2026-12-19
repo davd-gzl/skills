@@ -1,6 +1,6 @@
 ---
 name: consent
-description: What waits for the user, and how a publish its switch blocks is named. Imported by the workspace's harness adapter beside core.md and claims.md.
+description: What waits for the user, and how a denied publish is named. Imported by the workspace's harness adapter beside core.md and claims.md.
 ---
 
 # Consent
@@ -22,9 +22,10 @@ Finish unblocked work first, per Invariant 12. Group remaining questions.
 
 A subagent returns these questions to the session. Absence never lifts a hold.
 
-What publishes is decided by the switches, per Invariant 1: no word, list or
-rule here lets a publish through or holds one back. A step an off switch
-blocks is named once, with its switch, and again only when asked what is
+What publishes is decided by the layer above, or with none by the user's
+`/ws:` command, per Invariant 1: no other word or list here lets a publish through,
+and the holds of Invariant 2 still stop one. A publish the user
+denied is named once, and again only when asked what is
 pending or when new work makes it urgent; the work it does not block carries
 on. Artifacts published together are cross-referenced in that turn.
 

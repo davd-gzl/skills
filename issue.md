@@ -1,6 +1,6 @@
 ---
 name: issue
-description: Draft a GitHub issue for a problem found by a review. Use when a fix is being prepared and no upstream issue covers the problem. Produces issue.md, posted while the issue switch is on.
+description: Draft a GitHub issue for a problem found by a review. Use when a fix is being prepared and no upstream issue covers the problem. Produces issue.md, posted through `ws-issue`.
 ---
 
 # Issue

@@ -30,6 +30,6 @@ skills/a.md                           169      4       -   1.2     25
 projects/p/AGENTS.md                   61      3       -   3.3      -
 total                                1417
 
-w/rule over 75 is a flabby rule, neg over 4.0 and bold% over 40 a file that has stopped ranking its own.
+These counts are information: a cut made to move one goes to the user first.
 
 19 warning(s), nothing blocks

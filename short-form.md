@@ -30,4 +30,4 @@ the callback sees the same room either way."
 - Full sentences come back for a warning that an action is unsafe, for confirming what cannot be undone, where a fragment leaves the order of steps ambiguous, and when the reader repeats a question.
 - Every file, path, script name and word the user types goes in backticks.
 - A question is one line and ends there.
-- Text between tool calls is one short line, written only where the plan changed or a result changes what the user decides.
+- Text between tool calls is one short line, written only where the plan changed, a result changes what the user decides, or something long or costly is about to start, resume or rerun, such as a review round, a workflow or a background run, so the user can stop it.

@@ -249,7 +249,10 @@ interface is invisible here. Then list what the push touched,
 sentences name one of those files or their symbols again from the template,
 whole, rather than editing the sentence that went stale. Every other part stays
 as it is. A retaken picture, a heading the template no longer has and a link
-moved off a sha go up with `--drop`, each named in the reply.
+moved off a sha go up with `--drop`, each named in the reply. Where the
+project file defines `class:*` labels, write on `Labels:` the class the pushed
+change now earns, then put the body, title and labels up with
+`ws-pr <change dir>` in the turn of the push.
 
 ## Before it goes up
 

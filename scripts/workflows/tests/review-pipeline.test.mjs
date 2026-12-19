@@ -45,6 +45,16 @@ const level = p => Number((/Disk retry (\d+)\./.exec(p) || [])[1] || 0)
 const echo = st => p => ({ verdicts: [...p.matchAll(/Candidate #(\d+): ([^:]+):(\d+)/g)].map(m => [m, typeof st === 'function' ? st(m[2]) : st]).map(([m, state]) => ({ index: +m[1], state, band: 'Warning', file: m[2], line: +m[3], tldr: 't', details: 'd', how: 'unit test', where: 'head and merge base', head: 'FAIL', refuted_by: state === 'REFUTED' ? 'a.go:3 `if i < len(y)`' : '', repro_path: '', base_behaves_the_same: false })) })
 const sizes = o => ({ file_lines: o })
 
+test('a source-only judge reads the candidates merged into its own, a disclosure mark included', async () => {
+  const r = await go(nargs({ stages: SHIPPED(), source_only: true }), ans({
+    'find#1': { candidates: [cand({ line: 10 }), cand({ line: 30, angle: 'B', mechanism: 'the same cap, reworded', disclosure: true })], unfinished: [] },
+    reflect: { groups: [[{ index: 1, file: 'pkg/a.go', line: 10 }, { index: 2, file: 'pkg/a.go', line: 30 }]], other_bugs: [] },
+    'judge*': echo('CONFIRMED'),
+  }), { sourceReviewContext: () => 'Pinned fixture source', sourceReviewRecord: () => {} })
+  const p = r.calls.find(c => /^judge/.test(nameOf(c.opts))).prompt
+  assert.match(p, /Candidate #1: pkg\/a\.go:10 [^\n]*\nAlso raised as #2 pkg\/a\.go:30: s \(marked a disclosure/)
+})
+
 test('source-only preserves A and B, the independent route and a pending check without run claims', async () => {
   const stages = SHIPPED()
   stages.cross_family = { model: 'mistral-large-4-0', harness: 'vibe' }
@@ -405,6 +415,18 @@ test('a reflector line past the end of its file at the head goes to a thin cell,
   assert.ok(r.logs.includes('reflect: pkg/a.go:99 not judged, the reflector placed it at line 99, past the 20 lines of pkg/a.go at the head'), r.logs.join('\n'))
 })
 
+test('under lean a reflector entry outside the diff reaches no judge and goes on the result under outside_diff; normal judges it', async () => {
+  const bugs = [{ file: 'pkg/a.go', line: 5, summary: 'in', check: 'c' }, { file: 'lib/z.sh', line: 40, summary: 'outside', check: 'c2' }]
+  const answers = () => ans({ 'find:pkg:A-lines+removed': { candidates: [], unfinished: [], dropped: [SETTLED] }, reflect: { other_bugs: bugs } })
+  const lean = await go(nargs({ skip_judges: true, scope: 'lean' }), answers())
+  assert.deepEqual(lean.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 5]], 'only the entry in the diff reaches a judge')
+  assert.deepEqual(lean.result.outside_diff, [{ file: 'lib/z.sh', line: 40, summary: 'outside', check: 'c2' }])
+  assert.ok(lean.logs.includes('reflect: lib/z.sh:40 not judged, outside the diff under lean'), lean.logs.join('\n'))
+  const normal = await go(nargs({ skip_judges: true }), answers())
+  assert.deepEqual(normal.result.candidates.map(c => [c.file, c.line]), [['pkg/a.go', 5], ['lib/z.sh', 40]])
+  assert.equal(normal.result.outside_diff, undefined)
+})
+
 test('skip_judges runs the finders and the reflector, judges nothing, and returns every candidate unjudged', async () => {
   const r = await go(nargs({ skip_judges: true }), ans({ 'find#1': { candidates: [cand(), cand({ line: 20, mechanism: 'n' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'n', check: 'go test ./pkg' }] } }))
@@ -700,6 +722,42 @@ test('a judge call that throws runs once more, and one that throws twice keeps i
   assert.deepEqual([dead.result.candidates, dead.result.unverified, dead.result.plausible], [1, 1, 0], 'the candidate is kept, unverified')
 })
 
+test('a judge answer that never parses is recorded with its text and holds the post on a thin cell', async () => {
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] },
+    'judge*': () => { throw Object.assign(new Error('judge: no JSON'), { raw: '/w/reviews/1-r/1-abc1234/unparsed/judge.txt' }) } }))
+  // The batch's judge, then the continuation that takes its candidate, each failing twice.
+  assert.deepEqual(r.result.judges_failed.map(j => [j.verdicts, j.candidates, j.unparsed]),
+    [['verdicts/judge-g1.json', [1], '/w/reviews/1-r/1-abc1234/unparsed/judge.txt'], ['verdicts/judge-g1-more.json', [1], '/w/reviews/1-r/1-abc1234/unparsed/judge.txt']])
+  const cell = r.result.thin.find(t => t.unparsed)
+  assert.ok(cell && /^Judge answer unparsed: judge:a\.go/.test(cell.unit) && cell.files[0] === 'pkg/a.go', JSON.stringify(r.result.thin))
+  // A judge that died twice is recorded, its exit kept, and leaves no thin cell: its candidates ship unrun.
+  const dead = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': () => { throw Object.assign(new Error('down'), { exit: 1 }) } }))
+  assert.deepEqual(dead.result.judges_failed.map(j => j.exit), [1, 1])
+  assert.ok(!(dead.result.thin || []).some(t => t.unparsed))
+})
+
+test('a reflector that throws is recorded on the result and leaves one thin cell', async () => {
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, reflect: () => { throw Object.assign(new Error('reflect died'), { exit: 1 }) }, 'judge*': echo('CONFIRMED') }))
+  assert.equal(r.result.reflector, 'failed, exit 1')
+  assert.deepEqual(r.result.thin.filter(t => t.unit === 'Reflector coverage').length, 1)
+  const ok = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.equal(ok.result.reflector, undefined)
+})
+
+test('a reflector that dies once runs once more, and its answer then counts', async () => {
+  let calls = 0
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED'),
+    reflect: () => { if (++calls === 1) throw Object.assign(new Error('reflect died'), { exit: 1 }); return { other_bugs: [] } } }))
+  assert.equal(calls, 2)
+  assert.equal(r.result.reflector, undefined)
+  assert.ok(!(r.result.thin || []).some(t => t.unit === 'Reflector coverage'))
+})
+
+test('each judge call records its label beside the verdict file it writes', async () => {
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand()], unfinished: [] }, 'judge*': echo('CONFIRMED') }))
+  assert.deepEqual(r.result.judges.map(j => [nameOf({ label: j.label }).startsWith('judge:'), j.verdicts]), [[true, 'verdicts/judge-g1.json']])
+})
+
 test('the reflector reads the union once the finders return: its additions are judged like the rest, and every judge files other bugs', async () => {
   const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'find#2': { candidates: [cand({ line: 20, angle: 'B', mechanism: 'm2' })], unfinished: [] },
     reflect: { other_bugs: [{ file: 'pkg/z.go', line: 4, summary: 'a nil map write', check: 'go test -run TestNilMap ./pkg', mechanism: 'the unchecked length' }] },
@@ -778,6 +836,12 @@ test('a judge\'s other real bug on a line no candidate holds goes to one more ju
   assert.deepEqual(judges(r), ['judge:a.go:A-lines+removed', 'judge:q.go:other'])
   assert.match(r.by('judge:q.go:other')[0].prompt, /reported by judge:a\.go:A-lines\+removed/)
   assert.deepEqual(r.result.other_bugs.map(b => [b.file, b.by]), [['pkg/q.go', 'judge:a.go:A-lines+removed']])
+})
+
+test('a judge answering verdicts [null] leaves its candidate unverified, never dropped', async () => {
+  const r = await go(nargs(), ans({ 'find#1': { candidates: [cand({ line: 10 })], unfinished: [] }, 'judge*': { verdicts: [null], other_bugs: [] } }))
+  assert.equal(r.result.candidates, 1)
+  assert.equal(r.result.unverified, 1)
 })
 
 test('a judge that finds the disk under the floor stops every later judge', async () => {
@@ -940,9 +1004,10 @@ test('every prompt opens on the user\'s own words where the master passes them',
   for (const c of (await go(nargs(), ans())).calls) assert.match(c.prompt, /^Target /)
 })
 
-test('round assemble runs with --evidence yes always, --combined yes on a combined round, --own-pr yes on the author\'s own, never --pr', async () => {
+test('round assemble runs with --evidence yes always, --combined yes on a combined round, --pr on a pull request but the author\'s own, which takes --own-pr yes', async () => {
   assert.match((await go(nargs(), ans())).result.assemble, / --evidence yes$/)
   assert.match((await go(nargs({ combined: true }), ans())).result.assemble, / --evidence yes --combined yes$/)
+  assert.match((await go(nargs({ pr: 'o/r#1' }), ans())).result.assemble, / --sha \S+ --pr o\/r#1 /)
   const own = await go(nargs({ own_pr: true, pr: 'o/r#1' }), ans())
   assert.match(own.result.assemble, / --own-pr yes --evidence yes$/); assert.doesNotMatch(own.result.assemble, /--pr /)
 })

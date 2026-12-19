@@ -16,10 +16,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::draft::{self, Judgement};
 use super::{count_lines, options, USAGE};
 
 /// A verdict's line may sit this far from the candidate's and still be the same finding.
-const NEAR: usize = 5;
+pub(super) const NEAR: usize = 5;
 
 /// The bands in the order the draft posts them, `skills/review-comment.md`.
 const BAND_ORDER: [&str; 6] = ["Critical", "Warning", "Missing test", "Nit", "Suggestion", "Refactor"];
@@ -120,7 +121,7 @@ pub struct Row {
 
 /// Every `.json` file of a directory, by name, so a run is deterministic; an absent
 /// directory is an empty list.
-fn read_json_dir(dir: &Path) -> Result<Vec<(String, Value)>, String> {
+pub(super) fn read_json_dir(dir: &Path) -> Result<Vec<(String, Value)>, String> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(Vec::new());
     };
@@ -141,7 +142,7 @@ fn read_json_dir(dir: &Path) -> Result<Vec<(String, Value)>, String> {
 }
 
 /// A string field, empty when absent or not a string.
-fn text(v: &Value, key: &str) -> String {
+pub(super) fn text(v: &Value, key: &str) -> String {
     v.get(key)
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -535,7 +536,7 @@ fn has_part(evidence: &str, key: &str) -> bool {
 }
 
 /// The value of the part named `key`, empty when the line lacks it.
-fn part<'a>(evidence: &'a str, key: &str) -> &'a str {
+pub(super) fn part<'a>(evidence: &'a str, key: &str) -> &'a str {
     let found: Vec<regex::Captures> = EVIDENCE_PART.captures_iter(evidence).collect();
     for (i, c) in found.iter().enumerate() {
         if &c[1] == key {
@@ -922,7 +923,7 @@ fn unresolved(rows: &[Row]) -> String {
 
 /// Only a confirmed Critical or Warning outside test code with a different outcome at the
 /// merge base blocks. Inherited defects and unresolved findings warrant a comment.
-fn round_verdict(rows: &[Row]) -> String {
+pub(super) fn round_verdict(rows: &[Row]) -> String {
     let open = unresolved(rows);
     let left = if open.is_empty() { String::new() } else { format!(" {open} unresolved.") };
     if ungated(rows).is_some() {
@@ -1016,7 +1017,7 @@ fn posting_order(rows: &[Row]) -> Vec<&Row> {
 
 /// The rows in posting order cut into one block per `file:line`, at the place of its first row,
 /// so the band that opens a block is its highest: the draft carries one section per anchor.
-fn blocks(rows: &[Row]) -> Vec<Vec<&Row>> {
+pub(super) fn blocks(rows: &[Row]) -> Vec<Vec<&Row>> {
     let mut out: Vec<Vec<&Row>> = Vec::new();
     for r in posting_order(rows) {
         match out.iter_mut().find(|b| b[0].file == r.file && b[0].line == r.line) {
@@ -1028,11 +1029,11 @@ fn blocks(rows: &[Row]) -> Vec<Vec<&Row>> {
 }
 
 /// Whether a block ships SKIP: every row in it does.
-fn block_skips(block: &[&Row]) -> bool {
+pub(super) fn block_skips(block: &[&Row]) -> bool {
     block.iter().all(|r| skips(r))
 }
 
-fn skip_reason(row: &Row) -> &str {
+pub(super) fn skip_reason(row: &Row) -> &str {
     if !row.held.is_empty() {
         &row.held
     } else if row.state == "UNVERIFIED" {
@@ -1120,7 +1121,7 @@ fn draft_cells<'a>(rows: &'a [Row], draft: &Option<(HashMap<(String, usize), Str
 /// A row's anchor as a link at the reviewed sha where the blob URL is known, its file's last
 /// segment in the text, else the bare anchor.
 /// The blob URL is cut to a 9-character sha, which the forge resolves the same.
-fn anchor_link(file: &str, line: usize, url: &str) -> String {
+pub(super) fn anchor_link(file: &str, line: usize, url: &str) -> String {
     let shown = file.rsplit('/').next().unwrap_or(file);
     if url.is_empty() || line == 0 {
         return format!("`{shown}:{line}`");
@@ -1377,16 +1378,7 @@ fn findings_md(
     let blocks = blocks(rows);
     let skipped = blocks.iter().filter(|b| block_skips(b)).count();
     let refuted = rows.iter().filter(|r| r.state == "REFUTED").count();
-    let in_diff = |b: &&Vec<&Row>| {
-        let r = b[0];
-        if hunks.is_empty() {
-            return diff_files.is_empty() || diff_files.contains_key(&r.file);
-        }
-        hunks
-            .get(&r.file)
-            .is_some_and(|rs| rs.iter().any(|&(a, z)| a <= r.line && r.line <= z))
-    };
-    let section = |b: &&Vec<&Row>| in_diff(b) || block_skips(b);
+    let section = |b: &&Vec<&Row>| in_diff(b[0], diff_files, hunks) || block_skips(b);
     let link = |r: &Row| {
         if url.is_empty() {
             String::new()
@@ -1449,6 +1441,17 @@ fn findings_md(
         }
     }
     out
+}
+
+/// Whether a row's line sits in a hunk of the diff, where a comment may anchor: with no hunks, a
+/// file the --risk table lists, or every file where that table is empty too.
+pub(super) fn in_diff(r: &Row, diff_files: &HashMap<String, String>, hunks: &HashMap<String, Vec<(usize, usize)>>) -> bool {
+    if hunks.is_empty() {
+        return diff_files.is_empty() || diff_files.contains_key(&r.file);
+    }
+    hunks
+        .get(&r.file)
+        .is_some_and(|rs| rs.iter().any(|&(a, z)| a <= r.line && r.line <= z))
 }
 
 /// The fields of one row under its block's header, each line opening on `indent`.
@@ -1571,6 +1574,26 @@ fn pr_head(pr: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
+/// The pull request's state and whether the account running the round already reviewed `sha`,
+/// as the draft's `Status:` line says it: one GraphQL read, the viewer's login with it.
+fn pr_status(pr: &str, sha: &str) -> Result<String, String> {
+    let bad = || format!("--pr {pr}: not <owner/repo>#<n>");
+    let (repo, number) = pr.rsplit_once('#').ok_or_else(bad)?;
+    let (owner, name) = repo.split_once('/').ok_or_else(bad)?;
+    let query = "query=query($o:String!,$r:String!,$n:Int!){viewer{login} repository(owner:$o,name:$r){pullRequest(number:$n){state viewerLatestReview{commit{oid}}}}}";
+    let jq = r#"[.data.viewer.login, .data.repository.pullRequest.state, (.data.repository.pullRequest.viewerLatestReview.commit.oid // "")] | @tsv"#;
+    let (o, r, n) = (format!("o={owner}"), format!("r={name}"), format!("n={number}"));
+    let out = super::command("gh", &["api", "graphql", "-f", query, "-f", &o, "-f", &r, "-F", &n, "--jq", jq])?;
+    let out = String::from_utf8_lossy(&out);
+    let mut cells = out.trim_end().split('\t');
+    match (cells.next(), cells.next(), cells.next()) {
+        (Some(login), Some(state), oid) if !login.is_empty() && !state.is_empty() => {
+            Ok(draft::status_of(login, state, oid.unwrap_or(""), sha))
+        }
+        _ => Err(format!("unexpected answer: {}", out.trim())),
+    }
+}
+
 /// `Err((1, why))` when the pull request `--pr` names sits on a head other than `--sha`, the one
 /// the round reviewed: another push landed mid-round, and the findings describe code the head no
 /// longer holds. `Err((2, why))` for a bad call: `--pr` without `--sha`, or not `<owner/repo>#<n>`.
@@ -1619,8 +1642,11 @@ pub fn assemble_cmd(args: &[String]) -> i32 {
             }
             3
         }
-        Ok(Outcome { summary, misses, ungated, unsettled, rejected, .. }) => {
+        Ok(Outcome { summary, misses, ungated, unsettled, rejected, drafts, .. }) => {
             println!("{summary}");
+            for d in &drafts {
+                println!("{d}");
+            }
             for m in &misses {
                 println!("anchor miss: {m}");
             }
@@ -1722,6 +1748,8 @@ struct Outcome {
     unsettled: Vec<String>,
     rejected: Vec<String>,
     disclosed: Vec<String>,
+    /// What the run did to each `comment_*.md`, one line per draft.
+    drafts: Vec<String>,
 }
 
 /// Whether any object in the value, at any depth, carries `"disclosure": true`: a finder returns
@@ -1828,6 +1856,19 @@ fn run(args: &[String]) -> Result<Outcome, String> {
                 }))
         });
     }
+    // Every judge's verdict as it stands, for the draft's folds, which name each judge, not only the one a row keeps.
+    let judgements: Vec<Judgement> = raw
+        .iter()
+        .map(|v| Judgement {
+            index: v.index,
+            file: v.file.clone(),
+            line: v.line,
+            state: v.state.clone(),
+            how: part(&v.evidence, "how").to_string(),
+            tldr: opts.get("repo").map_or(v.tldr.clone(), |repo| strip_local(&v.tldr, repo)),
+            source: v.source.clone(),
+        })
+        .collect();
     let mut verdicts = latest(raw);
     if evidence {
         for v in verdicts.iter_mut() {
@@ -1902,6 +1943,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         _ => HashMap::new(),
     };
     let findings = findings_md(&rows, opts.get("url").unwrap_or(&empty), &misses, &tiers, &hunks);
+    let own_pr = flag(&opts, "own-pr");
     let old_claims = fs::read_to_string(round.join("claims.md")).unwrap_or_default();
     let old_findings = fs::read_to_string(round.join("findings.md")).unwrap_or_default();
     let claims = keep_written_claims(&claims, &old_claims);
@@ -1918,7 +1960,31 @@ fn run(args: &[String]) -> Result<Outcome, String> {
     fs::write(round.join("rows.json"), serde_json::to_string_pretty(&shipped).unwrap_or_default())
         .map_err(|e| format!("rows.json: {e}"))?;
     fs::write(round.join("findings.md"), findings).map_err(|e| format!("findings.md: {e}"))?;
-    let own_pr = flag(&opts, "own-pr");
+    // The author's own pull request ends at findings.md and gets no draft.
+    let drafts = if own_pr {
+        Vec::new()
+    } else {
+        let sha = opts.get("sha").unwrap_or(&empty);
+        let status = opts.get("pr").and_then(|pr| match pr_status(pr, sha) {
+            Ok(s) => Some(s),
+            Err(why) => {
+                eprintln!("warning: {pr}: its state not read, so the draft's Status: line is not written: {why}");
+                None
+            }
+        });
+        draft::write(&draft::Round {
+            dir: round,
+            rows: &rows,
+            judgements: &judgements,
+            verdict_files: &verdict_files,
+            cand_files: &cand_files,
+            url: opts.get("url").unwrap_or(&empty),
+            sha,
+            status,
+            diff_files: &tiers,
+            hunks: &hunks,
+        })
+    };
     Ok(Outcome {
         summary: summary(&rows, &dropped, &verdict_files, &cand_files),
         misses,
@@ -1926,6 +1992,7 @@ fn run(args: &[String]) -> Result<Outcome, String> {
         unsettled: if own_pr { unsettled(&rows) } else { Vec::new() },
         rejected,
         disclosed: Vec::new(),
+        drafts,
     })
 }
 

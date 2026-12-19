@@ -64,6 +64,21 @@ return { refused }`)
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
+test('an answer with no JSON the schema fits keeps its text in the round and names it', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const prose = 'echo \'{"type":"text","sessionID":"s","part":{"text":"all verdicts written to the file"}}\''
+    const run = workspace(ws, prose, 'return a', { options: { schema: { type: 'object', required: ['verdicts'] } } })
+    const r = run()
+    assert.equal(r.status, 1)
+    const dir = path.join(ws, 'round', 'unparsed')
+    const [file] = fs.readdirSync(dir)
+    assert.match(file, /^probe\.\d+\.txt$/)
+    assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), 'all verdicts written to the file')
+    assert.match(r.stderr, new RegExp(`its text is at ${path.join(dir, file).replace(/[.]/g, '\\.')}`))
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
 test('under --cache an answer the CLI gave is marked live, and its replay is not', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
   try {
@@ -112,7 +127,9 @@ console.log(JSON.stringify({text, model: 'served-fixture', effort: 'medium', usa
     for (const live of [true, false]) {
       const result = run('--harness', 'fixture', '--cache')
       assert.equal(result.status, 0, result.stderr)
-      assert.deepEqual(JSON.parse(result.stdout), {
+      const { answered_other: swapped, ...out } = JSON.parse(result.stdout)
+      if (live) assert.deepEqual(swapped, [{ label: "probe", asked: "claude-fixture", answered: ["served-fixture"] }], "the adapter answered by another model than asked")
+      assert.deepEqual(out, {
         generation: 1, live, flag: 'literal $(unused)',
         request: { model: 'claude-fixture', effort: 'high', label: 'probe', phase: 'Find',
           prompt: 'probe\n\nEnd your answer with one JSON object matching this JSON Schema, and nothing after it:\n{"type":"object"}' },
@@ -370,5 +387,68 @@ test('a missing host launcher stops a stage without starting its CLI', () => {
     assert.equal(r.status, 1, r.stderr)
     assert.match(r.stderr, /install the host launcher or set AGENT_OS_BIN/)
     assert.equal(fs.existsSync(marker), false)
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a stage whose reply holds no JSON answers with the file it was told to write, where this call wrote it', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const file = path.join(ws, 'round', 'verdicts', 'judge-g1.json')
+    const prose = `mkdir -p "${path.dirname(file)}"; echo '{"verdicts":[],"other_bugs":[]}' > "${file}"\n` +
+      'echo \'{"type":"text","sessionID":"s","part":{"text":"verdicts written to the file"}}\''
+    const schema = { type: 'object', required: ['verdicts', 'other_bugs'] }
+    const r = workspace(ws, prose, 'return a', { options: { schema, answer_file: file } })()
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(r.stdout), { verdicts: [], other_bugs: [] })
+    assert.match(r.stderr, /its reply had no JSON, so its answer is the file it wrote/)
+    // The reply itself is kept: a bug it named outside the file is not lost.
+    const kept = fs.readdirSync(path.join(ws, 'round', 'unparsed'))
+    assert.equal(fs.readFileSync(path.join(ws, 'round', 'unparsed', kept[0]), 'utf8'), 'verdicts written to the file')
+    // A file an earlier call wrote, one dated in the future, and a link are no answer of this one.
+    const proseOnly = 'echo \'{"type":"text","sessionID":"s","part":{"text":"prose"}}\''
+    const again = () => workspace(fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-')), proseOnly, 'return a', { options: { schema, answer_file: file } })()
+    fs.utimesSync(file, new Date(0), new Date(0))
+    assert.equal(again().status, 1)
+    fs.utimesSync(file, new Date(Date.now() + 3600e3), new Date(Date.now() + 3600e3))
+    assert.equal(again().status, 1)
+    const other = path.join(ws, 'other.json')
+    fs.renameSync(file, other)
+    fs.symlinkSync(other, file)
+    fs.utimesSync(other, new Date(), new Date())
+    assert.equal(again().status, 1)
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a dead stage logs its own error, not the WARNING lines its CLI opened with, and the record keeps it', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const run = workspace(ws, 'echo "WARNING: proceeding, even though we could not create PATH aliases: ' + 'x'.repeat(300) + '" >&2\necho "stream disconnected before completion" >&2\nexit 1', 'return a')
+    const r = run()
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /died probe: rc 1 stream disconnected before completion/)
+    assert.doesNotMatch(r.stderr, /PATH aliases/)
+    assert.match(JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe.error, /stream disconnected/)
+  } finally { fs.rmSync(ws, { recursive: true, force: true }) }
+})
+
+test('a claude stage another model answered is named in its record, the log and the result', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'run-local-test-'))
+  try {
+    const run = workspace(ws, OK, 'return { a }', { options: { harness: 'claude', model: 'claude-opus-5-5', schema: { type: 'object' } } })
+    const reply = { result: '{"ok":true}', session_id: 's', usage: {}, modelUsage: { 'claude-opus-5-5': {}, 'claude-sonnet-5-5': {} } }
+    fs.writeFileSync(path.join(ws, 'bin', 'claude'), `#!/bin/sh\n[ "$RUN_LOCAL_TEST_BRIDGE" = 1 ] || exit 90\ncat <<'EOF'\n${JSON.stringify(reply)}\nEOF\n`, { mode: 0o755 })
+    const r = run('--harness', 'claude')
+    assert.equal(r.status, 0, r.stderr)
+    const probe = JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe
+    assert.deepEqual([probe.requested_model, probe.answered, probe.answered_other], ['claude-opus-5-5', ['claude-opus-5-5', 'claude-sonnet-5-5'], ['claude-sonnet-5-5']])
+    assert.match(r.stderr, /probe: asked claude-opus-5-5, answered by claude-sonnet-5-5/)
+    assert.deepEqual(JSON.parse(r.stdout).answered_other, [{ label: 'probe', asked: 'claude-opus-5-5', answered: ['claude-sonnet-5-5'] }])
+    // A replay under --cache records it as the live run did.
+    for (const time of [1, 2]) {
+      const c = run('--harness', 'claude', '--cache')
+      assert.equal(c.status, 0, c.stderr)
+      assert.deepEqual(JSON.parse(c.stdout).answered_other, [{ label: 'probe', asked: 'claude-opus-5-5', answered: ['claude-sonnet-5-5'] }], `run ${time}`)
+    }
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ws, 'round', 'models.json'), 'utf8')).probe.cached, true)
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })

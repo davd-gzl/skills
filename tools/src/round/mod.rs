@@ -6,6 +6,7 @@ mod applied;
 mod assemble;
 pub mod catalog;
 mod check;
+mod draft;
 mod links;
 mod prior;
 mod risk;
@@ -92,7 +93,13 @@ pub const USAGE: &str = "round <subcommand> ...
       with its reason. A candidates/ or verdicts/ file carrying disclosure true anywhere
       writes nothing and exits 3, naming the file, unless --disclosure-in-review yes, where
       the repository is itself the private tree a disclosure goes to and it assembles as any
-      other finding.
+      other finding. Last, the draft's mechanical lines, from result.json, models.json and the
+      verdicts: with no comment_*.md, a skeleton comment_<drafting model>.md; over an unposted
+      review draft, its Status: line, its ### Finders and judges section, each finding's fold,
+      every judge named by model with its how, and the Nits fold of the sections saying
+      'Not posted: in the Nits fold.', every other line kept. --pr reads the Status: line; a draft
+      carrying Posted:, one that changed while assemble ran, a source-only round and an
+      --own-pr yes round are left alone.
 
   sections --catalog <file> --diff <repo> <base> <head>
       The catalog sections the diff touches, as JSON on stdout, in the catalog's order:
@@ -120,7 +127,10 @@ pub const USAGE: &str = "round <subcommand> ...
       tag, a phrase that points at the page, a Full review: line, a bullet above the
       first section. On a review draft, whose Event: is APPROVE, REQUEST_CHANGES or
       COMMENT, a line 1 that is not its # title, an Event: heavier than the Verdict:'s
-      default and a Body naming an anchored finding's path:line are hits too. A round
+      default and a Body naming an anchored finding's path:line are hits too, and so is a line
+      round assemble writes, missing: the Status: line, ### Finders and judges or its
+      tables, a finding's fold, a CONFIRMED or PLAUSIBLE model without its (<how>), a Nits
+      fold miscounted, and on a security fix a confirmed Nit still posted inline. A round
       with no draft, an Own PR round, gets the record checks alone; a directory with
       neither a draft nor a record exits 2. One row per hit into
       <round dir>/check.md; exit 1 on any.

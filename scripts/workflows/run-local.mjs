@@ -338,15 +338,15 @@ globalThis.agent = async (prompt, opts = {}) => {
   let hit = null
   if (cached) try { hit = JSON.parse(fs.readFileSync(cached, 'utf8')) } catch {}
   if (hit) {
-    record(label, { model: hit.attribution?.model || model, harness: h, effort: hit.attribution?.effort, cached: true })
+    record(label, { model: hit.attribution?.model || model, harness: h, effort: hit.attribution?.effort, ...hit.who, cached: true })
     saveFinderRecord(label, opts.record, hit.answer)
     say(`cached ${label} on ${model}`)
     return hit.answer
   }
-  const { answer, attribution } = await call(h, model, variant, label, body, opts)
+  const { answer, attribution, who } = await call(h, model, variant, label, body, opts)
   if (cached) {
     fs.mkdirSync(CACHE, { recursive: true })
-    fs.writeFileSync(cached, JSON.stringify({ answer, ...(cacheIdentity ? { attribution } : {}) }))
+    fs.writeFileSync(cached, JSON.stringify({ answer, ...(cacheIdentity ? { attribution } : {}), ...(Object.keys(who).length ? { who } : {}) }))
   }
   saveFinderRecord(label, opts.record, answer)
   // Marks an answer this call ran rather than replayed, under a symbol no model's JSON can carry: a disk
@@ -355,12 +355,20 @@ globalThis.agent = async (prompt, opts = {}) => {
   return answer
 }
 
+// A stage's reply kept under <round dir>/unparsed/, where the runner could not take its JSON from it, and its path.
+function keepText(label, text) {
+  const raw = path.join(ROUND, 'unparsed', `${label.replace(/[^A-Za-z0-9._-]+/g, '_')}.${Date.now()}.txt`)
+  fs.mkdirSync(path.dirname(raw), { recursive: true })
+  fs.writeFileSync(raw, String(text || ''))
+  return raw
+}
+
 async function call(h, model, variant, label, body, opts) {
   const cli = CLIS[h]
   // A call naming a CLI no stage of the round declared finds none set up, and dies as a stage whose CLI is missing.
   if (!cli) { say(`died ${label}: ${h} is not set up for this round`); throw new Error(`${label} died`) }
   // The wait runs from the first offline death, so a stage the network dropped late keeps the whole of it.
-  const started = performance.now()
+  const started = performance.now(), startedAt = Date.now()
   let deadline = null, wait = Math.min(30000, NET_WAIT), res, problem, failed, attempts = 0
   for (;;) {
     attempts++
@@ -378,20 +386,45 @@ async function call(h, model, variant, label, body, opts) {
     if (dead[h]) throw dead[h]
   }
   const { r, session, text, cost, usage, effectiveEffort, servedModel, servedEffort } = res
-  const obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
+  // The models that answered, where the CLI reports them; any other than the one asked for is a silent fallback.
+  const answered = [...new Set(res.answered?.length ? res.answered : servedModel ? [servedModel] : [])]
+  const other = answered.filter(m => m !== model)
+  if (other.length) say(`${label}: asked ${model}, answered by ${other.join(', ')}`)
+  let obj = !failed && opts.schema ? answerJson(text, opts.schema) : null
+  // A stage told to write its answer to a file, whose reply carries no JSON the schema fits, answers with that file where
+  // this call wrote it: a judge that wrote its verdicts and closed on prose still gave them.
+  // A link, or a file dated before this call or after now, is no answer of this call's.
+  if (!failed && opts.schema && !obj && opts.answer_file) try {
+    const st = fs.lstatSync(opts.answer_file)
+    if (st.isFile() && st.mtimeMs >= startedAt && st.mtimeMs <= Date.now()) obj = answerJson(fs.readFileSync(opts.answer_file, 'utf8'), opts.schema)
+    if (obj) say(`${label}: its reply had no JSON, so its answer is the file it wrote, ${opts.answer_file}; the reply is at ${keepText(label, text)}`)
+  } catch {}
+  // What a dead stage says: the CLI's own errors first, then its stderr without the WARNING lines a CLI opens with.
+  // Codex's CODEX_HOME warning filled the first 200 characters of every dead reflector's log line and hid the error.
+  const said = [...res.errors, (r.err || '').replace(/^WARNING:.*\n?/gm, '')].join(' ').trim().slice(0, 300) || problem.trim().slice(0, 300)
   const attribution = cli.cacheIdentity ? { model: servedModel || model, effort: servedEffort } : { model }
+  // The models that answered, kept with a cached answer so a replay records them as the live run did.
+  const who = { ...(answered.length ? { answered } : {}), ...(other.length ? { requested_model: model, answered_other: other } : {}) }
   const effort = cli.cacheIdentity ? { requested_effort: opts.effort }
     : cli.takesEffort ? { effort: opts.effort } : { variant }
   record(label, { ...attribution, harness: h, ...effort, cost, session, code: r.code,
     elapsed_ms: Math.round(performance.now() - started), attempts,
     ...(usage ? { usage } : {}),
+    ...who,
     ...(effectiveEffort ? { requested_effort: opts.effort, effective_effort: effectiveEffort } : {}),
-    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}) })
+    ...(failed || (opts.schema && !obj) ? { status: 'failed' } : {}),
+    ...(failed && said ? { error: said } : {}) })
   if (QUOTA.test(problem) && (!RETRY_IN.test(problem) || PER_DAY.test(problem))) { dead[h] = Object.assign(new Error(`${label}: ${model} refused for quota or funds: ${problem.trim().slice(0, 200)}`), { quota: true }); say(dead[h].message); throw dead[h] }
-  if (failed) { say(`died ${label}: rc ${r.code} ${problem.trim().slice(0, 200)}`); throw new Error(`${label} died`) }
-  if (opts.schema && !obj) { say(`${label}: no JSON object with the required keys in its answer`); throw new Error(`${label}: no JSON`) }
+  if (failed) { say(`died ${label}: rc ${r.code} ${said}`); throw Object.assign(new Error(`${label} died`), { exit: r.code }) }
+  // An answer with no JSON the schema fits keeps its text under <round dir>/unparsed/, which the error names, so the
+  // round records what the stage said rather than losing it.
+  if (opts.schema && !obj) {
+    const raw = keepText(label, text)
+    say(`${label}: no JSON object with the required keys in its answer; its text is at ${raw}`)
+    throw Object.assign(new Error(`${label}: no JSON`), { raw })
+  }
   say(`done ${label}${session ? ' ' + session : ''}`)
-  return { answer: opts.schema ? obj : text, attribution }
+  return { answer: opts.schema ? obj : text, attribution, who }
 }
 
 // SLOTS agents at once, the rest queued, as the harness's own runner holds them.
@@ -455,6 +488,9 @@ let result, failed = null
 try { result = await new AsyncFunction('args', src)(A) } catch (e) { failed = e }
 fs.writeFileSync(path.join(ROUND, 'models.json'), JSON.stringify(ran, null, 1) + '\n')
 if (failed) { say(`runner stopped: ${failed.message}`); process.exit(1) }
+// A stage a model other than the requested one answered is named on the result, so a silent fallback shows.
+const fellBack = Object.entries(ran).filter(([, v]) => v.answered_other).map(([label, v]) => ({ label, asked: v.requested_model, answered: v.answered_other }))
+if (fellBack.length && result && typeof result === 'object') result = { ...result, answered_other: fellBack }
 if (blockedRecords.size && !result?.stopped) {
   result = { ...result, stopped: `finder record unavailable: ${[...blockedRecords].sort().join(', ')}` }
 }

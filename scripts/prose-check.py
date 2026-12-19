@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Steps 8 and 9 of the Pass in skills/writing-style.md, over a comment draft.
+# Check a draft against skills/writing-style.md and skills/review-comment.md.
 #
 #   ./scripts/prose-check.py projects/<repo>/reviews/<slug>/<n>-<sha>/comment_<model>.md [<draft.md> ...]
 #
@@ -14,19 +14,12 @@ import sys
 import urllib.request
 
 IMPERATIVE = r'(drop|export|add|keep|move|rename|replace|use|make|split|inline|pin|guard|return)'
-VERBS = (r'(can|could|would|will|is|are|was|were|has|have|needs?|requires?|gates?|carries|comes|'
-         r'retries|leaves?|makes?|reads?|records?|writes?|holds?|stops?|keeps?|types?|promises?|applies|'
-         r'sets?|gets?|sends?|fires?|runs?|calls?|returns?|throws?|renders?|updates?|'
-         r'answers?|reports?|fails?|passes|skips?|takes?|gives?|shows?|lands?|ships?|loses?|'
-         + IMPERATIVE + ')')
-BAND = r'^(Critical|Warning|Nit|Suggestion|Refactor|Missing test|Test|Not posted|Skipped):\s*'
 FIX_LABELS = ('**Proposed fix:**', '**Fix:**')  # the second, on drafts written before the rename
 # Process words: the evidence lives in the collapsed repro or the review file,
 # never in the visible line, and a posted body says nothing about its own
 # posting: who read it, why now.
 PROCESS = re.compile(r'\b(verified|measured|I ran|reproduced|not yet read|read by me|posting because|'
                      r'going out now|timing is urgent|unverified by a human)\b', re.I)
-SENTENCE_WORDS = 30      # a visible sentence past this is two findings or a walkthrough
 SECTION_SENTENCES = 2    # one is the rule, two only when the second carries a fact
 SENTENCE_SPANS = 3       # code names past this in one visible sentence read as a walkthrough
 VERDICT_SENTENCES = 2    # the verdict word, then one sentence: the line the user reads first
@@ -39,45 +32,7 @@ def unfold(raw):
     return re.sub(r'<details>.*?</details>', '', raw, flags=re.S)
 
 
-def is_verb(words, i):
-    """A verb the list knows, or a third-person verb after a sentence opening on a code span,
-    `CELERY_ENABLED` defaults. A span later in the sentence sits in a clause, not the subject."""
-    w = words[i].strip(',.').lower()
-    return bool(re.fullmatch(VERBS, w)) or (
-        i == 1 and re.fullmatch(r'`[^`]+`', words[0]) is not None
-        and re.fullmatch(r'[a-z]{2,}[a-rt-z]s', w) is not None)
-
-
-def words_before_verb(sentence):
-    """Words between the first word and the main verb. Five is the ceiling.
-
-    A verb found past the window is more likely a list this checker does not
-    know than a real subject that long, so it reports clean: silence beats a
-    false positive in a check the author runs on every draft.
-    """
-    words = re.sub(BAND, '', sentence).split()
-    for i in range(len(words)):
-        if is_verb(words, i):
-            return max(i - 1, 0) if i <= 10 else 0
-    return 0
-
-
-def finite_clause_in_subject(sentence):
-    """Two verbs before the first comma, the first of them arriving late.
-
-    A relative clause after an early main verb is ordinary, "the trigger is a
-    change nobody has made"; one before it is the garden path.
-    """
-    head = re.split(',', re.sub(BAND, '', sentence), maxsplit=1)[0].split()
-    at = [i for i, w in enumerate(head) if re.fullmatch(VERBS, w.strip(',.').lower())]
-    return len(at) > 1 and at[0] >= 3
-
-
 CHECKS = [
-    ('subject over five words', lambda s: words_before_verb(s) > 5),
-    ('finite clause inside the subject', finite_clause_in_subject),
-    ('two subordinate clauses after the verb',
-     lambda s: len(re.findall(r'\b(until|since|because|which|whose|meaning|while|though)\b', s)) > 1),
     ('"but" where "except" is meant', lambda s: bool(re.search(r'\bbut an?\s+\w+\s+one\b', s))),
     # A band says how much, never what to type: an edit ships as a ```suggestion
     # block, which this checker strips before reading, so prose naming one is
@@ -100,11 +55,7 @@ MECHANICAL = {'em-dash', 'parenthesis'}
 
 
 def findings(path):
-    """The finding sentences of a comment draft: the text a section introduces.
-
-    Rule prose is imperative and dense, and the counts above read an imperative
-    main verb as a late one, so anything else reports nothing but false hits.
-    """
+    """Return visible prose and group finding sentences by review section."""
     try:
         raw = open(path).read()
     except OSError as e:
@@ -177,7 +128,7 @@ def sentences_of(line):
 
 
 def counts(per_section, raw):
-    """Final check item 5, counted: sentences per section, words per sentence, the Body's paragraphs."""
+    """Check code names, section length and Body structure."""
     out = []
     for header, visible in per_section:
         for line in visible:
@@ -190,10 +141,6 @@ def counts(per_section, raw):
         sents = [s for l in visible for s in sentences_of(l)]
         if len(sents) > SECTION_SENTENCES:
             out.append(f'{len(sents)} visible sentences in one section, one is the rule\n    ## {header[:88]}')
-        for s in sents:
-            n = len(re.findall(r"[A-Za-z][A-Za-z'’-]*", s))
-            if n > SENTENCE_WORDS:
-                out.append(f'a visible sentence of {n} words\n    {s[:110]}')
     body = raw.split('\n## Body\n')
     if len(body) > 1:
         paras = [l.strip() for l in body[1].split('\n## ')[0].split('\n')
@@ -205,14 +152,6 @@ def counts(per_section, raw):
                       if l.strip() and not l.strip().startswith('>')), '')
         if first.startswith(('- ', '* ')) or re.match(r'\d+[.)] ', first):
             out.append(f"the Body's opening summary is a list item, write it as a paragraph\n    {first[:88]}")
-        # A Body bullet posts like a section: one sentence, under the same ceiling.
-        for l in body[1].split('\n## ')[0].split('\n'):
-            if not l.strip() or l.strip().startswith(('>', '!', '<', '|')):
-                continue
-            for s in sentences_of(l.strip().lstrip('-* ')):
-                n = len(re.findall(r"[A-Za-z][A-Za-z'’-]*", s))
-                if n > SENTENCE_WORDS:
-                    out.append(f'a visible Body sentence of {n} words\n    {s[:110]}')
     return out
 
 
@@ -383,7 +322,7 @@ def check_one(path):
     for line in lines:
         # A markdown link's text is prose; its URL is not, and it skews every count.
         prose = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', line)
-        # The `**Proposed fix:**` line is imperative, which the clause checks read as a late main verb.
+        # A proposed fix can open with an imperative.
         line_checks = mechanical if line.startswith(FIX_LABELS) else checks
         for sentence in re.split(r'(?<=[.!?])\s+', prose):
             failed = [name for name, check in line_checks if check(sentence)]

@@ -87,7 +87,8 @@ class ReviewSandbox(unittest.TestCase):
     def test_no_workspace_stops_before_the_launcher(self):
         # A checkout under review can create its own skills/scripts lookalike.
         (self.workspace / 'skills' / 'scripts').mkdir(parents=True)
-        result = self.launch(WORKSPACE_ROOT='')
+        # GIT_DIR naming no repository: this checkout as a clone no workspace mounts, as CI has it, never a submodule's worktree.
+        result = self.launch(WORKSPACE_ROOT='', GIT_DIR=str(self.workspace / 'none'))
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn('no workspace', result.stderr)
         self.assertFalse(result.stdout)

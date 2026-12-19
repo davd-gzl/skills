@@ -24,7 +24,8 @@ class Root(unittest.TestCase):
         return subprocess.run([str(script), 'o/r'], input='As Hushname does it.\n', capture_output=True, text=True, cwd=cwd, env=base)
 
     def test_no_workspace_sends_nothing(self):
-        r = self.scrub(SCRIPT, self.d)
+        # GIT_DIR naming no repository: this checkout as a clone no workspace mounts, as CI has it, never a submodule's worktree.
+        r = self.scrub(SCRIPT, self.d, GIT_DIR=str(self.d / 'none'))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn('no workspace', r.stderr)
 
@@ -43,7 +44,8 @@ class Root(unittest.TestCase):
     def test_a_planted_skills_scripts_is_no_workspace(self):
         evil = self.workspace(self.d / 'evil', [])
         (evil / 'skills' / 'scripts').mkdir(parents=True)
-        r = self.scrub(SCRIPT, evil)
+        # GIT_DIR naming no repository: this checkout as a clone no workspace mounts, as CI has it, never a submodule's worktree.
+        r = self.scrub(SCRIPT, evil, GIT_DIR=str(self.d / 'none'))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn('no workspace', r.stderr)
 

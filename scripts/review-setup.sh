@@ -242,8 +242,7 @@ if [ -z "$PLAN_ONLY" ] && [ "${PREBUILT##*/}" = gno ]; then
   else echo ":: gno is not under $SCRATCH/bin or on PATH yet, so its GNOROOT is unchecked"; fi
 fi
 # A Go head runs the toolchain its go.mod pins, first in toolchain_env: the system Go is a newer minor that
-# GOTOOLCHAIN=auto accepts, and its go/types text drifts. Setup downloads nothing; a pin with no unpacked toolchain is
-# named for the fetch.
+# GOTOOLCHAIN=auto accepts, and its go/types text drifts. A pin with no unpacked toolchain is fetched below.
 GO_BIN=""
 gover=$(sed -n 's/^go[[:space:]]\+\([0-9][0-9a-z.]*\).*/\1/p' "$HEAD_WT/go.mod" 2>/dev/null | head -1 || true)
 # From Go 1.21 a go line of 1.N names the release 1.N.0, the version its download carries; 1.26rc1 is a release of its
@@ -253,6 +252,21 @@ if [[ $gover =~ ^1\.([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 21 ]; then gover=
 gotc=$(sed -n 's/^toolchain[[:space:]]\+\(go[0-9][0-9a-z.]*\).*/\1/p' "$HEAD_WT/go.mod" 2>/dev/null | head -1 || true)
 if [ -n "$gover" ]; then
   pin="go.mod pins go $gover${gotc:+ and toolchain $gotc, which GOTOOLCHAIN=auto switches to where it is newer}"
+  # A pin with no unpacked toolchain is fetched here, once: Go's own download, checked against the checksum database,
+  # run from an empty directory so no go.mod of the head is read, into a cache of its own and copied under the
+  # workspace's .worktrees/, which no /tmp wipe reaches, once it reports the pinned version: a Go older than 1.21
+  # ignores GOTOOLCHAIN and names its own root. A failed fetch leaves the note below. Go writes its module cache
+  # read-only whatever GOFLAGS says, so the copy is made writable and nothing left behind stops setup.
+  if [ -z "$PLAN_ONLY" ] && [ ! -d "$ROOT/.worktrees/toolchain/go$gover/bin" ] && command -v go >/dev/null 2>&1; then
+    tcwork=$(mktemp -d "${TMPDIR:-/tmp}/review-go-toolchain.XXXXXX")
+    if tcroot=$(cd "$tcwork" && GOMODCACHE="$tcwork/mod" GOFLAGS=-modcacherw GOTOOLCHAIN="go$gover" go env GOROOT 2>/dev/null) && [ -x "$tcroot/bin/go" ] \
+       && [ "$(cd "$tcwork" && GOTOOLCHAIN=local "$tcroot/bin/go" env GOVERSION 2>/dev/null)" = "go$gover" ] \
+       && mkdir -p "$ROOT/.worktrees/toolchain" && cp -a "$tcroot" "$ROOT/.worktrees/toolchain/.go$gover.$$" \
+       && chmod -R u+w "$ROOT/.worktrees/toolchain/.go$gover.$$" && mv -T "$ROOT/.worktrees/toolchain/.go$gover.$$" "$ROOT/.worktrees/toolchain/go$gover"; then echo ":: fetched go$gover into $ROOT/.worktrees/toolchain/go$gover"
+    else chmod -R u+w "$ROOT/.worktrees/toolchain/.go$gover.$$" 2>/dev/null || true; rm -rf "$ROOT/.worktrees/toolchain/.go$gover.$$" || true
+      echo ":: could not fetch go$gover"; fi
+    chmod -R u+w "$tcwork" 2>/dev/null || true; rm -rf "$tcwork" || true
+  fi
   if [ -d "$ROOT/.worktrees/toolchain/go$gover/bin" ]; then GO_BIN=$ROOT/.worktrees/toolchain/go$gover/bin; echo ":: $pin; go$gover first on the stages' PATH from $GO_BIN"
   else echo ":: $pin, and $ROOT/.worktrees/toolchain/go$gover/bin does not exist, so the stages run whatever go PATH finds; fetch it there per the project's AGENTS.md, then re-run setup"; fi
 fi
@@ -287,7 +301,7 @@ if [ -n "$LOOP" ] && [ -n "$BASE_TIP" ]; then
   if git -C "$HEAD_WT" cat-file -e "$BASE_TIP^{commit}" 2>/dev/null; then BEHIND=$(git -C "$HEAD_WT" rev-list --count "$HEAD_SHA..$BASE_TIP")
   else BEHIND=unfetched; fi
 fi
-mkdir -p "$SCRATCH"
+mkdir -p "$SCRATCH" "$SCRATCH/bin"
 # The warm Go cache, which exists whether or not anything built it, since sandbox-run refuses a missing one. It sits
 # outside the sandbox's own caches, which a sweep can take mid-round. Every head naming the module writes it through a
 # build that runs none of its code, so it crosses sandbox-run's one cache per tree and commit by that trust alone.

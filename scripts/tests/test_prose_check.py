@@ -42,16 +42,18 @@ class Skip(unittest.TestCase):
     def test_a_live_section_still_counts_every_line(self):
         self.assertIn('3 visible sentences in one section', self.hits(draft('a.go:1')))
 class Body(unittest.TestCase):
-    def test_a_long_body_bullet_is_counted(self):
-        long = ' '.join(['word'] * 35) + '.'
-        out = Skip.hits(self, f"# Review\n\n## Body\n- {long}\n\n## a.go:1 [gh](https://x) · Nit\nFine.\n")
-        self.assertIn('a visible Body sentence of 35 words', out)
+    def test_sentence_length_alone_does_not_fail_a_body_or_finding(self):
+        sentence = ('The last request in the queue can wait until the next worker starts '
+                    'because the first worker releases the lock before it checks for '
+                    'requests that arrived during the previous write.')
+        text = f"# Review\n\n## Body\n\n{sentence}\n\n## a.go:1 [gh](https://x) · Nit\n{sentence}\n"
+        self.assertIn('clean', Skip.hits(self, text))
+
     def test_a_nits_fold_is_read_as_body_and_a_repro_fold_is_not(self):
-        long = ' '.join(['word'] * 35) + '.'
         for summary, read in (('Nits (1)', True), ('repro', False)):
-            out = Skip.hits(self, f"# Review\n\n## Body\n\nOne point.\n\n<details><summary>{summary}</summary>\n\n- {long}\n\n</details>\n\n"
+            out = Skip.hits(self, f"# Review\n\n## Body\n\nOne point.\n\n<details><summary>{summary}</summary>\n\n- I ran the test.\n\n</details>\n\n"
                                   "## a.go:1 [gh](https://x) · Nit\nFine.\n")
-            self.assertEqual('a visible Body sentence of 35 words' in out, read, summary)
+            self.assertEqual('process words in visible text' in out, read, summary)
 class LocalLink(unittest.TestCase):
     """A relative link is dead only in a draft that posts to another repo."""
     def hits(self, name, text):
@@ -76,19 +78,18 @@ class Tldr(unittest.TestCase):
         self.assertNotIn('no TLDR heading', LocalLink.hits(self, 'overview.md', "# X\nWritten by m.\n\n## TLDR\n\nIt works.\n"))
     def test_another_file_is_not_read_for_one(self):
         self.assertNotIn('no TLDR heading', LocalLink.hits(self, 'README.md', self.PROVENANCE))
-class Subject(unittest.TestCase):
-    """Words before the main verb, where the list of verbs lacks the one the sentence uses."""
-    def test_a_code_span_subject_with_a_verb_the_list_lacks_is_clean(self):
-        self.assertEqual(pc.words_before_verb('`CELERY_ENABLED` defaults to `False`, and then `@task` runs `apply_async` inline.'), 0)
-    def test_a_three_word_subject_reaches_its_verb(self):
-        self.assertEqual(pc.words_before_verb('Suggestion: every published image loses the provenance attestation `x:main` carries.'), 2)
-    def test_a_long_subject_still_fires(self):
-        self.assertGreater(pc.words_before_verb('The second lookup into the index under the old lock fails.'), 5)
+class Clarity(unittest.TestCase):
+    def test_grammar_alone_does_not_reject_a_finding(self):
+        for sentence in ('The second lookup into the index under the old lock fails.',
+                         'The cache entry the worker reads is stale, so the request fails.',
+                         'The worker waits until the lock clears because another request holds it.'):
+            text = f"# Review\n\n## Body\n\n## a.go:1 [gh](https://x) · Nit\n{sentence}\n"
+            self.assertIn('clean', Skip.hits(self, text), sentence)
 class FixLine(unittest.TestCase):
     """The `**Proposed fix:**` line is imperative: only the mechanical checks read it."""
     def out(self, fix):
         return Skip.hits(self, f"# Review\n\n## Body\n\n## a.go:1 [gh](https://x) · Nit\nThe loop reads the index twice.\n\n**Proposed fix:** {fix}\n")
-    def test_an_imperative_fix_line_passes_the_clause_checks(self):
+    def test_an_imperative_fix_line_passes(self):
         self.assertIn('clean', self.out("check the token's expiry on each request, or drop it from the cache on revocation."))
     def test_a_fix_line_still_takes_the_dash_ban(self):
         self.assertIn('em-dash', self.out('drop the second read — it races the writer.'))

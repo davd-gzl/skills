@@ -32,6 +32,11 @@ class Setup(unittest.TestCase):
         launcher = self.dir / 'fixture-agent-os'
         if launcher.exists():
             base['AGENT_OS_BIN'] = str(launcher)
+        # A go that fetches nothing, so a pin with no toolchain never reaches the network; a test may set its own.
+        nogo = self.dir / 'no-fetch'; nogo.mkdir(exist_ok=True)
+        (nogo / 'go').write_text('#!/bin/sh\n[ "$1 $2" = "env GOROOT" ] && exit 1\nexec "$REAL_GO" "$@"\n'); (nogo / 'go').chmod(0o755)
+        base['PATH'] = f'{nogo}:{base["PATH"]}'
+        base['REAL_GO'] = shutil.which('go', path=os.environ['PATH']) or 'false'
         return subprocess.run([str(self.root / 'scripts' / 'review-setup.sh'), str(self.head), str(self.base), str(self.scratch), *extra],
                               cwd=self.root, capture_output=True, text=True, env={**base, **(env or {})})
 
@@ -351,10 +356,32 @@ class Setup(unittest.TestCase):
             self.assertEqual(r.returncode, 2, f'{floor}: {r.stdout}{r.stderr}')
             self.assertIn('review-pipeline.js', r.stderr)
 
+    def fake_go(self, body):
+        """A go on PATH whose `go env GOROOT` runs body; returns the env that puts it first."""
+        d = self.dir / 'fake-go'; d.mkdir(exist_ok=True)
+        (d / 'go').write_text(f'#!/bin/sh\n{body}\n'); (d / 'go').chmod(0o755)
+        return {'PATH': f'{d}:{os.environ["PATH"]}'}
+
+    def test_a_pin_with_no_toolchain_is_fetched_into_the_workspace(self):
+        (self.head / 'go.mod').write_text('module a\n\ngo 1.25.9\n')
+        sdk = self.dir / 'sdk'; (sdk / 'bin').mkdir(parents=True)
+        (sdk / 'bin' / 'go').write_text('#!/bin/sh\necho go1.20.14\n'); (sdk / 'bin' / 'go').chmod(0o755)
+        # A Go older than 1.21 ignores GOTOOLCHAIN and names its own root: nothing is installed under the pin's name.
+        r = self.setup(env=self.fake_go(f'[ "$1 $2" = "env GOROOT" ] && echo {sdk}'))
+        self.assertIn('could not fetch go1.25.9', r.stdout)
+        self.assertFalse((self.root / '.worktrees' / 'toolchain' / 'go1.25.9').exists())
+        (sdk / 'bin' / 'go').write_text('#!/bin/sh\n[ "$GOTOOLCHAIN $1 $2" = "local env GOVERSION" ] && echo go1.25.9\n')
+        r = self.setup(env=self.fake_go(f'[ "$GOTOOLCHAIN" = go1.25.9 ] && [ "$1 $2" = "env GOROOT" ] && echo {sdk}'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.root / '.worktrees' / 'toolchain' / 'go1.25.9' / 'bin' / 'go').exists(), r.stdout)
+        self.assertIn('fetched go1.25.9', r.stdout)
+        self.assertIn(f'export PATH={self.root}/.worktrees/toolchain/go1.25.9/bin:', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
+        self.assertTrue((self.scratch / 'bin').is_dir(), 'the round bin the PATH names exists')
+
     def go_head(self, gomod, version):
         """Writes the head's go.mod, unpacks no toolchain, then the one setup should pick, and returns both setups."""
         (self.head / 'go.mod').write_text(f'module a\n\n{gomod}\n')
-        bare = self.setup()
+        bare = self.setup(env=self.fake_go('exit 1'))
         self.assertEqual(bare.returncode, 0, bare.stderr)
         self.assertNotIn('.worktrees/toolchain', json.load(open(self.scratch / 'args.json'))['toolchain_env'])
         (self.root / '.worktrees' / 'toolchain' / f'go{version}' / 'bin').mkdir(parents=True)

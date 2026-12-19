@@ -40,7 +40,8 @@ export default function claude({ permission, DIRS, home, login, say, bin }) {
         '--add-dir', ...DIRS, '--disallowedTools', ...DENIED], body)
       let e = {}; try { e = JSON.parse(r.out) } catch { errors.push(r.out.trim().slice(-300)) }
       if (e.is_error) errors.push(String(e.result || e.subtype).slice(0, 300))
-      return { r, session: e.session_id || '', text: e.result || '', cost: e.total_cost_usd, usage: e.usage, errors }
+      // modelUsage names each model that answered a request of the stage, the requested one or a fallback.
+      return { r, session: e.session_id || '', text: e.result || '', cost: e.total_cost_usd, usage: e.usage, errors, answered: Object.keys(e.modelUsage || {}) }
     },
   }
 }

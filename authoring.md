@@ -164,7 +164,9 @@ rest of its file becomes its own file, named in the index.
 
 Never write a ceiling on words, in a skill or a script, for any artifact: the
 only way to meet one is to delete words that carry meaning. Delete one wherever
-it is found, a ratio like articles per hundred included. The rule files'
+it is found, a ratio like articles per hundred included. The counts the lint
+prints, words per rule, negations and bold, are information: a cut made to
+move one goes to the user first. The rule files'
 total is the one exception, met by removing whole rules. A count of sentences,
 lines or items that shapes a bounded artifact stays.
 

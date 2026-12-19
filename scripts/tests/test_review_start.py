@@ -494,6 +494,13 @@ echo "report ready"
         }
         (self.root / "models.json").write_text(json.dumps(models))
         self.stub("review-orchestrator.sh", r'''
+prompt=$(cat)
+case $prompt in "Design judge."*)
+  echo judge >> "$WORKSPACE_ROOT/judge.calls"
+  echo '{"design":"doubtful","why":"judge hold"}' > "$(jq -r .round_dir "$1")/design-judge.json"
+  printf '%s\n' 'Judge' 'Cost: 0'
+  exit 0;;
+esac
 echo call >> "$WORKSPACE_ROOT/planning.calls"
 touch "$WORKSPACE_ROOT/planning.started"
 while [ ! -e "$WORKSPACE_ROOT/planning.release" ]; do sleep 0.02; done
@@ -523,10 +530,34 @@ printf '%s\n' 'Planning' 'Cost: 0'
                 self.assertIn("fixture hold", result.stdout)
 
         self.assertEqual((self.root / "planning.calls").read_text(), "call\n")
+        self.assertEqual((self.root / "judge.calls").read_text(), "judge\n")
         self.assertFalse((self.root / "runner.argv").exists())
         heard = self.launch("--profile", "second", "--design-heard", "lean", configured=True)
         self.assertEqual(heard.returncode, 3, heard.stderr)
         self.assertTrue((self.root / "runner.argv").exists())
+
+    def test_a_sound_design_judge_lets_a_doubtful_plan_go_on(self):
+        (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()
+        models = {
+            "profiles": {"default": {"model": "claude-configured"}},
+            "tasks": {"orchestrator": {"try": ["default"]}},
+            "review_profiles": {"phases": {}},
+        }
+        (self.root / "models.json").write_text(json.dumps(models))
+        self.stub("node", "echo '" + json.dumps({"sha": HEAD}) + "'")
+        self.stub("review-orchestrator.sh", r'''
+prompt=$(cat)
+rd=$(jq -r .round_dir "$1")
+case $prompt in
+  "Design judge."*) echo '{"design":"sound","why":"judge found it sound"}' > "$rd/design-judge.json"; printf '%s\n' 'Judge' 'Cost: 0';;
+  "Planning run."*) echo '{"design":"doubtful","why":"planner doubt"}' > "$rd/plan.json"; printf '%s\n' 'Planning' 'Cost: 0';;
+  *) echo 'draft ready';;
+esac
+''')
+        result = self.launch("--profile", "phases", "lean", configured=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Design judge: sound, judge found it sound", result.stdout)
+        self.assertIn("draft ready", result.stdout)
 
     def test_profile_dispatches_each_orchestration_phase_with_its_assignment(self):
         (self.root / "projects/repo/reviews/7-fixture/1-bbbbbbbbb/plan.json").unlink()

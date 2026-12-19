@@ -163,7 +163,8 @@ Size never splits a file. A section that fires at a different moment from the
 rest of its file becomes its own file, named in the index.
 
 Never write a ceiling on words, in a skill or a script, for any artifact: the
-only way to meet one is to delete words that carry meaning. The rule files'
+only way to meet one is to delete words that carry meaning. Delete one wherever
+it is found, a ratio like articles per hundred included. The rule files'
 total is the one exception, met by removing whole rules. A count of sentences,
 lines or items that shapes a bounded artifact stays.
 

@@ -137,7 +137,7 @@ The pass reads the raw diff for changes to the build and dependency surface,
 CI workflows, lockfile, manifest, container files and shell scripts; for code
 that executes, reaches the network, reads credentials or the environment, or
 writes the filesystem; for encoded or generated code; and for Trojan Source
-characters. The review says what the pass found.
+characters. The review says what the pass found, and anything risky goes into the findings.
 
 - Read `projects/<repo>/CONTEXT.md` first: a finding class the author asked not to receive ships `SKIP`.
 - Read the description, linked issues, every comment, `gh api --paginate repos/<repo>/issues/<n>/comments` and `.../pulls/<n>/comments`, past reviews, then the diff whole.
@@ -213,7 +213,8 @@ pass*, skips it.
 
 After an interruption, check the running process and `result.json` against
 the requested head. Resume an incomplete run from `argv` in `launch.json` only
-when no runner is active.
+when no runner is active. Launch or resume a run only from a turn whose
+message asks for that round.
 
 A redraft from a complete run first runs step 10's disclosure check again,
 then the drafting path with no finder or judge,

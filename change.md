@@ -56,6 +56,8 @@ Written before any fix code, split by audience per
 `## Paths walked` names every path reaching each absolute the title, body or diff
 states, a cap, a never, an at most, with the run showing it holds or the
 `## Not fixed` bullet naming it, checked by `./scripts/absolutes-check.py`.
+An exemption the walk finds narrows the sentence in the same commit, in every
+doc and comment that states it.
 
 `plan.md` also lists what is in scope, one row per finding; what is out, with
 the decision each needs; and one row per CI job with its command and result.
@@ -67,7 +69,8 @@ Size the first pull request to the smallest diff that closes the ask.
 
 When one ask produces fixes in several areas, open one pull request per area,
 each on its own branch from the default branch. Branches touching the same
-lines stack, the later based on the earlier and saying so in its body. Before
+lines stack, the later based on the earlier and saying so in its body; once
+the earlier merges, the later's base moves to the default branch. Before
 each push, read `git diff --stat <base>...HEAD` against the title: a file
 outside its area moves to that area's branch. Work asked for on an open pull
 request lands on its branch.
@@ -77,7 +80,8 @@ every review body, thread and comment on the pull request, uncut, and list
 each point with one disposition: applied at a sha, a numbered open call, or a
 separate change the user agreed to. A point marked report-only, out of scope
 or left out goes back to the user as a question, never into the report as
-handled. Tell a reviewer their
+handled. An agent drafting the reply gets that whole list, never one finding.
+Tell a reviewer their
 review is handled only once every point reads applied.
 
 ### Numbered open calls

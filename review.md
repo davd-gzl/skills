@@ -80,7 +80,7 @@ the roles, per `skills/models.md`.
 
 | Word | Choices | Default | Sets |
 | --- | --- | --- | --- |
-| Scope | `lean`, `normal`, `full` | `normal` | `finder.angles`, from `finder.scopes`: `lean` keeps Criticals and Warnings alone; `normal` is framings A and B, the bound angle on hot bundles and the catalog lines; `full` adds the craft angle, a claims finder and a page finder |
+| Scope | `lean`, `normal`, `full` | `normal` | `finder.angles`, from `finder.scopes`, and `scope_stages`: `lean` keeps Criticals and Warnings alone, the reflector judging nothing outside the diff; `normal` is framings A and B, the bound angle on hot bundles and the catalog lines; `full` adds the craft angle, a claims finder and a page finder |
 | Effort | `medium`, `high`, `xhigh` | `high` | `finder.effort` |
 | Focus width | `tight`, `standard`, `wide` | `standard` | `finder.bundle_scale`: a quarter, half or all of `finder.bundle_lines` |
 
@@ -113,7 +113,7 @@ A rule cuts the round, never an agent:
 - **Every candidate gets a check, a run and a verdict of its own.** Candidates the reflector groups as one defect are judged once. One judge per bundle holds its candidates in file order; a batch splits, never inside a file, past `verifier.budget_lines`, `verifier.budget_candidates`, its `_target`, or `verifier.budget_score` where set, each with a consumer `review_` key in `workspace.json`.
 - A run that shows a candidate promotes it, a check the judge could not build never demotes it, and a REFUTED quoting neither run output nor a disproving line ships UNVERIFIED. A refuted candidate on a critical bundle stays under `refuted_critical`.
 - **Hot bundles** batch at the `_critical` keys, judged at `verifier.effort_critical`. On `mistral` each hot batch, and every batch under `critical`, gets a blind second judge; a disagreement goes to a third judge, and a row no run settles ships PLAUSIBLE naming both.
-- The reflector, a fresh agent, reads every candidate once the finders return: grouping first, then the leads, then the completeness question over each touched catalog line no candidate covers. Its candidates, and each real bug a judge reports outside any candidate, go to further judges; what stays open goes under `other_bugs`.
+- The reflector, a fresh agent, reads every candidate once the finders return: grouping first, then the leads, then the completeness question over each touched catalog line no candidate covers. Its candidates, and each real bug a judge reports outside any candidate, go to further judges; what stays open goes under `other_bugs`. Under `lean`, a reflector candidate on a file outside the diff takes no judge and goes under `outside_diff`.
 - A judge's open question, or a bound it could not verify, goes in a follow-up round the user authorises to the framing B finder of its file, then to a different judge.
 
 ### Cost
@@ -227,6 +227,7 @@ conditions of *Handover* again.
 | `stopped` on the disk floor | free space, then resume the run with `args.disk_retry` raised by one |
 | the `round assemble` command | step 11 |
 | `other_bugs` | name each no verdict settled under "Decisions needed", with its check |
+| `outside_diff`, raised outside the diff under `lean` | list each in the handover with its file, line and check for the user to pick; none is judged or fixed until the user names it |
 | `bounds` | list them beside the planned guarantees in the coverage checklist |
 | `thin`, the cells left thin | write it to `<round dir>/thin.json` as `{"head": <sha>, "cells": [{section, unit, files, why}]}` |
 

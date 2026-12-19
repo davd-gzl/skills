@@ -239,8 +239,10 @@ session confirmed.
    benchmarked against its merge base; a rise is fixed or becomes an open call
    carrying its numbers.
 
-   The first pass reads in this session; every later pass runs in a fresh
-   agent given only the user's words for the change, the diff and this file's
+   The first pass starts once step 7's tests pass, in the background while
+   the body is drafted; every later pass reads only the diff of the fixes the
+   pass before it applied. Each runs in a fresh
+   agent given only the user's words for the change, that diff and this file's
    path, told to return findings and edit nothing, as a critical pass per
    `skills/review/critical-pass.md` where it carries the plan's bounds, judged
    a second time by another model family on setup's `--second-judge` where the
@@ -249,8 +251,9 @@ session confirmed.
    with a test that turns from red to green. Each pass starts with
    `./scripts/snapshot <worktree>`, its head, and `./scripts/round stop <list>
    --repo <worktree> --prev <the pass before's head> --head <this pass's
-   head>` settles the stop. Step 10's round is the closing pass; a commit
-   after it reopens this step.
+   head>` settles the stop. Step 10's round is the closing pass. The loop runs
+   once per change, before its first push; a later push reopens it only on
+   `push review`.
 
    Never park a finding as a suggestion. A Warning on code the diff neither
    changes nor makes reachable, per *Older defects* in
